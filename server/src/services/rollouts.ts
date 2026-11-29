@@ -53,8 +53,12 @@ export function plannedBatches<T extends { in_office: boolean }>(rest: readonly 
   let at = 0;
   for (const s of specs) {
     const n = "cabinets" in s ? s.cabinets : Math.max(1, Math.ceil(rest.length * s.percent / 100));
-    out.push([out.length + 2, ordered.slice(at, at + n), "cabinets" in s ? `${s.cabinets} cabinet${s.cabinets === 1 ? "" : "s"}` : `${s.percent}% of the rest`]);
-    at += n;
+    const members = ordered.slice(at, at + n);
+    if (members.length === 0) break;
+    const count = members.length;
+    const label = "percent" in s && count === n ? `${s.percent}% of the rest` : `${count} cabinet${count === 1 ? "" : "s"}`;
+    out.push([out.length + 2, members, label]);
+    at += count;
   }
   if (at < ordered.length) out.push([out.length + 2, ordered.slice(at), "Everyone else"]);
   return out;
@@ -96,7 +100,9 @@ export async function startRollout(pool: Pool, adminId: string, req: RolloutRequ
     }
     const inTarget = (k: (typeof all)[number]) => target.kind === "fleet" ? true : target.kind === "client" ? k.client_id.toLowerCase() === target.id.toLowerCase()
       : target.kind === "site" ? k.site_id.toLowerCase() === target.id.toLowerCase() : chosen!.has(k.id.toLowerCase());
-    if (!all.some(k => k.id.toLowerCase() === req.pilotCabinetId.toLowerCase() && inTarget(k)) && all.some(k => k.id.toLowerCase() === req.pilotCabinetId.toLowerCase()))
+    const pilotId = req.pilotCabinetId.toLowerCase();
+    const isPilot = (k: { id: string }) => k.id.toLowerCase() === pilotId;
+    if (!all.some(k => isPilot(k) && inTarget(k)) && all.some(isPilot))
       throw new Refused("pilot_outside_target", 409, "the first cabinet must be one of the cabinets the rollout is for");
     const older = all.filter(inTarget)
       .filter(k => k.agent_version === null || !isVersion(k.agent_version) || compareVersions(k.agent_version, req.version) < 0);
@@ -105,8 +111,8 @@ export async function startRollout(pool: Pool, adminId: string, req: RolloutRequ
     const sameArchitecture = older.filter(k => k.architecture === req.architecture);
     const wrongArchitecture = older.length - sameArchitecture.length;
     const cabinets = sameArchitecture.filter(k => !belowMinimum(k));
-    const pilot = cabinets.find(k => k.id === req.pilotCabinetId);
-    const rejected = older.find(k => k.id === req.pilotCabinetId);
+    const pilot = cabinets.find(isPilot);
+    const rejected = older.find(isPilot);
     if (!pilot) throw new Refused("pilot_not_eligible", 409, rejected && rejected.architecture !== req.architecture
       ? `the first cabinet's agent is built for ${rejected.architecture}, not ${req.architecture}`
       : rejected
@@ -127,7 +133,7 @@ export async function startRollout(pool: Pool, adminId: string, req: RolloutRequ
       batches = [[1, [pilot]], [2, office], [3, field.slice(0, slice)], [4, field.slice(slice)]];
       labels = [BATCH_NAMES[1], BATCH_NAMES[2], BATCH_NAMES[3], BATCH_NAMES[4]];
     }
-    const plan: RolloutPlan = { target, batches: batches.map(([b, m], i) => ({ batch: b, label: labels[i]!, cabinets: m.length })) };
+    const plan: RolloutPlan = { target, batches: batches.map(([b, m], i) => ({ batch: b, label: labels[i]!, cabinets: m.length })).filter(b => b.cabinets > 0) };
 
     const id = randomUUID();
     await c.query(`INSERT INTO rollouts (id, version, architecture, state, current_batch, success_rate_percent, failure_limit_percent, started_by, [plan])
