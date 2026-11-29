@@ -228,29 +228,24 @@ test("cabinet policy is checked again after the fleet pause check and before que
   assert.deepEqual([target.state, target.message], ["skipped", "The cabinet was installed read-only."]);
 });
 
-test("two Admins past the active package pre-check get one rollout and the usual 409 refusal", async t => {
+test("a start that races past the active package pre-check gets the usual 409 refusal, not a raw error", async t => {
   const f = await fleet(1, 0);
   const packageId = await pkg();
-  const req = { packageId, pilotCabinetId: f.a[0]!, successRatePercent: 100, failureLimitPercent: 0 };
+  const req: PackageRolloutRequest = { packageId, pilotCabinetId: f.a[0]!, successRatePercent: 100, failureLimitPercent: 0 };
   const query = Tx.prototype.query;
-  let releaseStarts!: () => void;
-  const bothChecked = new Promise<void>(resolve => { releaseStarts = resolve; });
-  let checked = 0;
   t.mock.method(Tx.prototype, "query", async function (this: Tx, ...args: Parameters<typeof query>) {
-    const result = await query.apply(this, args);
-    if (args[0].includes("SELECT 1 FROM rollouts WHERE kind = 'package'") && result.rows.length === 0) {
-      if (++checked === 2) releaseStarts();
-      await bothChecked;
-    }
-    return result;
+    if (args[0].includes("FROM rollouts WHERE kind = 'package'")) return { rows: [], rowCount: 0 } as never;
+    return query.apply(this, args);
   });
-
-  const results = await Promise.allSettled([startPackageRollout(db.app, admin, req, null), startPackageRollout(db.app, uploader, req, null)]);
-  assert.equal(checked, 2);
-  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
-  const loser = results.find(r => r.status === "rejected")!;
   const expected = { code: "rollout_active", status: 409, message: "another package rollout is running or paused; finish or stop it first" };
-  assert.ok(loser.reason instanceof Refused, String(loser.reason));
-  assert.deepEqual({ code: loser.reason.code, status: loser.reason.status, message: loser.reason.message }, expected);
-  await assert.rejects(start(packageId, f.a[0]!), expected);
+
+  await startPackageRollout(db.app, admin, req, null);
+
+  await assert.rejects(startPackageRollout(db.app, uploader, req, null), (e: unknown) => {
+    assert.ok(e instanceof Refused, `the race escaped as ${String(e)}`);
+    assert.deepEqual({ code: e.code, status: e.status, message: e.message }, expected);
+    return true;
+  });
+  const running = (await listRollouts(db.app)).filter(r => r.kind === "package" && (r.state === "running" || r.state === "paused"));
+  assert.equal(running.length, 1);
 });
