@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { consoleBodies } from "../src/contracts.js";
 import { changeRollout, checkRollouts, listRollouts, offerFor, rolloutTargets, startPackageRollout, type PackageRolloutRequest } from "../src/services/rollouts.js";
 import { Refused } from "../src/services/errors.js";
+import { Tx } from "../src/db/db.js";
 import { addRelease, receiveReleasePackage, ReleaseKeys } from "../src/services/releases.js";
 import { startRollout } from "../src/services/rollouts.js";
 import { Readable } from "node:stream";
@@ -141,4 +142,115 @@ test("the contract takes a package and the rollout's target and batches, and ref
   for (const bad of [{ version: "0.4.0" }, { file: "TVqQAAMAAAAE" }, { packageId: "..\\..\\evil.sys" }, { packageId: "'; DROP TABLE packages; --" },
     { target: { kind: "site" } }, { batches: [{ cabinets: 0 }] }, { stepUpToken: undefined }])
     assert.equal(consoleBodies.packageRolloutStart.is({ ...body, ...bad }), false, JSON.stringify(bad));
+});
+
+test("no install reaches a later batch when the only canary is skipped by policy", async () => {
+  const f = await fleet(2, 0, [0]);
+  const id = await start(await pkg(), f.a[0]!, { batches: [{ cabinets: 1 }] });
+  await db.app.query("UPDATE cabinets SET read_only = 1, last_heartbeat_at = SYSUTCDATETIME() WHERE id = $1", [f.a[0]]);
+  await checkRollouts(db.app);
+  await checkRollouts(db.app);
+  assert.deepEqual(await installs(id), []);
+  const [canary] = await rolloutTargets(db.app, id);
+  assert.deepEqual([canary!.state, canary!.message], ["skipped", "The cabinet was installed read-only."]);
+  const r = await rollout(id);
+  assert.equal(r.currentBatch, 1);
+  assert.equal(r.state, "paused");
+  assert.match(r.pausedReason!, /read-only/);
+
+  await db.app.query("UPDATE cabinets SET read_only = 0 WHERE id = $1", [f.a[0]]);
+  await changeRollout(db.app, admin, id, "resume", null);
+  await checkRollouts(db.app);
+  assert.deepEqual((await installs(id)).map(c => c.cabinet_id.toLowerCase()), [f.a[0]]);
+});
+
+test("an out-of-contact canary still releases the next batch after the offline wait", async () => {
+  const f = await fleet(2, 0, [0]);
+  const id = await start(await pkg(), f.a[0]!, { batches: [{ cabinets: 1 }] });
+  await db.app.query("UPDATE rollouts SET batch_started_at = DATEADD(hour, -25, SYSUTCDATETIME()) WHERE id = $1", [id]);
+  await checkRollouts(db.app);
+  const [canary] = await rolloutTargets(db.app, id);
+  assert.deepEqual([canary!.state, canary!.outcome, canary!.message], ["skipped", "offline", "Offline for the whole batch."]);
+  assert.deepEqual((await installs(id)).map(c => c.cabinet_id.toLowerCase()), [f.a[1]]);
+});
+
+test("package rollout start refuses a paused client, read-only cabinet, or inactive canary", async () => {
+  const f = await fleet(2, 0);
+  const p = await pkg();
+  const cases = [
+    ["UPDATE clients SET write_paused = 1 WHERE id = $1", f.client, "writes_paused", "writes are paused for this client"],
+    ["UPDATE cabinets SET read_only = 1 WHERE id = $1", f.a[0]!, "read_only_cabinet", "this cabinet was installed read-only"],
+    ["UPDATE cabinets SET status = 'removed' WHERE id = $1", f.a[0]!, "pilot_not_eligible", "the first cabinet must be an active cabinet"],
+  ] as const;
+  for (const [sql, id, code, message] of cases) {
+    await db.app.query(sql, [id]);
+    await assert.rejects(start(p, f.a[0]!), { code, status: 409, message });
+    await db.app.query("UPDATE clients SET write_paused = 0 WHERE id = $1", [f.client]);
+  }
+});
+
+test("policy skips record each cabinet's actual reason", async () => {
+  const f = await fleet(2, 2);
+  const id = await start(await pkg(), f.a[0]!, { batches: [{ cabinets: 3 }] });
+  await answer((await installs(id))[0]!.id, "succeeded");
+  await db.app.query("UPDATE clients SET write_paused = 1 WHERE id = $1", [f.client]);
+  await db.app.query("UPDATE cabinets SET read_only = 1 WHERE id = $1", [f.b[0]]);
+  await db.app.query("UPDATE cabinets SET status = 'removed' WHERE id = $1", [f.b[1]]);
+  const otherClient = randomUUID();
+  await db.app.query("INSERT INTO clients (id, name) VALUES ($1, $2)", [otherClient, otherClient]);
+  await db.app.query("UPDATE sites SET client_id = $2 WHERE id = $1", [f.siteB, otherClient]);
+
+  await checkRollouts(db.app);
+  const targets = new Map((await rolloutTargets(db.app, id)).map(t => [t.cabinetId.toLowerCase(), t]));
+  for (const [cabinet, message] of [[f.a[1]!, "Writes are paused for this client."],
+    [f.b[0]!, "The cabinet was installed read-only."], [f.b[1]!, "The cabinet was removed."]]) {
+    const target = targets.get(cabinet!)!;
+    assert.deepEqual([target.state, target.message], ["skipped", message]);
+  }
+});
+
+test("cabinet policy is checked again after the fleet pause check and before queueing", async t => {
+  const f = await fleet(2, 0);
+  const id = await start(await pkg(), f.a[0]!, { batches: [{ cabinets: 1 }] });
+  await answer((await installs(id))[0]!.id, "succeeded");
+
+  const query = Tx.prototype.query;
+  t.mock.method(Tx.prototype, "query", async function (this: Tx, ...args: Parameters<typeof query>) {
+    const result = await query.apply(this, args);
+    if (args[0].includes("FROM settings WHERE [key] = 'writes.paused'"))
+      await query.call(this, "UPDATE cabinets SET read_only = 1 WHERE id = $1", [f.a[1]]);
+    return result;
+  });
+
+  await checkRollouts(db.app);
+  assert.deepEqual((await installs(id)).map(c => c.cabinet_id.toLowerCase()), [f.a[0]]);
+  const target = (await rolloutTargets(db.app, id)).find(t => t.batch === 2)!;
+  assert.deepEqual([target.state, target.message], ["skipped", "The cabinet was installed read-only."]);
+});
+
+test("two Admins past the active package pre-check get one rollout and the usual 409 refusal", async t => {
+  const f = await fleet(1, 0);
+  const packageId = await pkg();
+  const req = { packageId, pilotCabinetId: f.a[0]!, successRatePercent: 100, failureLimitPercent: 0 };
+  const query = Tx.prototype.query;
+  let releaseStarts!: () => void;
+  const bothChecked = new Promise<void>(resolve => { releaseStarts = resolve; });
+  let checked = 0;
+  t.mock.method(Tx.prototype, "query", async function (this: Tx, ...args: Parameters<typeof query>) {
+    const result = await query.apply(this, args);
+    if (args[0].includes("SELECT 1 FROM rollouts WHERE kind = 'package'") && result.rows.length === 0) {
+      if (++checked === 2) releaseStarts();
+      await bothChecked;
+    }
+    return result;
+  });
+
+  const results = await Promise.allSettled([startPackageRollout(db.app, admin, req, null), startPackageRollout(db.app, uploader, req, null)]);
+  assert.equal(checked, 2);
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+  const loser = results.find(r => r.status === "rejected")!;
+  const expected = { code: "rollout_active", status: 409, message: "another package rollout is running or paused; finish or stop it first" };
+  assert.ok(loser.reason instanceof Refused, String(loser.reason));
+  assert.deepEqual({ code: loser.reason.code, status: loser.reason.status, message: loser.reason.message }, expected);
+  await assert.rejects(start(packageId, f.a[0]!), expected);
 });

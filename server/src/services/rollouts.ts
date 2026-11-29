@@ -11,7 +11,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { consumeStepUpToken } from "../auth/stepup.js";
 import type { UpgradeStatus } from "../contracts.js";
-import { audit, auditMany, lock, transaction, type Pool, type Queryable } from "../db/db.js";
+import { audit, auditMany, isUniqueViolation, lock, transaction, type Pool, type Queryable } from "../db/db.js";
 import { catalog } from "../contracts.js";
 import { queueBulkCommand } from "./commands.js";
 import { assertUnderWriteLimit, fleetPause, pauseOnWriteLimit } from "./writes.js";
@@ -174,7 +174,13 @@ export async function changeRollout(pool: Pool, adminId: string, rolloutId: stri
       await c.query(`UPDATE r SET accepted_failures = (SELECT COUNT(*) FROM rollout_targets t WHERE t.rollout_id = r.id AND t.batch = r.current_batch AND t.state = 'failed')
                       FROM rollouts r WHERE r.id = $1`, [rolloutId]);
     await audit(c, { actorKind: "user", actorId: adminId, action: `rollout.${action}`, targetKind: "rollout", targetId: rolloutId, outcome: "succeeded", details: { rolloutId, ...viaCli(stepUpToken) } });
-    if (action === "resume") await evaluate(c, rolloutId);
+    if (action === "resume") {
+      await c.query(`UPDATE t SET state = 'pending', outcome = NULL, message = NULL
+                       FROM rollout_targets t JOIN rollouts r ON r.id = t.rollout_id
+                      WHERE r.id = $1 AND r.kind = 'package' AND r.current_batch = 1
+                        AND t.batch = 1 AND t.state = 'skipped' AND t.outcome = 'refused'`, [rolloutId]);
+      await evaluate(c, rolloutId);
+    }
   });
 }
 
@@ -387,6 +393,16 @@ export interface PackageRolloutRequest {
   target?: RolloutTarget | undefined; batches?: BatchSpec[] | undefined;
 }
 
+const packageRolloutActive = () => new Refused("rollout_active", 409, "another package rollout is running or paused; finish or stop it first");
+
+async function packageCabinet(c: Queryable, cabinetId: string) {
+  return (await c.query<{ status: string; write_paused: boolean; read_only: boolean | null; in_contact: number }>(
+    `SELECT k.status, cl.write_paused, k.read_only,
+            CASE WHEN k.last_heartbeat_at >= DATEADD(second, -$2, SYSUTCDATETIME()) THEN 1 ELSE 0 END AS in_contact
+       FROM cabinets k WITH (HOLDLOCK) JOIN sites s WITH (HOLDLOCK) ON s.id = k.site_id
+       JOIN clients cl WITH (HOLDLOCK) ON cl.id = s.client_id WHERE k.id = $1`, [cabinetId, OFFLINE_AFTER_MS / 1000])).rows[0];
+}
+
 /**
  * A software-library package to a target, the same engine as an agent release: batch 1 is the canary, the next waits for the success
  * rate, failures above the limit pause it. Only an approved package is rolled out. Each cabinet of a batch reached is sent package.install
@@ -403,17 +419,21 @@ export async function startPackageRollout(pool: Pool, userId: string, req: Packa
     const pkg = (await c.query<{ name: string; version: string; state: string }>("SELECT name, version, state FROM packages WHERE id = $1", [req.packageId])).rows[0];
     if (!pkg || pkg.state !== "approved") throw new Refused("package_not_approved", 409, "that package is not approved, or was retired");
     if ((await c.query("SELECT 1 FROM rollouts WHERE kind = 'package' AND state IN ('running', 'paused')")).rows[0])
-      throw new Refused("rollout_active", 409, "another package rollout is running or paused; finish or stop it first");
+      throw packageRolloutActive();
     if ((await fleetPause(c)).paused) throw new Refused("writes_paused", 409, "writes are paused fleet-wide");
     const target: RolloutTarget = req.target ?? { kind: "fleet" };
     const cabinets = await targetCabinets(c, target, req.pilotCabinetId);
     const pilot = cabinets.find(k => k.id.toLowerCase() === req.pilotCabinetId.toLowerCase());
-    if (!pilot) throw new Refused("pilot_not_eligible", 409, "the first cabinet must be an active cabinet");
+    const cabinet = pilot && await packageCabinet(c, pilot.id);
+    if (!pilot || cabinet?.status !== "active") throw new Refused("pilot_not_eligible", 409, "the first cabinet must be an active cabinet");
+    if (cabinet.write_paused) throw new Refused("writes_paused", 409, "writes are paused for this client");
+    if (cabinet.read_only !== false) throw new Refused("read_only_cabinet", 409, "this cabinet was installed read-only");
     const { batches, labels } = batchPlan(pilot, cabinets.filter(k => k.id !== pilot.id), req.batches);
     const plan: RolloutPlan = { target, batches: batches.map(([b, m], i) => ({ batch: b, label: labels[i]!, cabinets: m.length })) };
     const rolloutId = randomUUID();
     await c.query(`INSERT INTO rollouts (id, kind, package_id, state, current_batch, success_rate_percent, failure_limit_percent, started_by, [plan])
-                   VALUES ($1, 'package', $2, 'running', 1, $3, $4, $5, $6)`, [rolloutId, req.packageId, req.successRatePercent, req.failureLimitPercent, userId, JSON.stringify(plan)]);
+                   VALUES ($1, 'package', $2, 'running', 1, $3, $4, $5, $6)`, [rolloutId, req.packageId, req.successRatePercent, req.failureLimitPercent, userId, JSON.stringify(plan)])
+      .catch(e => { throw isUniqueViolation(e) ? packageRolloutActive() : e; });
     const targets = batches.flatMap(([batch, members]) => members.map(k => ({ batch, id: k.id })));
     await c.query(`INSERT INTO rollout_targets (rollout_id, cabinet_id, batch, state)
                    SELECT $1, t.cabinet_id, t.batch, 'pending' FROM OPENJSON($2) WITH (cabinet_id uniqueidentifier '$.id', batch int '$.batch') AS t`,
@@ -436,9 +456,9 @@ async function issuePackageCommands(c: Queryable, rolloutId: string): Promise<nu
   const r = (await c.query<{ kind: string; state: string; current_batch: number; package_id: string; started_by: string }>(
     "SELECT kind, state, current_batch, package_id, started_by FROM rollouts WHERE id = $1", [rolloutId])).rows[0];
   if (!r || r.kind !== "package" || r.state !== "running") return 0;
-  const waiting = (await c.query<{ cabinet_id: string; paused: boolean; read_only: boolean | null; status: string }>(
-    `SELECT t.cabinet_id, cl.write_paused AS paused, k.read_only, k.status
-       FROM rollout_targets t JOIN cabinets k ON k.id = t.cabinet_id JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id
+  const waiting = (await c.query<{ cabinet_id: string; batch: number }>(
+    `SELECT t.cabinet_id, t.batch
+       FROM rollout_targets t JOIN cabinets k ON k.id = t.cabinet_id
       WHERE t.rollout_id = $1 AND t.batch <= $2 AND t.state = 'pending' AND t.command_id IS NULL
         AND k.last_heartbeat_at >= DATEADD(second, -$3, SYSUTCDATETIME())`, [rolloutId, r.current_batch, OFFLINE_AFTER_MS / 1000])).rows;
   if (waiting.length === 0) return 0;
@@ -454,9 +474,22 @@ async function issuePackageCommands(c: Queryable, rolloutId: string): Promise<nu
   const params = { packageId: r.package_id.toLowerCase(), packageType: pkg.type, sha256: pkg.sha256 };
   const sent: { cabinetId: string; commandId: string }[] = [];
   for (const t of waiting) {
-    if (t.status !== "active" || t.paused || t.read_only !== false) {
-      await c.query("UPDATE rollout_targets SET state = 'skipped', message = $3 WHERE rollout_id = $1 AND cabinet_id = $2", [rolloutId, t.cabinet_id,
-        "The cabinet does not accept changes (its client is paused, or it is read-only or removed)."]);
+    const cabinet = await packageCabinet(c, t.cabinet_id);
+    if (cabinet && !cabinet.in_contact) continue;
+    const reason = !cabinet || cabinet.status === "removed" ? "The cabinet was removed."
+      : cabinet.status !== "active" ? "The cabinet is not active."
+      : cabinet.write_paused ? "Writes are paused for this client."
+      : cabinet.read_only !== false ? "The cabinet was installed read-only." : null;
+    if (reason) {
+      await c.query("UPDATE rollout_targets SET state = 'skipped', outcome = 'refused', message = $3 WHERE rollout_id = $1 AND cabinet_id = $2",
+        [rolloutId, t.cabinet_id, reason]);
+      if (t.batch === 1) {
+        const pausedReason = `Paused automatically: the first cabinet was in contact but could not accept the install. ${reason}`;
+        await c.query("UPDATE rollouts SET state = 'paused', paused_reason = $2 WHERE id = $1", [rolloutId, pausedReason]);
+        await audit(c, { actorKind: "system", actorId: "rollout", action: "rollout.auto_pause", targetKind: "rollout", targetId: rolloutId, outcome: "succeeded",
+          details: { rolloutId, batch: t.batch, cabinetId: t.cabinet_id, reason } });
+        return 0;
+      }
       continue;
     }
     const commandId = randomUUID();
