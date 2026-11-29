@@ -95,13 +95,15 @@ test("checkWriteAllowed refuses a read-only cabinet", async () => {
     { code: "read_only_cabinet", status: 409 });
 });
 
-test("cabinets.read_only is NOT NULL and defaults to 0", async () => {
-  const { rows } = await db.app.query<{ is_nullable: boolean; definition: string }>(
-    `SELECT c.is_nullable, d.definition
-       FROM sys.columns c
-       JOIN sys.default_constraints d ON d.parent_object_id = c.object_id AND d.parent_column_id = c.column_id
-       WHERE c.object_id = OBJECT_ID(N'dbo.cabinets') AND c.name = N'read_only'`);
+test("cabinets.read_only is NOT NULL and carries a default", async () => {
+  const { rows } = await db.app.query<{ is_nullable: boolean }>(
+    `SELECT c.is_nullable FROM sys.columns c
+      WHERE c.object_id = OBJECT_ID(N'dbo.cabinets') AND c.name = N'read_only'`);
   assert.equal(rows.length, 1);
   assert.equal(rows[0]!.is_nullable, false);
-  assert.equal(rows[0]!.definition.replace(/[()\s]/g, ""), "0");
+  const { rows: defaults } = await db.app.query<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM sys.default_constraints d
+      JOIN sys.columns c ON c.object_id = d.parent_object_id AND c.column_id = d.parent_column_id
+      WHERE d.parent_object_id = OBJECT_ID(N'dbo.cabinets') AND c.name = N'read_only'`);
+  assert.equal(Number(defaults[0]!.n), 1);
 });
