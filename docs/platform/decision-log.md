@@ -6,6 +6,31 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D162. A missing read-only value refuses a write (2026-11-29)
+
+**Decision.** A real cabinet must report that it is writable before the server issues a write to it. A missing
+`read_only` value means its mode is unknown, so the server refuses the write.
+
+**Alternative.** Treat an unknown mode as writable. This would let the single-command path bypass the safeguard
+that fleet jobs, rollouts and replacement reapply already use.
+
+**Proof.** `server/test/inherited-write-safety.test.ts` checks that the issue guard refuses SQL NULL and accepts 0.
+
+---
+
+## D161. The write pause applies at issue and at lease (2026-11-29)
+
+**Decision.** Apply fleet and client pauses when leasing commands to real cabinets as well as when issuing them.
+Reads and simulated cabinets continue to receive commands. A queued write keeps its original expiry and waits for resume.
+
+**Alternative.** Check only at issue (spec 05:28). This lets an already queued write reach an agent during a pause,
+despite the promise in spec 05:154 that the pause takes effect at once.
+
+**Proof.** `server/test/inherited-write-safety.test.ts` covers reads during a fleet pause, lease on resume with the
+original expiry, client isolation and the simulation exemption.
+
+---
+
 ## D160. Rollouts get a target, a canary and batches, for agent releases and library packages, as a grantable permission (2026-11-26)
 
 D159 went to #353, so this entry takes the next number. This entry plans the work; nothing is built by it.
