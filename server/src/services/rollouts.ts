@@ -396,7 +396,7 @@ export async function upgradeCandidates(db: Queryable) {
   }));
 }
 
-// ---- Package rollouts (plan item 2.12, decision-log D162) -------------------------------------------------------------------
+// ---- Package rollouts (plan item 2.12, decision-log D164) -------------------------------------------------------------------
 
 export interface PackageRolloutRequest {
   packageId: string; pilotCabinetId: string; successRatePercent: number; failureLimitPercent: number;

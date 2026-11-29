@@ -1,4 +1,4 @@
-// Package rollouts (plan item 2.12, decision-log D162): an approved software-library package goes to a target in batches on the rollout
+// Package rollouts (plan item 2.12, decision-log D164): an approved software-library package goes to a target in batches on the rollout
 // engine. Batch 1 is the canary; each cabinet of a batch reached, and in contact, is sent package.install with the package's type and
 // hash from the library; the next batch waits for the success rate; a refusal by the cabinet's own checks pauses it. A package rollout
 // runs beside an agent rollout, never offers an agent version, and stops sending once the package is retired or writes are paused.

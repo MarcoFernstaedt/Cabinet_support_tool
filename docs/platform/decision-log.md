@@ -6,7 +6,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
-## D163. A change watch across the fleet, the library beyond drivers, a prune pass, and one feature per PR (2026-11-26)
+## D165. A change watch across the fleet, the library beyond drivers, a prune pass, and one feature per PR (2026-11-26)
 
 This entry plans the work; nothing is built by it. It rides #356, which already changes the plan (one feature per PR, below).
 
@@ -56,7 +56,7 @@ item, one PR" and the plan's rule say so. As the first use, 2.13 and 2.14 are on
 
 ---
 
-## D162. A software-library package rolls out on the rollout engine (2026-11-26)
+## D164. A software-library package rolls out on the rollout engine (2026-11-26)
 
 **What changed** (plan item 2.12, the second of D160's four):
 - **The start:** `startPackageRollout` starts a rollout of one approved package with the same request as an agent rollout: a target,

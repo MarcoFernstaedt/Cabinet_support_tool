@@ -1502,7 +1502,7 @@ export interface OpenIncidentsQuery {
 }
 
 /**
- * Starts a staged rollout of one approved software-library package (plan item 2.12, decision-log D162), on the same rules as a release's rollout: batch 1 is the one cabinet named here, the canary; the target and the batches are as in rollout-start; a batch must reach successRatePercent before the next starts, and failures above failureLimitPercent of a batch pause the rollout on their own. Each cabinet of a batch reached is sent package.install with the package's type and hash from the library, and checks the file's hash, signature and publisher itself before anything runs.
+ * Starts a staged rollout of one approved software-library package (plan item 2.12, decision-log D164), on the same rules as a release's rollout: batch 1 is the one cabinet named here, the canary; the target and the batches are as in rollout-start; a batch must reach successRatePercent before the next starts, and failures above failureLimitPercent of a batch pause the rollout on their own. Each cabinet of a batch reached is sent package.install with the package's type and hash from the library, and checks the file's hash, signature and publisher itself before anything runs.
  */
 export interface PackageRolloutStart {
   /**

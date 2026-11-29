@@ -1,4 +1,4 @@
--- Package rollouts on the rollout engine (plan item 2.12, decision-log D162): a rollout is of an agent release, as before, or of an
+-- Package rollouts on the rollout engine (plan item 2.12, decision-log D164): a rollout is of an agent release, as before, or of an
 -- approved software-library package, which each cabinet of a batch reached is sent as a package.install command. An agent rollout
 -- keeps its version and architecture; a package rollout names its package and has neither. One rollout of each kind can be active at
 -- a time, so a package can roll out while an agent release does. Each package target keeps the command it was sent.

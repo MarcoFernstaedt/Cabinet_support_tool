@@ -70,7 +70,7 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     return reply.code(201).send({ rolloutId });
   });
 
-  // A software-library package to a target, in batches, on the same engine (plan item 2.12, D162). Admin only until 2.13.
+  // A software-library package to a target, in batches, on the same engine (plan item 2.12, D164). Admin only until 2.13.
   app.post("/api/admin/package-rollouts", async (request, reply) => {
     const u = await asAdmin(request);
     const b = consoleBodies.packageRolloutStart.parse(request.body);

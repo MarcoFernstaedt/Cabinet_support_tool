@@ -1070,7 +1070,7 @@ Recorded in docs/platform/decision-log.md, D160, and planned as items 2.11 to 2.
 
 ## The change watch, the library beyond drivers, and the prune pass (the owner, 2026-11-26, decided)
 
-Asked by the owner and taken on their standing instruction: the recommended choices, recorded in docs/platform/decision-log.md, D163,
+Asked by the owner and taken on their standing instruction: the recommended choices, recorded in docs/platform/decision-log.md, D165,
 and planned as items 2.15 to 2.17 and 4.17 of docs/platform/plan-to-completion.md.
 - **Change watch:**
   - **Watched:** every change a cabinet receives, for 72 hours.
