@@ -297,8 +297,8 @@ export async function insertCabinet(c: Queryable, k: NewCabinet): Promise<boolea
       && !(typeof k.syncAddress === "string" && isCanonicalIpv4(k.syncAddress) && isPrivateIpv4(k.syncAddress) && k.syncAddressSource === "admin"))
     throw new Error("a carried-over sync address is a private IPv4 address an Admin set, or none");
   const r = await c.query(`INSERT INTO cabinets (id, site_id, name, role, status, hostname, serial_number, agent_version, architecture, sync_cabinet_id,
-                   replaces_cabinet_id, scanner_hardware_ids, watched_services, in_office, sync_address, sync_address_source)
-                 SELECT $1, $2, $3, $4, 'active', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+                   replaces_cabinet_id, scanner_hardware_ids, watched_services, in_office, sync_address, sync_address_source, read_only)
+                 SELECT $1, $2, $3, $4, 'active', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0
                  WHERE NOT EXISTS (SELECT 1 FROM cabinets WITH (UPDLOCK, HOLDLOCK) WHERE site_id = $2 AND name = $3)`,
     [k.id, k.siteId, k.name, k.role, k.hostname, k.serialNumber, k.agentVersion, k.architecture, k.syncCabinetId, k.replacesCabinetId,
      k.scannerHardwareIds, k.watchedServices, k.inOffice ? 1 : 0, k.syncAddress, k.syncAddressSource]);

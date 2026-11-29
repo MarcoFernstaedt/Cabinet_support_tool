@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { insertCabinet } from "../src/services/cabinets.js";
 import { issueCommand, takeLeasedCommands } from "../src/services/commands.js";
 import { upsertSetting } from "../src/services/settings.js";
 import { checkWriteAllowed } from "../src/services/writes.js";
@@ -72,11 +73,35 @@ test("the fleet pause lets a simulated cabinet lease an install and holds a real
   }
 });
 
-test("checkWriteAllowed refuses NULL read_only and allows 0", async () => {
-  const { cabinetId } = await cabinet("Unknown read-only status");
-  const check = () => db.app.transaction(tx => checkWriteAllowed(tx, userId, cabinetId));
-  await db.app.query("UPDATE cabinets SET read_only = NULL WHERE id = $1", [cabinetId]);
-  await assert.rejects(check, { code: "read_only_cabinet", status: 409 });
-  await db.app.query("UPDATE cabinets SET read_only = 0 WHERE id = $1", [cabinetId]);
-  await assert.doesNotReject(check);
+test("a cabinet registered through the service is writable", async () => {
+  const clientId = randomUUID(), siteId = randomUUID(), cabinetId = randomUUID();
+  await db.app.query("INSERT INTO clients (id, name) VALUES ($1, 'Registration client')", [clientId]);
+  await db.app.query("INSERT INTO sites (id, client_id, name) VALUES ($1, $2, 'Site')", [siteId, clientId]);
+  await db.app.transaction(async tx => {
+    assert.equal(await insertCabinet(tx, {
+      id: cabinetId, siteId, name: "Registered cabinet", role: "standalone",
+      hostname: "CAB-REG", serialNumber: null, agentVersion: "1.0.0", architecture: null,
+      syncCabinetId: null, replacesCabinetId: null, scannerHardwareIds: null, watchedServices: null,
+      inOffice: false, syncAddress: null, syncAddressSource: null,
+    }), true);
+  });
+  await assert.doesNotReject(() => db.app.transaction(tx => checkWriteAllowed(tx, userId, cabinetId)));
+});
+
+test("checkWriteAllowed refuses a read-only cabinet", async () => {
+  const { cabinetId } = await cabinet("Read-only client");
+  await db.app.query("UPDATE cabinets SET read_only = 1 WHERE id = $1", [cabinetId]);
+  await assert.rejects(() => db.app.transaction(tx => checkWriteAllowed(tx, userId, cabinetId)),
+    { code: "read_only_cabinet", status: 409 });
+});
+
+test("cabinets.read_only is NOT NULL and defaults to 0", async () => {
+  const { rows } = await db.app.query<{ is_nullable: boolean; definition: string }>(
+    `SELECT c.is_nullable, d.definition
+       FROM sys.columns c
+       JOIN sys.default_constraints d ON d.parent_object_id = c.object_id AND d.parent_column_id = c.column_id
+       WHERE c.object_id = OBJECT_ID(N'dbo.cabinets') AND c.name = N'read_only'`);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.is_nullable, false);
+  assert.equal(rows[0]!.definition.replace(/[()\s]/g, ""), "0");
 });

@@ -6,15 +6,15 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
-## D162. A missing read-only value refuses a write (2026-11-29)
+## D162. The cabinet read-only flag defaults to 0 (2026-11-29)
 
-**Decision.** A real cabinet must report that it is writable before the server issues a write to it. A missing
-`read_only` value means its mode is unknown, so the server refuses the write.
+**Decision.** Backfill missing `read_only` values to 0, require the flag on every cabinet and default it to 0.
+Registration explicitly sets 0.
 
-**Alternative.** Treat an unknown mode as writable. This would let the single-command path bypass the safeguard
-that fleet jobs, rollouts and replacement reapply already use.
+**Why.** The first attempt refused writes on NULL. The local gate failed six server tests because console
+registration left the flag unset, blocking control writes and the write-volume alert.
 
-**Proof.** `server/test/inherited-write-safety.test.ts` checks that the issue guard refuses SQL NULL and accepts 0.
+**Proof.** `server/test/inherited-write-safety.test.ts` checks registration, refusal for read-only cabinets and the SQL column definition.
 
 ---
 
