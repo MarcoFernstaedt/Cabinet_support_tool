@@ -16,7 +16,7 @@ import { hashPassword } from "../src/auth/passwords.js";
 import * as totp from "../src/auth/totp.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { ReleaseKeys } from "../src/services/releases.js";
-import { offerFor, recordUpgradeStatus } from "../src/services/rollouts.js";
+import { offerFor, recordUpgradeStatus, startRollout } from "../src/services/rollouts.js";
 import { createTestDatabase } from "./database.js";
 import { tempDir } from "./helpers.js";
 import { keysFolder, makeRelease, releaseKey } from "./release-kit.js";
@@ -27,7 +27,7 @@ const dist = join(repo, "console", "dist");
 const skip = existsSync(join(dist, "index.html")) ? false : "build the console first (console/dist)";
 const freePort = (): Promise<number> => new Promise(r => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => r(p)); }); });
 
-test("upgrades in the console: add a signed release, start a staged rollout, see it pause on a failure with the exact check, stop it", { skip, timeout: 180_000 }, async () => {
+test("upgrades in the console: add a signed release, start a staged rollout, see the exact failed check, stop it, and show a scoped rollout with custom batches", { skip, timeout: 180_000 }, async () => {
   const browser = await launchChromium(); // first, so a browser that will not start leaves nothing running
   const db = await createTestDatabase();
   const dir = tempDir();
@@ -133,6 +133,31 @@ test("upgrades in the console: add a signed release, start a staged rollout, see
     assert.equal((await db.app.query<{ state: string }>("SELECT state FROM rollouts")).rows[0]!.state, "stopped");
     const actions = (await db.app.query<{ action: string }>("SELECT action FROM audit_log WHERE action LIKE 'release.%' OR action LIKE 'rollout.%' OR action = 'cabinet.in_office' ORDER BY seq")).rows.map(r => r.action);
     assert.deepEqual(actions, ["release.add", "release.package", "cabinet.in_office", "rollout.start", "rollout.batch", "rollout.auto_pause", "rollout.stop"]);
+    for (const name of ["Back office", "Reception"]) {
+      cab[name] = randomUUID();
+      await db.app.query(`INSERT INTO cabinets (id, site_id, name, role, status, agent_version, last_heartbeat_at)
+                          VALUES ($1, $2, $3, 'standalone', 'active', '0.1.0', SYSUTCDATETIME())`, [cab[name], site, name]);
+    }
+    const scoped = await startRollout(db.app, adaId, {
+      version: "0.2.0", architecture: "windows-x64", pilotCabinetId: cab["Back office"]!,
+      successRatePercent: 95, failureLimitPercent: 5, target: { kind: "site", id: site },
+      batches: [{ cabinets: 1 }, { percent: 25 }, { cabinets: 1 }],
+    }, null);
+    assert.equal(await offerFor(db.app, cab["Back office"]!, "0.1.0"), "0.2.0");
+    assert.equal(await recordUpgradeStatus(db.app, cab["Back office"]!, { version: "0.2.0", fromVersion: "0.1.0", outcome: "succeeded", message: "ok" }), true);
+    await page.reload();
+    const scopedLink = page.locator(`a[href="/admin/upgrades/${scoped}"]`);
+    const scopedRow = page.getByRole("row").filter({ has: scopedLink });
+    await scopedRow.getByRole("link", { name: "North", exact: true }).waitFor();
+    await scopedRow.getByText("batch 2: 1 cabinet", { exact: true }).waitFor();
+    const labels = ["One cabinet", "1 cabinet", "25% of the rest", "1 cabinet", "Everyone else"];
+    assert.deepEqual(await scopedRow.getByRole("listitem").allTextContents(),
+      labels.map((label, i) => `${label}: ${i === 0 ? 1 : 0} of 1 upgraded`));
+    await scopedLink.click();
+    await page.getByRole("link", { name: "North", exact: true }).waitFor();
+    for (const [i, label] of labels.entries()) {
+      await page.getByRole("cell", { name: `${i + 1}: ${label}`, exact: true }).waitFor();
+    }
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

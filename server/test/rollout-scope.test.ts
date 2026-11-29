@@ -73,7 +73,7 @@ test("a rollout for one site is never offered outside it, and its next batch wai
   assert.equal(await offerFor(db.app, canary!, "0.1.0"), "0.5.0");
   await recordUpgradeStatus(db.app, canary!, { version: "0.5.0", fromVersion: "0.1.0", outcome: "succeeded", message: "ok" });
   const now = (await rollout(id)).currentBatch;
-  assert.notEqual(now, 1);
+  assert.equal(now, 3, "the empty office batch keeps its number and is skipped");
   // Without batches the rest is split at random between the 5% batch and everyone else: whichever is in the batch reached is offered.
   const next = (await rolloutTargets(db.app, id)).filter(t => t.batch === now).map(t => t.cabinetId);
   assert.ok(next.length > 0 && next.every(k => [a1!, a2!].includes(k)));
@@ -97,16 +97,25 @@ test("a client's rollout takes the batches as set, whatever is left as the last,
   await stop(id);
 });
 
-test("a rollout of one cabinet is one batch and completes on that cabinet alone", async () => {
+test("a one-cabinet rollout saves only the canary and completes despite explicit batches", async () => {
   const f = await fleet([[3]]);
   const [only, other] = f.cabinets[0]![0]!;
-  const id = await start("0.7.0", only!, { target: { kind: "cabinets", cabinetIds: [only!] } });
+  const id = await start("0.7.0", only!, { target: { kind: "cabinets", cabinetIds: [only!] }, batches: [{ cabinets: 5 }, { percent: 50 }] });
+  const saved = (await db.app.query<{ plan: { batches: unknown[] } }>("SELECT [plan] FROM rollouts WHERE id = $1", [id])).rows[0]!.plan;
+  assert.deepEqual(saved.batches, [{ batch: 1, label: "One cabinet", cabinets: 1 }]);
   assert.deepEqual((await rolloutTargets(db.app, id)).map(t => t.cabinetId), [only]);
   assert.equal(await offerFor(db.app, other!, "0.1.0"), null);
   await succeed(only!, "0.7.0");
   const r = await rollout(id);
   assert.equal(r.state, "completed");
   assert.deepEqual(r.batches.map(b => [b.batch, b.label, b.total, b.succeeded]), [[1, "One cabinet", 1, 1]]);
+});
+
+test("a named canary is matched case-insensitively", async () => {
+  const f = await fleet([[2]]);
+  const [canary] = f.cabinets[0]![0]!;
+  const id = await start("0.7.0", canary!.toUpperCase(), { target: { kind: "cabinets", cabinetIds: [canary!] } });
+  assert.deepEqual((await rolloutTargets(db.app, id)).map(t => [t.cabinetId, t.batch]), [[canary, 1]]);
 });
 
 test("a failure pauses the rollout with the batch's own name", async () => {
