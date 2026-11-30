@@ -1,7 +1,9 @@
 // Upgrades (docs/spec/06-console-spec.md "Admin screens": start, pause and roll back staged rollouts, and see
-// per-cabinet results). Admin only; every change needs a step-up token for that exact action and target, and every
-// body is checked against its contract first. A rollback is a new signed release with a higher version, started as
-// its own rollout (docs/spec/07-upgrade-channel.md "Downgrades").
+// per-cabinet results). The rollout reads and the rollout actions are for an Admin or a Tier 1 holding Run rollouts,
+// scoped to the clients that grant names (D168, D171); release upload and the in-office flag stay Admin only. Every
+// change needs a step-up token for that exact action and target, and every body is checked against its contract
+// first. A rollback is a new signed release with a higher version, started as its own rollout
+// (docs/spec/07-upgrade-channel.md "Downgrades").
 //
 // Since a release is one version for one Windows architecture (docs/spec/18-built-designs.md §1), every call that
 // names a release names the pair: a body field when there is a JSON body, and the query string when the call is the
