@@ -13,8 +13,8 @@ import { consoleBodies } from "../contracts.js";
 import { Refused } from "../services/errors.js";
 import { isArchitecture, type Architecture } from "../services/package-architecture.js";
 import { addRelease, isVersion, listReleases, receiveReleasePackage } from "../services/releases.js";
-import { changeRollout, listRollouts, rolloutTargets, setInOffice, startPackageRollout, startRollout, upgradeCandidates, type RolloutTarget } from "../services/rollouts.js";
-import { abilitiesOf } from "../services/grants.js";
+import { changeRollout, rolloutsInScope, rolloutTargets, setInOffice, startPackageRollout, startRollout, upgradeCandidates, type RolloutTarget } from "../services/rollouts.js";
+import { abilitiesOf, grantedClients } from "../services/grants.js";
 import { needsApproval, requestApproval } from "../services/approvals.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
@@ -61,11 +61,15 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     return receiveReleasePackage(o.pool, o.releases, u.userId, v, a, request.body as Readable);
   });
 
-  app.get("/api/admin/rollouts", async request => { await asRolloutRunner(request); return listRollouts(o.pool); });
+  const rolloutScope = async (request: Parameters<Guards["role"]>[0]) => {
+    const u = await asRolloutRunner(request);
+    return grantedClients(o.pool, { userId: u.userId, role: u.role }, "runRollouts");
+  };
+
+  app.get("/api/admin/rollouts", async request => rolloutsInScope(o.pool, await rolloutScope(request)));
 
   app.get("/api/admin/rollouts/:id", async request => {
-    await asRolloutRunner(request);
-    const rollout = (await listRollouts(o.pool)).find(r => r.id === id(request));
+    const rollout = (await rolloutsInScope(o.pool, await rolloutScope(request))).find(r => r.id === id(request));
     if (!rollout) throw new Refused("not_found", 404, "no such rollout");
     return { ...rollout, targets: await rolloutTargets(o.pool, rollout.id) };
   });
@@ -99,7 +103,7 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
       return { ok: true };
     });
 
-  app.get("/api/admin/upgrade-candidates", async request => { await asRolloutRunner(request); return upgradeCandidates(o.pool); });
+  app.get("/api/admin/upgrade-candidates", async request => upgradeCandidates(o.pool, await rolloutScope(request)));
 
   app.put("/api/admin/cabinets/:id/in-office", async request => {
     const u = await asAdmin(request);

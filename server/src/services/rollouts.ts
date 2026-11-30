@@ -391,6 +391,18 @@ export async function checkRollouts(pool: Pool): Promise<void> {
 /** One batch's counts, as the list gives them. */
 interface BatchCounts { batch: number; total: number; succeeded: number; failed: number; offered: number; pending: number; skipped: number }
 
+export async function rolloutsInScope(db: Queryable, scope: ClientScope) {
+  const all = await listRollouts(db);
+  if (scope === "all") return all;
+  const allowed = new Set(scope.map(id => id.toLowerCase()));
+  const out: typeof all = [];
+  for (const r of all) {
+    const reach = await targetClients(db, r.target as RolloutTarget);
+    if (reach !== "all" && reach.length > 0 && reach.every(id => allowed.has(id))) out.push(r);
+  }
+  return out;
+}
+
 export async function listRollouts(db: Queryable) {
   const rows = (await db.query<{ id: string; version: string; architecture: string; state: string; current_batch: number; success_rate_percent: number; failure_limit_percent: number;
     started_by: string; started_by_name: string; started_at: Date; paused_reason: string | null; finished_at: Date | null; counts: string; plan: RolloutPlan | null;
@@ -438,11 +450,13 @@ export async function setInOffice(pool: Pool, adminId: string, cabinetId: string
 }
 
 /** Active cabinets with their agent version, architecture and in-office flag, for choosing batch 1. */
-export async function upgradeCandidates(db: Queryable) {
+export async function upgradeCandidates(db: Queryable, scope: ClientScope = "all") {
+  if (scope !== "all" && scope.length === 0) return [];
   return (await db.query<{ id: string; name: string; site: string; client: string; agent_version: string | null; architecture: string; in_office: boolean; last_heartbeat_at: Date | null }>(
     `SELECT TOP (20000) k.id, k.name, s.name AS site, cl.name AS client, k.agent_version, COALESCE(k.architecture, 'windows-x64') AS architecture, k.in_office, k.last_heartbeat_at
        FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id
-      WHERE k.status = 'active' ORDER BY k.in_office DESC, cl.name, s.name, k.name`)).rows.map(r => ({
+      WHERE k.status = 'active' ${scope === "all" ? "" : "AND s.client_id IN (SELECT CAST([value] AS uniqueidentifier) FROM OPENJSON($1))"}
+      ORDER BY k.in_office DESC, cl.name, s.name, k.name`, scope === "all" ? [] : [scope])).rows.map(r => ({
     id: r.id, name: r.name, site: r.site, client: r.client, agentVersion: r.agent_version, architecture: r.architecture, inOffice: r.in_office,
     online: r.last_heartbeat_at !== null && Date.now() - r.last_heartbeat_at.getTime() < OFFLINE_AFTER_MS,
   }));

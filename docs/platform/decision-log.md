@@ -6,6 +6,31 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D171. The rollout pages show a person only the clients they may run rollouts for (2026-11-30)
+
+**What was wrong** (the review of #364): since D168 the rollout list, a rollout's page and the upgrade candidates took
+anyone holding Run rollouts for any client, and each returned every client's rows. A person granted one client could
+read every other client's rollouts and cabinets. The console hid those pages below Admin; the server did not.
+
+**What changed:**
+- **The scope:** `grantedClients` gives the clients a person holds an ability for: every client for an Admin or a
+  grant for every client, else the named ones.
+- **The rollout list and a rollout's page:** `rolloutsInScope` keeps only the rollouts whose target's clients are all
+  in that scope. A fleet rollout, or one reaching another client, is never shown; its page answers 404.
+- **The upgrade candidates:** filtered to the scope's clients in SQL. No grant shows nothing.
+- **An Admin** still sees everything, as before.
+
+**Proven:**
+- **`grants.test.ts`:** a Tier 1 granted one client sees that client's rollout, not another client's or the fleet's,
+  and only that client's cabinet as a candidate. An empty scope gives no cabinets, and an Admin's scope is every
+  client.
+- **`admin.test.ts`**, over HTTP: the candidates route gives the granted client's cabinet and never another
+  client's, while an Admin sees both.
+- **Without the scoping:** both tests fail (29 pass, 2 fail). Restored, the grants, admin, approvals and upgrades
+  files are 54 tests, 52 pass, 2 skipped (they need the agent build).
+
+---
+
 ## D170. Approvals leave the top bar, and a request is checked against its target's clients when it is asked (2026-11-30)
 
 **What was wrong** (#363, merged):
