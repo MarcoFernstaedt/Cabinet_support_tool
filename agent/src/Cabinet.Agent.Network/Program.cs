@@ -98,6 +98,7 @@ public sealed class NetworkService : ServiceBase
         {
             var ca = X509Certificate2.CreateFromPem(File.ReadAllText(AgentPaths.PlatformCa));
             var system = new SystemOperations(config);
+            AgentCapabilities capabilities = CapabilityReport.Build(NetworkOperations.Registry(config, broker, clock, packages).Names, Enum.GetValues<PackageType>(), WindowsBuild.Current(), AgentArchitecture.Current);
             var connection = new AgentConnection(new AgentConnectionOptions
             {
                 ServerUri = new UriBuilder("https", host, port).Uri, PlatformCa = ca, Keys = new CngAgentKeyStore(), Store = identityStore, Config = config,
@@ -107,7 +108,7 @@ public sealed class NetworkService : ServiceBase
                     AgentPaths.CheckIn, AgentPaths.UpgradeReported, broker.UpgradeAsync, events, clock, _log.Write),
                 ConfirmSafetyNet = broker.ConfirmAsync, AfterWrite = monitors.FirewallNow,
                 Fingerprints = () => Fingerprints.Read(system.SystemInfoAsync(new EmptyParams(), CancellationToken.None).GetAwaiter().GetResult()),
-                AgentVersion = SystemOperations.AgentVersion, UptimeSeconds = () => Environment.TickCount64 / 1000, Log = _log.Write,
+                AgentVersion = SystemOperations.AgentVersion, UptimeSeconds = () => Environment.TickCount64 / 1000, Log = _log.Write, Capabilities = () => capabilities,
             });
             // A changed firewall reaches the platform in the next few seconds, not at the next 5-minute heartbeat.
             monitors.FirewallProfilesChanged = connection.HeartbeatSoon;

@@ -16,6 +16,7 @@ import { catalog } from "../contracts.js";
 import { queueBulkCommand } from "./commands.js";
 import { assertUnderWriteLimit, fleetPause, pauseOnWriteLimit } from "./writes.js";
 import { OFFLINE_AFTER_MS } from "./cabinets.js";
+import { shortfalls } from "./capabilities.js";
 import { Refused } from "./errors.js";
 import type { Architecture } from "./package-architecture.js";
 import { compareVersions, isVersion } from "./releases.js";
@@ -34,7 +35,7 @@ export type RolloutTarget = { kind: "fleet" } | { kind: "client" | "site"; id: s
 /** One batch after the canary: a number of cabinets, or a share of those left after the canary. */
 export type BatchSpec = { cabinets: number } | { percent: number };
 /** What a rollout was planned as: kept with it for the console and the audit (migration 0042). */
-export interface RolloutPlan { target: RolloutTarget; batches: { batch: number; label: string; cabinets: number }[] }
+export interface RolloutPlan { target: RolloutTarget; batches: { batch: number; label: string; cabinets: number }[]; notApplicable?: number }
 export const MAX_BATCHES = 10;
 
 export interface RolloutRequest {
@@ -357,6 +358,7 @@ export async function listRollouts(db: Queryable) {
     // Each batch's counts, with its name: a rollout from before migration 0042 has no plan and the four fixed names.
     batches: (JSON.parse(r.counts) as BatchCounts[]).map(b => ({ ...b, label: batchLabel(r.plan, b.batch) })),
     target: r.plan?.target ?? { kind: "fleet" },
+    notApplicable: r.plan?.notApplicable ?? 0,
     kind: r.kind, package: r.package_id ? { id: r.package_id.toLowerCase(), name: r.package_name, version: r.package_version } : null,
   }));
 }
@@ -426,19 +428,24 @@ export async function startPackageRollout(pool: Pool, userId: string, req: Packa
     if (stepUpToken !== null) await consumeStepUpToken(c, stepUpToken, userId, "rollout.start", "fleet");
     await lock(c, `writes:${userId}`);
     await assertUnderWriteLimit(c, userId);
-    const pkg = (await c.query<{ name: string; version: string; state: string }>("SELECT name, version, state FROM packages WHERE id = $1", [req.packageId])).rows[0];
+    const pkg = (await c.query<{ name: string; version: string; state: string; type: string }>("SELECT name, version, state, type FROM packages WHERE id = $1", [req.packageId])).rows[0];
     if (!pkg || pkg.state !== "approved") throw new Refused("package_not_approved", 409, "that package is not approved, or was retired");
     if ((await c.query("SELECT 1 FROM rollouts WHERE kind = 'package' AND state IN ('running', 'paused')")).rows[0])
       throw packageRolloutActive();
     if ((await fleetPause(c)).paused) throw new Refused("writes_paused", 409, "writes are paused fleet-wide");
     const target: RolloutTarget = req.target ?? { kind: "fleet" };
-    const { cabinets, isPilot } = await targetCabinets(c, target, req.pilotCabinetId);
+    const { cabinets: inTarget, isPilot } = await targetCabinets(c, target, req.pilotCabinetId);
+    const unsupported = await shortfalls(c, inTarget.map(k => k.id), { operation: "package.install", packageType: pkg.type });
+    const pilotShortfall = inTarget.filter(isPilot).map(k => unsupported.get(k.id.toLowerCase())).find(Boolean);
+    if (pilotShortfall) throw new Refused("operation_unsupported", 409, `the first cabinet cannot install it: ${pilotShortfall}`);
+    const cabinets = inTarget.filter(k => !unsupported.has(k.id.toLowerCase()));
     const pilot = cabinets.find(isPilot);
     const cabinet = pilot && await packageCabinet(c, pilot.id);
     if (!pilot || cabinet?.status !== "active") throw new Refused("pilot_not_eligible", 409, "the first cabinet must be an active cabinet");
     if (cabinet.write_paused) throw new Refused("writes_paused", 409, "writes are paused for this client");
     if (cabinet.read_only !== false) throw new Refused("read_only_cabinet", 409, "this cabinet was installed read-only");
-    const { batches, plan } = batchPlan(pilot, cabinets, target, req.batches);
+    const { batches, plan: batchesPlan } = batchPlan(pilot, cabinets, target, req.batches);
+    const plan: RolloutPlan = unsupported.size ? { ...batchesPlan, notApplicable: unsupported.size } : batchesPlan;
     const rolloutId = randomUUID();
     await c.query(`INSERT INTO rollouts (id, kind, package_id, state, current_batch, success_rate_percent, failure_limit_percent, started_by, [plan])
                    VALUES ($1, 'package', $2, 'running', 1, $3, $4, $5, $6)`, [rolloutId, req.packageId, req.successRatePercent, req.failureLimitPercent, userId, JSON.stringify(plan)])
@@ -449,7 +456,7 @@ export async function startPackageRollout(pool: Pool, userId: string, req: Packa
       [rolloutId, targets.map(t => ({ id: t.id, batch: t.batch }))]);
     await audit(c, { actorKind: "user", actorId: userId, action: "rollout.start", targetKind: "rollout", targetId: rolloutId, outcome: "succeeded",
       details: { rolloutId, kind: "package", packageId: req.packageId, package: `${pkg.name} ${pkg.version}`.slice(0, 200), pilotCabinetId: pilot.id,
-        successRatePercent: req.successRatePercent, failureLimitPercent: req.failureLimitPercent, target, batches: plan.batches, ...viaCli(stepUpToken) } });
+        successRatePercent: req.successRatePercent, failureLimitPercent: req.failureLimitPercent, target, batches: plan.batches, notApplicable: unsupported.size, ...viaCli(stepUpToken) } });
     await issuePackageCommands(c, rolloutId);
     return rolloutId;
   }));
@@ -482,13 +489,16 @@ async function issuePackageCommands(c: Queryable, rolloutId: string): Promise<nu
   const expiresAt = new Date(issuedAt.getTime() + entry.expirySeconds * 1000);
   const params = { packageId: r.package_id.toLowerCase(), packageType: pkg.type, sha256: pkg.sha256 };
   const sent: { cabinetId: string; commandId: string }[] = [];
+  const unsupported = await shortfalls(c, waiting.map(t => t.cabinet_id), { operation: "package.install", packageType: pkg.type });
   for (const t of waiting) {
     const cabinet = await packageCabinet(c, t.cabinet_id);
+    const gap = unsupported.get(t.cabinet_id.toLowerCase());
     if (cabinet && !cabinet.in_contact) continue;
     const reason = !cabinet || cabinet.status === "removed" ? "The cabinet was removed."
       : cabinet.status !== "active" ? "The cabinet is not active."
       : cabinet.write_paused ? "Writes are paused for this client."
-      : cabinet.read_only !== false ? "The cabinet was installed read-only." : null;
+      : cabinet.read_only !== false ? "The cabinet was installed read-only."
+      : gap ? `Not applicable: ${gap}.` : null;
     if (reason) {
       await c.query("UPDATE rollout_targets SET state = 'skipped', outcome = 'refused', message = $3 WHERE rollout_id = $1 AND cabinet_id = $2",
         [rolloutId, t.cabinet_id, reason]);

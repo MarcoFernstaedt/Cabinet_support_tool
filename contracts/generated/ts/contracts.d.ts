@@ -377,6 +377,89 @@ export interface ClientScannerChoice {
 }
 
 /**
+ * What this agent can do and where it runs (plan section 0, decision-log D167): the catalog operations it has a handler for, the library package types it installs, its Windows edition and build, and its architecture. The server refuses a command, a rollout target or a job step the report does not cover, before anything is sent.
+ */
+export interface AgentCapabilities {
+  /**
+   * @maxItems 128
+   */
+  operations: (
+    | "system.info"
+    | "eventlog.channels"
+    | "eventlog.query"
+    | "boot.history"
+    | "crash.list"
+    | "storage.health"
+    | "eventlog.get"
+    | "devices.list"
+    | "usb.ports"
+    | "drivers.list"
+    | "peripheral.status"
+    | "updates.status"
+    | "disk.smart"
+    | "files.list"
+    | "network.config"
+    | "network.test"
+    | "network.trace"
+    | "database.connectivity"
+    | "system.performance"
+    | "network.listeners"
+    | "firewall.state"
+    | "network.setIp"
+    | "network.setDns"
+    | "firewall.setProfile"
+    | "firewall.applyPolicy"
+    | "firewall.setRule"
+    | "firewall.restore"
+    | "package.install"
+    | "driver.uninstall"
+    | "updates.uninstall"
+    | "services.list"
+    | "processes.list"
+    | "service.control"
+    | "service.setStartType"
+    | "time.status"
+    | "time.setZone"
+    | "time.sync"
+    | "network.renewLease"
+    | "network.flushDns"
+    | "system.security"
+    | "software.list"
+    | "startup.list"
+    | "sessions.list"
+    | "shares.list"
+    | "reliability.list"
+    | "disk.folders"
+    | "dns.cache"
+    | "power.status"
+    | "system.restart"
+    | "process.end"
+    | "system.checkHealth"
+    | "power.set"
+    | "system.hardware"
+    | "system.identity"
+    | "network.hosts"
+    | "config.snapshot"
+  )[];
+  /**
+   * @maxItems 8
+   */
+  packageTypes: ("driver" | "msi")[];
+  os: {
+    /**
+     * windows10 and windows11 are told apart by build (22000 and later is Windows 11); windowsServer when Windows reports a server installation; other for anything else.
+     */
+    product: "windows10" | "windows11" | "windowsServer" | "other";
+    build: number;
+    revision: number;
+  };
+  /**
+   * Which Windows the agent's programs are built for. Windows cannot run a 64-bit program on 32-bit Windows, so a cabinet runs the one it can, and an update has to be for that same one.
+   */
+  architecture: "windows-x64" | "windows-x86";
+}
+
+/**
  * The public halves of the Admin list-signing keys, compiled into the agent (contracts/trust/approved-list) the way the release keys are: only a signed agent upgrade can change them, and the server has no say. At most two keys: the one in use and the next one while the key is changed. An empty list means this build does not check list signatures yet, and treats the approved list as it did before signing existed.
  */
 export interface ApprovedListKeys {
@@ -3389,6 +3472,10 @@ export interface HeartbeatResponse {
      */
     eventsPaceMs?: number;
   };
+  /**
+   * Present, and true, when the server has no capability report matching the digest this heartbeat carried: the agent sends the full report with its next heartbeat. Sent only to an agent that sent a digest.
+   */
+  capabilitiesWanted?: true;
 }
 
 /**
@@ -3432,6 +3519,11 @@ export interface Heartbeat {
    * Present, and true, only when this agent was built to accept agent upgrades whose programs are not code-signed (a development build with no code-signing publisher compiled in). The console marks such a cabinet: whoever holds the release key alone decides what it runs. Absent from every production build.
    */
   unsignedUpgrades?: true;
+  /**
+   * The digest of the agent's capability report, sent with every heartbeat so the server notices a change. Absent from agents before capability reporting, which the server treats as supporting the operations that existed then.
+   */
+  capabilityDigest?: string;
+  capabilities?: AgentCapabilities;
 }
 
 /**

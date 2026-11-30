@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { request as httpsRequest } from "node:https";
 import { randomUUID, X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { SCHEMA_DIR } from "@mashura/cabinet-contracts/load";
 import type { FastifyInstance } from "fastify";
 import { CommandNotifier } from "../src/agent-api/notifier.js";
 import { buildAgentApi } from "../src/agent-api/server.js";
@@ -442,4 +445,36 @@ test("operations counters: requests, refusals and sheds are counted by route pat
   assert.ok(counts["agent_auth_fail|no_certificate"]! >= 1, JSON.stringify(counts));
   const text = JSON.stringify(counts);
   assert.ok(!text.includes(me.cabinetId) && !text.includes("no-such-route"), "no identifier or URL in a code");
+});
+
+test("a heartbeat's capability digest asks for the report until the server holds a matching one, and a report that does not match its digest is not kept", async () => {
+  const cab = await enrolledCabinet();
+  const { vectors } = JSON.parse(readFileSync(join(dirname(SCHEMA_DIR), "vectors", "capability-digest-vectors.json"), "utf8")) as
+    { vectors: { capabilities: Record<string, unknown>; digest: string }[] };
+  const [v] = vectors;
+  const stored = async () => (await db.app.query("SELECT digest FROM cabinet_capabilities WHERE cabinet_id = $1", [cab.cabinetId])).rows[0];
+
+  const legacy = await call("POST", "/agent/v1/heartbeat", heartbeat, cab);
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.body.capabilitiesWanted, undefined, "an agent that sends no digest is never asked for a report it cannot send");
+
+  const first = await call("POST", "/agent/v1/heartbeat", { ...heartbeat, capabilityDigest: v!.digest }, cab);
+  assert.equal(first.body.capabilitiesWanted, true);
+  assert.equal(await stored(), undefined);
+
+  const forged = await call("POST", "/agent/v1/heartbeat", { ...heartbeat, capabilityDigest: v!.digest, capabilities: { ...v!.capabilities, operations: ["system.info"] } }, cab);
+  assert.equal(forged.status, 200);
+  assert.equal(forged.body.capabilitiesWanted, true, "a report whose digest does not match is asked for again");
+  assert.equal(await stored(), undefined, "and is not kept");
+
+  const sent = await call("POST", "/agent/v1/heartbeat", { ...heartbeat, capabilityDigest: v!.digest, capabilities: v!.capabilities }, cab);
+  assert.equal(sent.body.capabilitiesWanted, undefined);
+  assert.equal((await stored())?.digest, v!.digest);
+  const next = await call("POST", "/agent/v1/heartbeat", { ...heartbeat, capabilityDigest: v!.digest }, cab);
+  assert.equal(next.body.capabilitiesWanted, undefined, "the same digest needs no report");
+
+  const upgraded = await call("POST", "/agent/v1/heartbeat", { ...heartbeat, agentVersion: "0.9.0", capabilityDigest: v!.digest }, cab);
+  assert.equal(upgraded.body.capabilitiesWanted, true, "a new agent version is asked again even when the digest is the same");
+  const bad = await call("POST", "/agent/v1/heartbeat", { ...heartbeat, capabilityDigest: v!.digest, capabilities: { ...v!.capabilities, operations: ["shell.run"] } }, cab);
+  assert.equal(bad.status, 400, "an operation outside the catalog is refused by the contract");
 });

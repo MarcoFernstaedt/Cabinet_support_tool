@@ -1,0 +1,22 @@
+{
+  "agentVersion": "0.5.0",
+  "uptimeSeconds": 3600,
+  "readOnlyMode": false,
+  "capabilityDigest": "8c9a9012d018595467015bcd08c4f3d4b0955b19bda3b8d0b16d905684af5646",
+  "capabilities": {
+    "operations": [
+      "system.info",
+      "shell.run"
+    ],
+    "packageTypes": [
+      "msi",
+      "driver"
+    ],
+    "os": {
+      "product": "windows11",
+      "build": 22631,
+      "revision": 4460
+    },
+    "architecture": "windows-x64"
+  }
+}

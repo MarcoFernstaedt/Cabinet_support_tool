@@ -26,7 +26,7 @@ public sealed class SystemOperations(AgentConfig config)
         string build = nt?.GetValue("CurrentBuild") as string ?? Environment.OSVersion.Version.Build.ToString(CultureInfo.InvariantCulture);
         string product = nt?.GetValue("ProductName") as string ?? "Windows";
         // ProductName still says "Windows 10" on Windows 11 builds.
-        if (int.TryParse(build, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number >= 22000)
+        if (int.TryParse(build, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number >= Cabinet.Agent.Core.Server.CapabilityReport.FirstWindows11Build)
             product = product.Replace("Windows 10", "Windows 11", StringComparison.Ordinal);
         string? display = nt?.GetValue("DisplayVersion") as string;
         string ubr = nt?.GetValue("UBR") is int u ? "." + u.ToString(CultureInfo.InvariantCulture) : "";

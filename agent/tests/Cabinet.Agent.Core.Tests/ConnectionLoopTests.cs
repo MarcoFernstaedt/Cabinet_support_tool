@@ -46,7 +46,8 @@ public sealed class ConnectionLoopTests : IDisposable
     private bool Logged(string text) { lock (_log) return _log.Any(l => l.Contains(text)); }
 
     private AgentConnection Connection(FakeServer server, EventQueue? events = null, Func<HealthSample?>? health = null, TimeSpan? validFor = null,
-        bool enrolled = true, Func<EnrollFingerprints>? fingerprints = null, TimeSpan? heartbeat = null, TimeSpan? earlyGap = null)
+        bool enrolled = true, Func<EnrollFingerprints>? fingerprints = null, TimeSpan? heartbeat = null, TimeSpan? earlyGap = null,
+        Func<AgentCapabilities>? capabilities = null)
     {
         var store = new IdentityStore(_dir.Path);
         if (enrolled) store.SaveIdentity(new AgentIdentity(Fixtures.Cabinet, Issue(validFor ?? TimeSpan.FromDays(365))));
@@ -61,7 +62,7 @@ public sealed class ConnectionLoopTests : IDisposable
         {
             ServerUri = new Uri("https://platform.test:8443"), PlatformCa = _ca, Keys = _keys, Store = store, Config = Fixtures.Config(),
             ProcessorFor = _ => processor, Fingerprints = fingerprints ?? (() => throw new NotSupportedException()), AgentVersion = "0.2.0", UptimeSeconds = () => 1,
-            Log = m => { lock (_log) _log.Add(m); }, Events = events, Health = health, HandlerFactory = server.Handler,
+            Log = m => { lock (_log) _log.Add(m); }, Events = events, Health = health, Capabilities = capabilities, HandlerFactory = server.Handler,
             EventSendInterval = TimeSpan.FromMilliseconds(50), HeartbeatInterval = heartbeat ?? TimeSpan.FromMilliseconds(300), HeartbeatInterval11 = heartbeat ?? TimeSpan.FromMilliseconds(300),
             MinHeartbeat = heartbeat ?? TimeSpan.FromMilliseconds(300), MaxHeartbeat = heartbeat ?? TimeSpan.FromMilliseconds(300), ReconnectFlushJitter = TimeSpan.Zero,
             EarlyHeartbeatGap = earlyGap ?? TimeSpan.FromSeconds(15),
@@ -529,5 +530,39 @@ public sealed class ConnectionLoopTests : IDisposable
             await Task.Delay(TimeSpan.FromSeconds(2));
             Assert.Equal(before + 1, server.To("/agent/v1/heartbeat").Count()); // the two requests brought one heartbeat
         });
+    }
+
+    [Fact]
+    public async Task Every_heartbeat_carries_the_capability_digest_and_the_report_follows_only_when_the_server_asks_for_it()
+    {
+        AgentCapabilities report = CapabilityReport.Build([Catalog.SystemInfo, Catalog.PackageInstall], [PackageType.Msi, PackageType.Driver],
+            new AgentOs { Product = "windows11", Build = 22631, Revision = 4460 }, AgentArchitecture.X64);
+        int asked = 0;
+        var server = new FakeServer
+        {
+            Heartbeat = (seen, _) => Task.FromResult(FakeServer.Json(Interlocked.Increment(ref asked) == 1
+                ? $$$"""{"serverTime":"{{{FakeServer.ServerTime}}}","scanner":{"hardwareIds":null},"capabilitiesWanted":true}"""
+                : $$$"""{"serverTime":"{{{FakeServer.ServerTime}}}","scanner":{"hardwareIds":null}}""")),
+        };
+        await Run(Connection(server, heartbeat: TimeSpan.FromMinutes(1), earlyGap: TimeSpan.FromMilliseconds(200), capabilities: () => report),
+            async _ => await Until(() => server.To("/agent/v1/heartbeat").Count() >= 2, "the heartbeat that answers the request", seconds: 10));
+        SeenRequest[] beats = server.To("/agent/v1/heartbeat").ToArray();
+        foreach (SeenRequest beat in beats)
+        {
+            using JsonDocument doc = JsonDocument.Parse(beat.Body);
+            Assert.Empty(ContractSchemas.Instance.Validate(ContractSchemas.Envelope("heartbeat"), doc.RootElement));
+            Assert.Equal(CapabilityReport.Digest(report), beat.Json!["capabilityDigest"]?.GetValue<string>());
+        }
+        Assert.Null(beats[0].Json!["capabilities"]);
+        Assert.Equal(["package.install", "system.info"], beats[1].Json!["capabilities"]!["operations"]!.AsArray().Select(o => o!.GetValue<string>()));
+        Assert.Equal(["driver", "msi"], beats[1].Json!["capabilities"]!["packageTypes"]!.AsArray().Select(o => o!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task An_agent_given_no_report_sends_no_digest_as_before()
+    {
+        var server = new FakeServer();
+        await Run(Connection(server), async _ => await Until(() => server.To("/agent/v1/heartbeat").Any(), "a heartbeat"));
+        Assert.Null(server.To("/agent/v1/heartbeat").First().Json!["capabilityDigest"]);
     }
 }

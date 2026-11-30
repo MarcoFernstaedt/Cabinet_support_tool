@@ -21,6 +21,7 @@ import { assertUnderWriteLimit, fleetPause, pauseOnWriteLimit } from "./writes.j
 import { BULK_LIMIT, cabinetPolicy, switchesFor } from "./firewall-policy.js";
 import { SITE_CLOCK_TOLERANCE_SQL, SITE_ZONE_SQL } from "./time.js";
 import { issueFromConsole, ROLE_RANK, type Role } from "./console-commands.js";
+import { shortfalls } from "./capabilities.js";
 import { queueBulkCommand, withdrawJobCommands } from "./commands.js";
 import type { NetworkConfigOutput } from "@mashura/cabinet-contracts/types";
 
@@ -86,6 +87,7 @@ export async function plan(db: Queryable, operation: JobOperation, cabinetIds: s
   // A bulk change covers the cabinets of one site: a mistake in the choice can only reach one place.
   if (new Set([...rows.values()].map(r => r.site_id)).size > 1)
     throw new Refused("one_site_only", 409, "a fleet operation covers the cabinets of one site; choose the site first, then the cabinets in it");
+  const unsupported = await shortfalls(db, cabinetIds, { operation });
   const out: Plan[] = [];
   for (const id of cabinetIds) {
     const r = rows.get(id);
@@ -96,6 +98,8 @@ export async function plan(db: Queryable, operation: JobOperation, cabinetIds: s
     if (r.read_only !== false) { out.push(skip("Installed read-only: it accepts no changes.")); continue; }
     if (r.paused) { out.push(skip("Changes to this client's cabinets are paused.")); continue; }
     if (!r.online) { out.push(skip("Offline: not heard from in the last 5 minutes.")); continue; }
+    const gap = unsupported.get(id.toLowerCase());
+    if (gap) { out.push(skip(`Not applicable: ${gap}.`)); continue; }
     if (operation === "time.setZone") {
       if (!r.site_zone) { out.push(skip("No time zone is set for its site, its client or the fleet.")); continue; }
       if (r.zone === r.site_zone) { out.push(skip("Already in its site's time zone.")); continue; }
@@ -285,6 +289,7 @@ async function issueBatch(pool: Pool, jobId: string, job: { operation: JobOperat
     const issuedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
     const expiresAt = new Date(issuedAt.getTime() + entry.expirySeconds * 1000);
     const issued: { cabinet_id: string; command_id: string; params: Record<string, unknown> }[] = [];
+    const unsupported = await shortfalls(c, next.map(t => t.cabinet_id), { operation: job.operation });
     for (const t of next) {
       const k = (await c.query<{ paused: boolean; read_only: boolean | null; status: string }>(
         `SELECT cl.write_paused AS paused, k.read_only, k.status FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id WHERE k.id = $1`,
@@ -292,6 +297,12 @@ async function issueBatch(pool: Pool, jobId: string, job: { operation: JobOperat
       if (!k || k.status !== "active" || k.paused || k.read_only !== false) {
         await c.query("UPDATE fleet_job_targets SET state = 'skipped', detail = $3, updated_at = SYSUTCDATETIME() WHERE job_id = $1 AND cabinet_id = $2",
           [jobId, t.cabinet_id, "The cabinet stopped accepting changes before its turn (paused, read-only or removed)."]);
+        continue;
+      }
+      const gap = unsupported.get(t.cabinet_id.toLowerCase());
+      if (gap) {
+        await c.query("UPDATE fleet_job_targets SET state = 'skipped', detail = $3, updated_at = SYSUTCDATETIME() WHERE job_id = $1 AND cabinet_id = $2",
+          [jobId, t.cabinet_id, `Not applicable: ${gap}.`]);
         continue;
       }
       const commandId = randomUUID();

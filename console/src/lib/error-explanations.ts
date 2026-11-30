@@ -711,6 +711,11 @@ const codeExplanations: Record<string, Explanation> = {
     detail: "The cabinet chosen to go first is not one of the cabinets this rollout is for (its client, site or chosen cabinets).",
     fix: "Pick a first cabinet inside the target, or widen the target to include it.",
   },
+  operation_unsupported: {
+    title: "This cabinet's agent cannot do that",
+    detail: "The agent on this cabinet reported what it can run, and this is not on its list, so nothing was sent.",
+    fix: "Upgrade the cabinet's agent, or leave this cabinet out.",
+  },
   target_not_found: {
     title: "A chosen cabinet is not active",
     detail: "At least one of the chosen cabinets does not exist or has been removed, so the rollout was not started.",

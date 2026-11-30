@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { consumeStepUpToken } from "../auth/stepup.js";
 import { catalog } from "../contracts.js";
 import { audit, lock, safeJson, transaction, type Pool, type Queryable } from "../db/db.js";
+import { shortfalls } from "./capabilities.js";
 import { queueBulkCommand } from "./commands.js";
 import { foldCabinetCondition, type CabinetScope } from "./alerts.js";
 import { OFFLINE_AFTER_MS } from "./cabinets.js";
@@ -147,7 +148,9 @@ export async function bulkApply(pool: Pool, userId: string, scope: "site" | "cli
     await lock(c, `writes:${userId}`);
     if ((await fleetPause(c)).paused) throw new Refused("writes_paused", 409, "writes are paused fleet-wide");
     await assertUnderWriteLimit(c, userId);
-    const targets = await bulkCandidates(c, scope, id);
+    const candidates = await bulkCandidates(c, scope, id);
+    const unsupported = await shortfalls(c, candidates.map(t => t.id), { operation: "firewall.applyPolicy" });
+    const targets = candidates.filter(t => !unsupported.has(t.id.toLowerCase()));
     if (targets.length > BULK_LIMIT) throw new Refused("too_many_cabinets", 409, `${targets.length} cabinets differ; a bulk change covers at most ${BULK_LIMIT}`);
     const bulkId = randomUUID();
     const entry = catalog.get("firewall.applyPolicy")!;
@@ -163,7 +166,7 @@ export async function bulkApply(pool: Pool, userId: string, scope: "site" | "cli
       commands.push({ commandId, cabinetId: t.id, cabinet: t.name });
     }
     await audit(c, { actorKind: "user", actorId: userId, action: "bulk.firewall_policy", targetKind: scope, targetId: id, outcome: "succeeded",
-      details: { bulkId, cabinets: commands.length, commandIds: commands.map(x => x.commandId) } });
+      details: { bulkId, cabinets: commands.length, commandIds: commands.map(x => x.commandId), notApplicable: unsupported.size } });
     return { bulkId, expiresAt: expiresAt.toISOString(), issuedAt: issuedAt.toISOString(), commands };
   }));
 }

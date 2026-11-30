@@ -23,6 +23,7 @@ export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   baselines: "platform",
   bootstrap_tokens: "platform",
   cabinet_boots: "client",
+  cabinet_capabilities: "client",
   cabinet_certificates: "platform",
   cabinet_drift: "client",
   cabinet_health: "client",
