@@ -22,6 +22,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
   `user-grants-set`):
   - confirmed with a code bound to that exact list;
   - each client must exist, and a deleted account is refused;
+  - a list naming one ability for one client twice, in any letter case, is refused `duplicate_row` (400);
   - the before and after are audited.
 
   Anyone signed in reads their own abilities (`GET /api/me/abilities`).
@@ -51,7 +52,8 @@ before and after in one entry.
 - **`server/test/grants.test.ts`** (4 tests):
   - the scope rule: client, every client, upper-case ids, an empty scope, another ability, a disabled account, and an
     Admin holding everything;
-  - setting: a code for another list refused, an unknown client refused, a deleted account refused, and replacement;
+  - setting: a code for another list refused, an unknown client refused, a deleted account refused, a client named
+    twice in two letter cases refused, and replacement;
     the contract refuses `admin` as an ability and a path as a client id;
   - a Tier 1 granted one client starts and pauses a rollout there, but not at another client's site or the fleet, and
     cannot resume it once withdrawn;

@@ -547,6 +547,9 @@ test("an Admin grants Run rollouts for one client and withdraws it; the routes f
   const grants = [{ ability: "runRollouts", clientId }];
   const set = (g: unknown[], token: string) => call("PUT", `/api/admin/users/${t1.id}/grants`, { grants: g, stepUpToken: token }, bossCookie);
   assert.equal((await set([{ ability: "runShell", clientId: null }], "A".repeat(43))).status, 400);
+  const twice = [{ ability: "runRollouts", clientId: clientId.toLowerCase() }, { ability: "runRollouts", clientId: clientId.toUpperCase() }];
+  const duplicate = await set(twice, await stepUp(boss, bossCookie, "user.grants", t1.id, { grants: twice }));
+  assert.deepEqual([duplicate.status, duplicate.body.error], [400, "duplicate_row"], "a client named twice in two letter cases is refused, not a server error");
   assert.equal((await set([{ ability: "runRollouts", clientId: null }], await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }))).body.error, "step_up_required",
     "a code confirmed for one list does not set another");
   assert.equal((await set(grants, await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }))).status, 200);

@@ -39,6 +39,8 @@ export async function abilitiesOf(db: Queryable, holder: Holder): Promise<Abilit
 
 export async function setGrants(pool: Pool, adminId: string, userId: string, grants: readonly Grant[], stepUpToken: string): Promise<void> {
   const wanted = grants.map(g => ({ ability: g.ability, clientId: g.clientId === null ? null : g.clientId.toLowerCase() }));
+  if (new Set(wanted.map(g => `${g.ability} ${g.clientId ?? "all"}`)).size !== wanted.length)
+    throw new Refused("duplicate_row", 400, "the list grants the same ability for the same client twice");
   await transaction(pool, async c => {
     await consumeStepUpToken(c, stepUpToken, adminId, "user.grants", userId, { grants });
     const person = (await c.query<{ status: string; username: string }>("SELECT status, username FROM users WHERE id = $1", [userId])).rows[0];
