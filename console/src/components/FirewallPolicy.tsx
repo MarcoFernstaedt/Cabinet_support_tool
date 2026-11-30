@@ -65,7 +65,7 @@ export function BulkPolicyApply({ scope, id, name, allowed }: { scope: "site" | 
   return (
     <section className="panel" aria-labelledby={`bulk-${id}`}>
       <h2 id={`bulk-${id}`}>Firewall policy across {name}</h2>
-      {count === 0 && !rows && <p className="muted">Every online cabinet that accepts changes already matches its firewall policy.</p>}
+      {count === 0 && !rows && (preview.data.notApplicable ?? 0) === 0 && <p className="muted">Every online cabinet that accepts changes already matches its firewall policy.</p>}
       {!rows && (preview.data.notApplicable ?? 0) > 0 && <p className="muted small">{notApplicableText(preview.data.notApplicable ?? 0)}</p>}
       {count > 0 && !rows && (<>
         <p><strong>{count}</strong> online {count === 1 ? "cabinet differs" : "cabinets differ"} from the firewall policy: {preview.data.cabinets.slice(0, 8).map(c => c.name).join(", ")}{count > 8 ? ", …" : ""}.</p>
