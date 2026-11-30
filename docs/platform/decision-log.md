@@ -17,6 +17,10 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
   here: a one-Admin deployment would otherwise deadlock, and an Admin's work already takes a code, a canary and
   the automatic pause.
 - Rollouts are the first work it covers. The table is `approvalRequired` in `services/approvals.ts`.
+- A skip-approval ability counts only for the clients it was granted for. `needsApproval` checks it with `holds` for every
+  client the work reaches, as `runRollouts` is checked, so a skip for one client never lifts the approval at another.
+- The requester's and decider's reasons may run over several lines (tab, newline and carriage return are allowed;
+  markup and other control characters are not), matching the form's multi-line box.
 
 **What changed:**
 - **The request:** the rollout routes answer 202 with an `approvalId` instead of starting anything when approval is
@@ -59,8 +63,10 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
   id that always has a letter in it.
 
 **Proven:**
-- **`server/test/approvals.test.ts`** (7 tests):
+- **`server/test/approvals.test.ts`** (8 tests):
   - the decision table;
+  - a skip granted for one client lifts the approval there and not at another client, not for high-risk work, and
+    not for work reaching both;
   - a Tier 1 request starts nothing until a Tier 2 approves, and then starts in the requester's name, linked to the
     request; the requester sees their own request and another Tier 1 sees nothing;
   - a denial carries its reason, and no self-decision;

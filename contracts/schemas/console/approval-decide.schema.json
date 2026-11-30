@@ -22,7 +22,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 500,
-      "pattern": "^[^<>\\u0000-\\u001f]*$"
+      "pattern": "^[^<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
     },
     "stepUpToken": {
       "type": "string",

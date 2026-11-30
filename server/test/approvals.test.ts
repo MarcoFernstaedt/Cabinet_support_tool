@@ -60,14 +60,21 @@ const decide = async (who: Person, id: string, decision: "approve" | "deny", rea
 const rolloutsOf = async (pkg: string) => (await listRollouts(db.app)).filter(r => r.package?.id === pkg.toLowerCase());
 
 test("the decision table: Tier 1 asks, Tier 2 asks only for a client or the fleet, an Admin never, and a skip ability lifts it below a client", () => {
-  const none = new Set<never>();
-  assert.equal(approvalRequired("tier1", none, "change", false), true);
-  assert.equal(approvalRequired("tier1", new Set(["skipApprovalChange" as const]), "change", false), false);
-  assert.equal(approvalRequired("tier1", new Set(["skipApprovalChange" as const]), "high", false), true, "skipping changes does not skip high-risk work");
-  assert.equal(approvalRequired("tier1", new Set(["skipApprovalChange" as const]), "change", true), true, "a client or the fleet always asks");
-  assert.equal(approvalRequired("tier2", none, "high", false), false);
-  assert.equal(approvalRequired("tier2", none, "change", true), true);
-  assert.equal(approvalRequired("admin", none, "high", true), false);
+  assert.equal(approvalRequired("tier1", false, false), true);
+  assert.equal(approvalRequired("tier1", true, false), false);
+  assert.equal(approvalRequired("tier1", true, true), true, "a client or the fleet always asks");
+  assert.equal(approvalRequired("tier2", false, false), false);
+  assert.equal(approvalRequired("tier2", false, true), true);
+  assert.equal(approvalRequired("admin", false, true), false);
+});
+
+test("a skip ability lifts the approval only for the clients it was granted for, and only for its own risk level", async () => {
+  const alpha = await site(1), bravo = await site(1);
+  await grant(tech.userId, [{ ability: "runRollouts", clientId: null }, { ability: "skipApprovalChange", clientId: alpha.clientId }]);
+  assert.equal(await needsApproval(db.app, tech, "change", alpha.req.target), false);
+  assert.equal(await needsApproval(db.app, tech, "change", bravo.req.target), true, "a skip for one client does not reach another");
+  assert.equal(await needsApproval(db.app, tech, "high", alpha.req.target), true, "skipping changes does not skip high-risk work");
+  assert.equal(await needsApproval(db.app, tech, "change", { kind: "cabinets", cabinetIds: [alpha.ids[0]!, bravo.ids[0]!] }), true, "every client the work reaches must be covered");
 });
 
 test("a Tier 1 request waits for a Tier 2, who approves with a reason and a code; the rollout then starts in the requester's name", async () => {

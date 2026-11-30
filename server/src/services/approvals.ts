@@ -4,9 +4,9 @@ import { consumeStepUpToken } from "../auth/stepup.js";
 import { checkRetentionCutoff, inBatches, RETENTION_BATCH, type BatchOptions } from "../db/batches.js";
 import { audit, notify, transaction, type Pool, type Queryable } from "../db/db.js";
 import { Refused } from "./errors.js";
-import { abilitiesOf, type Ability } from "./grants.js";
+import { holds, type Ability } from "./grants.js";
 import type { Role } from "./roles.js";
-import { startPackageRollout, startRollout, targetRoster, type PackageRolloutRequest, type RolloutRequest, type RolloutTarget } from "./rollouts.js";
+import { startPackageRollout, startRollout, targetClients, targetRoster, type PackageRolloutRequest, type RolloutRequest, type RolloutTarget } from "./rollouts.js";
 
 export type ApprovalKind = "rollout" | "packageRollout";
 export type Risk = "change" | "high";
@@ -20,17 +20,18 @@ const SKIP: Record<Risk, Ability> = { change: "skipApprovalChange", high: "skipA
 
 type Body = (RolloutRequest | PackageRolloutRequest) & { target?: RolloutTarget | undefined };
 
-export function approvalRequired(role: Role, abilities: ReadonlySet<Ability>, risk: Risk, wide: boolean): boolean {
+export function approvalRequired(role: Role, skipHeld: boolean, wide: boolean): boolean {
   if (role === "admin") return false;
   if (wide) return true;
   if (role === "tier2") return false;
-  return !abilities.has(SKIP[risk]);
+  return !skipHeld;
 }
 
 export const isWide = (target: RolloutTarget | undefined): boolean => !target || target.kind === "fleet" || target.kind === "client";
 
 export async function needsApproval(db: Queryable, person: Person, risk: Risk, target: RolloutTarget | undefined): Promise<boolean> {
-  return approvalRequired(person.role, new Set(await abilitiesOf(db, person)), risk, isWide(target));
+  const skipHeld = await holds(db, person, SKIP[risk], await targetClients(db, target ?? { kind: "fleet" }));
+  return approvalRequired(person.role, skipHeld, isWide(target));
 }
 
 async function fingerprint(db: Queryable, kind: ApprovalKind, body: Body) {
