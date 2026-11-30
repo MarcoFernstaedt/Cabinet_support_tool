@@ -16,6 +16,7 @@ import * as totp from "../src/auth/totp.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { configHash, type Item } from "../src/services/config-canonical.js";
 import { ingestAndEvaluate } from "../src/services/config-service.js";
+import { capabilityDigest, noteCapabilities, type AgentCapabilities } from "../src/services/capabilities.js";
 import { createTestDatabase, startFeed } from "./database.js";
 import { tempDir } from "./helpers.js";
 import { launchChromium } from "./browser-launch.js";
@@ -84,6 +85,14 @@ test("a cabinet that differs from its baseline: health, the difference, the chan
     await page.getByText(/Last known healthy configuration/).waitFor();
     assert.equal(await page.getByText(/caused by/i).count(), 0);
     await oneHeading("cabinet");
+    assert.equal(await page.locator(".summary-grid dt", { hasText: "Windows" }).locator("xpath=following-sibling::dd").innerText(), "Not reported by this agent");
+    const report = { operations: ["system.info", "services.list"] as AgentCapabilities["operations"], packageTypes: ["driver", "msi"] as AgentCapabilities["packageTypes"],
+      os: { product: "windows11" as const, build: 22631, revision: 4460 }, architecture: "windows-x64" as const };
+    await db.app.query("UPDATE cabinets SET agent_version = '0.5.0' WHERE id = $1", [cabinetId]);
+    assert.equal(await noteCapabilities(db.app, cabinetId, "0.5.0", capabilityDigest(report), report), false);
+    await page.reload();
+    await page.locator(".summary-grid dd", { hasText: "Windows 11, build 22631.4460, 64-bit" }).waitFor();
+    await page.locator(".summary-grid dd", { hasText: "2 operations; installs driver and MSI packages" }).waitFor();
 
     // The Baseline tab: the difference, what it should be and what it is, then the other views.
     await page.goto(`${origin}/cabinets/${cabinetId}/baseline`);

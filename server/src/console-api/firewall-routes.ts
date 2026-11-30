@@ -3,7 +3,7 @@
 import { boundTo } from "../auth/stepup.js";
 import type { FastifyInstance } from "fastify";
 import { consoleBodies } from "../contracts.js";
-import { bulkApply, bulkCandidates, cabinetPolicy, fleetPolicy, setClientPolicy, setFleetPolicy, setSitePolicy, sitePolicy, BULK_LIMIT } from "../services/firewall-policy.js";
+import { bulkApply, bulkTargets, cabinetPolicy, fleetPolicy, setClientPolicy, setFleetPolicy, setSitePolicy, sitePolicy, BULK_LIMIT } from "../services/firewall-policy.js";
 import { Refused } from "../services/errors.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
@@ -57,8 +57,8 @@ export async function firewallRoutes(app: FastifyInstance, o: ConsoleApiOptions 
   app.get("/api/bulk/firewall-policy", async request => {
     await o.guards.role(request, "tier1");
     const q = consoleBodies.bulkScope.parse(request.query);
-    const cabinets = await bulkCandidates(o.pool, q.scope, q.id);
-    return { cabinets: cabinets.map(c => ({ id: c.id, name: c.name })), limit: BULK_LIMIT };
+    const { cabinets, notApplicable } = await bulkTargets(o.pool, q.scope, q.id);
+    return { cabinets: cabinets.map(c => ({ id: c.id, name: c.name })), limit: BULK_LIMIT, notApplicable };
   });
 
   app.post("/api/bulk/firewall-policy", async (request, reply) => {

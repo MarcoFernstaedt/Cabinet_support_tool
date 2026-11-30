@@ -9,6 +9,7 @@ import { clientScanner, scannerUsedFor } from "./client-scanner.js";
 import { CLOCK_TOLERANCE_SECONDS, fleetClockTolerance, fleetTimeZone } from "./time.js";
 import { reapplyStatus } from "./replacement-reapply.js";
 import { lastKnownHealthy } from "./cabinet-health.js";
+import { capabilitiesOf } from "./capabilities.js";
 
 export { fleetScannerIds, fleetSyncPorts };
 
@@ -199,6 +200,7 @@ export async function cabinet(db: Queryable, id: string, page: Page = {}) {
       effective: levels.effective, source: levels.source },
     sync: await cabinetSync(db, id),
     scannerUsed: await scannerUsedFor(db, id),
+    capabilities: (await capabilitiesOf(db, [id])).get(id.toLowerCase()) ?? null,
     siblings: await pageRows(db, siblings), siblingCount, siblingsPage: { limit, offset, hasMore: offset + siblings.length < siblingCount },
     ...(await replacementLinks(db, id)),
     // What a replacement put back on the machine, step by step (null when it replaced none).

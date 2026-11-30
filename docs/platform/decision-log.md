@@ -6,6 +6,81 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D167. The approved plan, and capability reporting as its first item (2026-11-30)
+
+D166 is draft PR #360 (several canaries), so this entry takes the next number.
+
+**The plan:** the owner approved the revised plan to completion on 2026-11-30 with eleven decisions: fleet-wide targets
+only for upgrades, packages, Windows updates and read-only actions; several canaries (#360); sync first for anything
+that restarts a cabinet and sync last for link-changing configuration; nothing stored about cases (Salesforce holds
+them); data-only file packages plus a managed configuration file class; no email; connectivity checks in place of
+packet capture; TPM keys with a software fallback; emergency offline access deferred; Windows 10 and 11, 32-bit and
+64-bit applicability; automated tests in the repository. `docs/platform/plan-to-completion.md` is replaced by it, with
+the old plan's unscheduled sections carried at its end. CONTRIBUTING.md was dropped from `main` (`7c7046d`); the PR
+rule it held, one feature per PR, is in the plan.
+
+**What changed** (plan item 0):
+- **The report:** the agent builds one capability report at start-up: the catalog operations its network process has
+  a handler for, the package types it installs, its Windows product, build and revision (registry `CurrentBuild`,
+  `UBR`, `InstallationType`; build 22000 and later is Windows 11) and its architecture.
+- **The digest:** every heartbeat carries `capabilityDigest`. It is the configuration hash (D35's canonical JSON) of
+  the report written as items: architecture, os, and one item per operation and package type. Both sides reuse
+  the existing hash code, and `contracts/vectors/capability-digest-vectors.json` holds the shared vectors.
+- **The exchange:** the server answers `capabilitiesWanted: true` when it holds no report with that digest for that
+  agent version, and only to an agent that sent a digest. The agent sends the full report with its next heartbeat,
+  early. The server recomputes the digest and keeps the report (migration 0046, `cabinet_capabilities`, one row per
+  cabinet) only when it matches. A report is used only while the latest heartbeat still announces its digest, for
+  exactly its agent version (compared byte for byte, not by the database's case-insensitive collation). While a new
+  report is awaited the cabinet is held to the unreported rule.
+- **The preflight:** `capabilities.ts` holds the rule. A cabinet with a report is held to it; one without is held to
+  the operations and package types every agent had before reports began (`UNREPORTED_OPERATIONS`, the catalog as it
+  stood), so the fleet as deployed behaves exactly as before.
+  - A single or bulk command outside the report is refused `operation_unsupported` (409) before it is queued.
+  - A fleet job skips the cabinet as "Not applicable", with the reason, when it plans and again before each batch.
+  - The firewall bulk preview and apply both leave it out and count it the same way, so the 200-cabinet limit and
+    the confirmation count only the cabinets that will be changed.
+  - Every bulk path reads the report again as it queues each command. A cabinet that stopped supporting the work
+    since the plan was made is skipped with the reason; the queue never throws for it.
+  - A package rollout leaves out targets that cannot install the package's type, records how many in its plan and
+    list, and refuses a first cabinet that cannot. A target whose report changes during the rollout is skipped as not
+    applicable before its batch is sent.
+- **The console:** the cabinet page shows "Windows" (product, build, architecture) and "Agent can run" (operation
+  count and package types), or says the agent has not reported.
+
+**Why a digest and not the report every time:** at 10,000 cabinets a 3 KB report every 5 minutes is about 100 KB a
+second of JSON parsed and compared for nothing. A 64-character digest costs one indexed read. The report crosses the
+wire once per agent version or Windows update.
+
+**Why the frozen list and not "unknown means refuse":** every cabinet in the field runs an agent that sends no digest.
+Refusing them would stop the fleet; the list is exactly what they can do.
+
+**Size:** one row per cabinet, at most 16 KB by its check and about 3 KB in practice, so 30 MB at 10,000 cabinets. It
+is replaced, never appended, so it needs no pruning.
+
+**Proven:**
+- **Server:** `server/test/capabilities.test.ts` (10 tests; with `shortfall` returning null, 8 fail) and one test added to `agent-api.test.ts`. They cover:
+  - the digest against every shared vector;
+  - the rule for reported and unreported cabinets;
+  - a refused command that queues nothing, and a stale report ignored after an upgrade;
+  - the cabinet details;
+  - a package rollout that leaves out a cabinet without MSI support and refuses it as first cabinet;
+  - a target whose new report drops the package type mid-rollout, skipped and sent nothing;
+  - a fleet job's not-applicable skip;
+  - a replaced report not served while its successor is awaited, and an agent version differing only in case;
+  - a bulk command that is not queued and says why;
+  - the firewall bulk preview and apply counting a left-out cabinet the same way;
+  - over the agent API: asked until stored, a mismatched report not kept, asked again after an upgrade, and an
+    operation outside the catalog refused by the contract.
+- **Browser:** `console-baselines-e2e` now reads the Windows line before and after a report.
+- **Contracts:** 7 new hostile heartbeat examples.
+- **Console:** `console/test/capabilities.test.ts`.
+- **Agent:** `CapabilityReportTests` (the vectors, ordering, Windows 10 and 11 by build) and two loop tests: the
+  digest on every heartbeat, the report only after it is asked for, nothing from an agent given no report.
+- **Not built here:** the agent's tests run on Windows CI only. This container's NuGet cannot check package
+  revocation, and that check is not relaxed.
+
+---
+
 ## D165. A change watch across the fleet, the library beyond drivers, a prune pass, and one feature per PR (2026-11-26)
 
 This entry plans the work; nothing is built by it. It rides #356, which already changes the plan (one feature per PR, below).

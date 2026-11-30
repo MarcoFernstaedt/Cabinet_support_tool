@@ -7,6 +7,7 @@ import { api, describeError } from "../lib/api";
 import { useCommands, type CommandResult } from "../lib/commands";
 import { useLoad } from "../lib/useLoad";
 import { Badge, PasswordDialog, StepUpDialog } from "./ui";
+import { notApplicableText } from "../lib/capabilities";
 
 export type Switch = "on" | "off";
 export type Policy = { domain: Switch; private: Switch; public: Switch };
@@ -55,7 +56,7 @@ type Row = { cabinet: string; state: "running" | CommandResult["status"]; proble
 
 /** Apply the policy to every online, writable cabinet of a site or client that differs from it, confirmed with the password. */
 export function BulkPolicyApply({ scope, id, name, allowed }: { scope: "site" | "client"; id: string; name: string; allowed: boolean }) {
-  const preview = useLoad<{ cabinets: { id: string; name: string }[]; limit: number }>(allowed ? `/api/bulk/firewall-policy?scope=${scope}&id=${id}` : null);
+  const preview = useLoad<{ cabinets: { id: string; name: string }[]; limit: number; notApplicable?: number }>(allowed ? `/api/bulk/firewall-policy?scope=${scope}&id=${id}` : null);
   const { wait } = useCommands();
   const [confirming, setConfirming] = useState(false);
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -64,7 +65,8 @@ export function BulkPolicyApply({ scope, id, name, allowed }: { scope: "site" | 
   return (
     <section className="panel" aria-labelledby={`bulk-${id}`}>
       <h2 id={`bulk-${id}`}>Firewall policy across {name}</h2>
-      {count === 0 && !rows && <p className="muted">Every online cabinet that accepts changes already matches its firewall policy.</p>}
+      {count === 0 && !rows && (preview.data.notApplicable ?? 0) === 0 && <p className="muted">Every online cabinet that accepts changes already matches its firewall policy.</p>}
+      {!rows && (preview.data.notApplicable ?? 0) > 0 && <p className="muted small">{notApplicableText(preview.data.notApplicable ?? 0)}</p>}
       {count > 0 && !rows && (<>
         <p><strong>{count}</strong> online {count === 1 ? "cabinet differs" : "cabinets differ"} from the firewall policy: {preview.data.cabinets.slice(0, 8).map(c => c.name).join(", ")}{count > 8 ? ", …" : ""}.</p>
         {count > preview.data.limit

@@ -38,6 +38,7 @@ import { SECTIONS, groupedSections, type SectionId } from "../../lib/sections";
 import { ReapplyPanel } from "../../components/ReapplyPanel";
 import type { Reapply } from "../../lib/replacement";
 import { CabinetSystem } from "../../components/CabinetSystem";
+import { capabilityLine, windowsLine, type AgentCapabilities } from "../../lib/capabilities";
 
 /** Last known healthy, as the health evaluation defines it (F8.R1): now, a time, or why there is none. */
 export interface LastHealthy { now: boolean; at: string | null; reason: "not_evaluated" | "no_configuration" | "no_baseline" | "never_healthy" | null }
@@ -51,6 +52,7 @@ export interface CabinetDetail extends CabinetRow { lastHealthyAt: string | null
   sync: CabinetSync | null;
   /** Whether the cabinet's client uses a fingerprint scanner. */
   scannerUsed?: boolean;
+  capabilities?: AgentCapabilities | null;
   siblings: CabinetRow[];
   /** The cabinet this one replaced, and the one that replaced it (05-server-spec.md "Replacing a cabinet"). */
   replaces?: { id: string; name: string } | null;
@@ -179,6 +181,8 @@ function Summary({ cabinet }: { cabinet: CabinetDetail }) {
       <dl className="summary-grid">
         <div><dt>Last contact</dt><dd title={fullTime(cabinet.lastHeartbeatAt)}>{cabinet.lastHeartbeatAt ? ago(cabinet.lastHeartbeatAt) : "Never"}</dd></div>
         <div><dt>Agent version</dt><dd>{cabinet.agentVersion ?? <span className="muted">Unknown</span>}</dd></div>
+        <div><dt>Windows</dt><dd className={cabinet.capabilities ? undefined : "muted"}>{windowsLine(cabinet.capabilities)}</dd></div>
+        <div><dt>Agent can run</dt><dd className={cabinet.capabilities ? undefined : "muted"}>{capabilityLine(cabinet.capabilities)}</dd></div>
         <div><dt>Uptime</dt><dd>{cabinet.uptimeSeconds === null ? <span className="muted">Unknown</span> : duration(cabinet.uptimeSeconds)}</dd></div>
         <div><dt>Fingerprint scanner</dt><dd>{scanner && (scanner.offNow || scanner.drops24h > 0) ? <Link to={`/cabinets/${cabinet.id}/scanner`}>{scannerText}</Link> : scannerText}</dd></div>
         <div><dt>Open alerts</dt><dd>{cabinet.openAlerts > 0 ? <Link to={`/cabinets/${cabinet.id}/alerts`}>{cabinet.openAlerts} open</Link> : "None"}</dd></div>

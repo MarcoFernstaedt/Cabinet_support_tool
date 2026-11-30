@@ -1277,6 +1277,78 @@
           ]
         }
       }
+    },
+    "capabilityDigest": {
+      "description": "SHA-256, lowercase hex, of an agent's capability report: the report written as configuration items (architecture, os, one operation:<name> and one packageType:<type> item each) and hashed exactly as a configuration category is (contracts/vectors/capability-digest-vectors.json).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "agentCapabilities": {
+      "description": "What this agent can do and where it runs (plan section 0, decision-log D167): the catalog operations it has a handler for, the library package types it installs, its Windows edition and build, and its architecture. The server refuses a command, a rollout target or a job step the report does not cover, before anything is sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operations",
+        "packageTypes",
+        "os",
+        "architecture"
+      ],
+      "properties": {
+        "operations": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/operationName"
+          }
+        },
+        "packageTypes": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "enum": [
+              "driver",
+              "msi"
+            ]
+          }
+        },
+        "os": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "product",
+            "build",
+            "revision"
+          ],
+          "properties": {
+            "product": {
+              "description": "windows10 and windows11 are told apart by build (22000 and later is Windows 11); windowsServer when Windows reports a server installation; other for anything else.",
+              "type": "string",
+              "enum": [
+                "windows10",
+                "windows11",
+                "windowsServer",
+                "other"
+              ]
+            },
+            "build": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999999
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999999
+            }
+          }
+        },
+        "architecture": {
+          "$ref": "#/$defs/architecture"
+        }
+      }
     }
   }
 }

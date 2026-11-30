@@ -1084,3 +1084,14 @@ and planned as items 2.15 to 2.17 and 4.17 of docs/platform/plan-to-completion.m
   - dead code and stale docs are removed;
   - every growing table has its pruning;
   - the new paths get a security review.
+
+## The approved plan and capability reporting (the owner, 2026-11-30, decided)
+
+The owner approved the revised plan to completion with eleven decisions, recorded in docs/platform/decision-log.md,
+D167, and in docs/platform/plan-to-completion.md, which replaces the earlier numbering: item numbers such as 2.15 or
+4.17 above refer to the plan before it.
+- **Capability reporting (item 0):** each agent reports what it can run and where. The server refuses work a report
+  does not cover, and an agent that sends no report is held to what agents had before reports began.
+- **Cases:** nothing is stored about them; they live in Salesforce.
+- **Email:** none.
+- **Packets:** connectivity checks replace packet capture.

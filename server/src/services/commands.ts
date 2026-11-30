@@ -6,6 +6,7 @@ import { consumeStepUpToken } from "../auth/stepup.js";
 import { checkWriteAllowed, pauseOnWriteLimit, WRITE_OPERATIONS } from "./writes.js";
 import { audit, auditMany, HOT_PATH_TIMEOUT_MS, safeJson, transaction, type Pool, type Queryable } from "../db/db.js";
 import { Refused } from "./errors.js";
+import { refuseUnsupported, unsupportedReason } from "./capabilities.js";
 import { checkRetentionCutoff, inBatches, RETENTION_BATCH, type BatchOptions } from "../db/batches.js";
 import { ingestAndEvaluate, judgeProcesses } from "./config-service.js";
 import { rememberCabinetModel } from "./config-ingest.js";
@@ -78,6 +79,7 @@ async function issueInTransaction(pool: Pool, userId: string, cabinetId: string,
   return transaction(pool, async c => {
     const cabinet = (await c.query("SELECT 1 FROM cabinets WHERE id = $1 AND status = 'active'", [cabinetId])).rows[0];
     if (!cabinet) throw new Refused("not_found", 404, "no such active cabinet");
+    await refuseUnsupported(c, cabinetId, operation, params);
     const user = (await c.query("SELECT 1 FROM users WHERE id = $1 AND status = 'active'", [userId])).rows[0];
     if (!user) throw new Refused("forbidden", 403, "unknown or disabled user");
     if (entry.kind === "write") {
@@ -108,7 +110,7 @@ export interface BulkCommand { commandId: string; cabinetId: string; operation: 
  * database is touched as issueCommand checks a single command: a catalog write operation, its parameters against the operation's
  * schema, ids that are uuids, and an expiry after the issue time.
  */
-export async function queueBulkCommand(c: Queryable, cmd: BulkCommand): Promise<void> {
+export async function queueBulkCommand(c: Queryable, cmd: BulkCommand): Promise<string | null> {
   const isId = (v: unknown) => typeof v === "string" && CABINET_ID.test(v);
   if (!cmd || typeof cmd !== "object") throw new Error("a bulk command is required");
   for (const k of ["commandId", "cabinetId", "issuedBy", "bulkId"] as const) if (!isId(cmd[k])) throw new Error(`a bulk command's ${k} must be a uuid`);
@@ -117,9 +119,12 @@ export async function queueBulkCommand(c: Queryable, cmd: BulkCommand): Promise<
   if (!operations[cmd.operation].params.is(cmd.params)) throw new Error("a bulk command's parameters do not match the operation's schema");
   if (!(cmd.issuedAt instanceof Date) || !(cmd.expiresAt instanceof Date) || Number.isNaN(cmd.issuedAt.getTime()) || !(cmd.expiresAt.getTime() > cmd.issuedAt.getTime()))
     throw new Error("a bulk command expires after it is issued");
+  const unsupported = await unsupportedReason(c, cmd.cabinetId, cmd.operation, cmd.params);
+  if (unsupported) return unsupported;
   await c.query(`INSERT INTO commands (id, cabinet_id, operation, params, issued_by, issued_at, expires_at, status, bulk_id)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, 'queued', $8)`,
     [cmd.commandId, cmd.cabinetId, cmd.operation, safeJson(cmd.params), cmd.issuedBy, cmd.issuedAt, cmd.expiresAt, cmd.bulkId]);
+  return null;
 }
 
 /** At most this many commands are withdrawn in one call: a fleet job covers at most 200 cabinets (fleet-job.schema.json). */

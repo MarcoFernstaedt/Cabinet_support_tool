@@ -61,6 +61,7 @@ export const TABLE_OWNERS: Readonly<Record<string, Ownership>> = {
   baselines: { owner: "services/baselines.ts", also: [], accepted: ["demo/demo.ts"] },
   bootstrap_tokens: { owner: "services/enrollment.ts", also: [] },
   cabinet_boots: { owner: "services/crashes.ts", also: [], accepted: ["demo/demo.ts"] },
+  cabinet_capabilities: { owner: "services/capabilities.ts", also: [] },
   cabinet_certificates: { owner: "services/cabinets.ts", also: [] },
   cabinet_drift: { owner: "services/baseline-drift.ts", also: [] },
   cabinet_health: { owner: "services/cabinet-health.ts", also: [] },
