@@ -1,7 +1,9 @@
 // Upgrades (docs/spec/06-console-spec.md "Admin screens": start, pause and roll back staged rollouts, and see
-// per-cabinet results). Admin only; every change needs a step-up token for that exact action and target, and every
-// body is checked against its contract first. A rollback is a new signed release with a higher version, started as
-// its own rollout (docs/spec/07-upgrade-channel.md "Downgrades").
+// per-cabinet results). The rollout reads and the rollout actions are for an Admin or a Tier 1 holding Run rollouts,
+// scoped to the clients that grant names (D168, D171); release upload and the in-office flag stay Admin only. Every
+// change needs a step-up token for that exact action and target, and every body is checked against its contract
+// first. A rollback is a new signed release with a higher version, started as its own rollout
+// (docs/spec/07-upgrade-channel.md "Downgrades").
 //
 // Since a release is one version for one Windows architecture (docs/spec/18-built-designs.md §1), every call that
 // names a release names the pair: a body field when there is a JSON body, and the query string when the call is the
@@ -13,8 +15,8 @@ import { consoleBodies } from "../contracts.js";
 import { Refused } from "../services/errors.js";
 import { isArchitecture, type Architecture } from "../services/package-architecture.js";
 import { addRelease, isVersion, listReleases, receiveReleasePackage } from "../services/releases.js";
-import { changeRollout, listRollouts, rolloutTargets, setInOffice, startPackageRollout, startRollout, upgradeCandidates, type RolloutTarget } from "../services/rollouts.js";
-import { abilitiesOf } from "../services/grants.js";
+import { changeRollout, rolloutsInScope, rolloutTargets, setInOffice, startPackageRollout, startRollout, upgradeCandidates, type RolloutTarget } from "../services/rollouts.js";
+import { abilitiesOf, grantedClients } from "../services/grants.js";
 import { needsApproval, requestApproval } from "../services/approvals.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
@@ -61,11 +63,15 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     return receiveReleasePackage(o.pool, o.releases, u.userId, v, a, request.body as Readable);
   });
 
-  app.get("/api/admin/rollouts", async request => { await asRolloutRunner(request); return listRollouts(o.pool); });
+  const rolloutScope = async (request: Parameters<Guards["role"]>[0]) => {
+    const u = await asRolloutRunner(request);
+    return grantedClients(o.pool, { userId: u.userId, role: u.role }, "runRollouts");
+  };
+
+  app.get("/api/admin/rollouts", async request => rolloutsInScope(o.pool, await rolloutScope(request)));
 
   app.get("/api/admin/rollouts/:id", async request => {
-    await asRolloutRunner(request);
-    const rollout = (await listRollouts(o.pool)).find(r => r.id === id(request));
+    const rollout = (await rolloutsInScope(o.pool, await rolloutScope(request))).find(r => r.id === id(request));
     if (!rollout) throw new Refused("not_found", 404, "no such rollout");
     return { ...rollout, targets: await rolloutTargets(o.pool, rollout.id) };
   });
@@ -99,7 +105,7 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
       return { ok: true };
     });
 
-  app.get("/api/admin/upgrade-candidates", async request => { await asRolloutRunner(request); return upgradeCandidates(o.pool); });
+  app.get("/api/admin/upgrade-candidates", async request => upgradeCandidates(o.pool, await rolloutScope(request)));
 
   app.put("/api/admin/cabinets/:id/in-office", async request => {
     const u = await asAdmin(request);

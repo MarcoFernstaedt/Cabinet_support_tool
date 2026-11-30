@@ -241,7 +241,7 @@ test("an offered cabinet that never reports counts as failed after 30 minutes, a
   await changeRollout(db.app, admin, id, "stop", null);
 });
 
-test("the console's Upgrades routes: Admin only, step-up bound to each action and target, every body checked", async () => {
+test("the console's Upgrades routes: a Tier 2 without Run rollouts is refused, step-up bound to each action and target, every body checked", async () => {
   const secrets = new SecretBox(randomBytes(32).toString("base64"));
   let clock = Date.now();
   const key2 = await developmentIssuingKey(tempDir());

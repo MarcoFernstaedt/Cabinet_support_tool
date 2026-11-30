@@ -588,3 +588,19 @@ test("a Tier 1 granted Run rollouts who starts a package rollout gets an approva
   assert.equal((await call("POST", `/api/approvals/${approvalId}/decide`, { ...decide, stepUpToken: "A".repeat(43) }, cookie)).status, 403, "a Tier 1 never decides");
   assert.equal((await call("POST", `/api/approvals/${approvalId}/decide`, { decision: "approve", stepUpToken: "A".repeat(43) }, bossCookie)).status, 400, "a decision needs a reason");
 });
+
+test("the rollout pages give someone granted one client that client's rollouts and cabinets only", async () => {
+  const t1 = await account("tier1");
+  const cookie = await signIn(t1);
+  const otherClient = randomUUID(), otherSite = randomUUID(), otherCabinet = randomUUID();
+  await db.app.query("INSERT INTO clients (id, name) VALUES ($1, $2)", [otherClient, `Other ${otherClient.slice(0, 6)}`]);
+  await db.app.query("INSERT INTO sites (id, client_id, name) VALUES ($1, $2, 'Elsewhere')", [otherSite, otherClient]);
+  await db.app.query(`INSERT INTO cabinets (id, site_id, name, role, status, read_only) VALUES ($1, $2, 'Not yours', 'standalone', 'active', 0)`, [otherCabinet, otherSite]);
+  const grants = [{ ability: "runRollouts", clientId }];
+  assert.equal((await call("PUT", `/api/admin/users/${t1.id}/grants`, { grants, stepUpToken: await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }) }, bossCookie)).status, 200);
+  const candidates = (await call("GET", "/api/admin/upgrade-candidates", undefined, cookie)).body as { id: string }[];
+  assert.ok(candidates.some(k => k.id.toLowerCase() === cabinetId.toLowerCase()), "its own client's cabinet");
+  assert.ok(!candidates.some(k => k.id.toLowerCase() === otherCabinet), "never another client's");
+  const everything = (await call("GET", "/api/admin/upgrade-candidates", undefined, bossCookie)).body as { id: string }[];
+  assert.ok(everything.some(k => k.id.toLowerCase() === otherCabinet), "an Admin still sees every client");
+});

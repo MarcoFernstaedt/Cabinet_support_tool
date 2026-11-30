@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import { issueStepUpToken } from "../src/auth/stepup.js";
 import { paramsHash } from "../src/auth/canonical.js";
 import { consoleBodies } from "../src/contracts.js";
-import { ABILITIES, abilitiesOf, holds, setGrants, type Grant } from "../src/services/grants.js";
-import { changeRollout, checkRollouts, listRollouts, startPackageRollout } from "../src/services/rollouts.js";
+import { ABILITIES, abilitiesOf, grantedClients, holds, setGrants, type Grant } from "../src/services/grants.js";
+import { changeRollout, checkRollouts, listRollouts, rolloutsInScope, startPackageRollout, upgradeCandidates } from "../src/services/rollouts.js";
 import { Refused } from "../src/services/errors.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 
@@ -112,4 +112,26 @@ test("a rollout whose starter loses the grant pauses at the next check, saying w
   assert.equal(r.state, "paused");
   assert.match(r.pausedReason ?? "", /can no longer run rollouts/);
   assert.equal((await db.app.query("SELECT 1 FROM commands WHERE bulk_id = $1", [id])).rowCount, 1, "only the canary's install was ever sent");
+});
+
+test("someone granted Run rollouts for one client sees only that client's rollouts and cabinets, never another's or the fleet's", async () => {
+  const mine = await client(1), theirs = await client(1);
+  const start = (c: typeof mine, target: { kind: "site"; id: string } | { kind: "fleet" }) =>
+    pkg().then(p => startPackageRollout(db.app, admin, { packageId: p, pilotCabinetId: c.ids[0]!, successRatePercent: 100, failureLimitPercent: 0, target }, null));
+  const own = await start(mine, { kind: "site", id: mine.siteId });
+  await changeRollout(db.app, admin, own, "stop", null);
+  const other = await start(theirs, { kind: "site", id: theirs.siteId });
+  await changeRollout(db.app, admin, other, "stop", null);
+  const fleet = await start(mine, { kind: "fleet" });
+  await changeRollout(db.app, admin, fleet, "stop", null);
+  await grant(tech, [{ ability: "runRollouts", clientId: mine.clientId }]);
+  const scope = await grantedClients(db.app, techHolder(), "runRollouts");
+  assert.deepEqual(scope, [mine.clientId.toLowerCase()]);
+  const seen = (await rolloutsInScope(db.app, scope)).map(r => r.id);
+  assert.ok(seen.includes(own), "its own client's rollout");
+  assert.ok(!seen.includes(other) && !seen.includes(fleet), "not another client's, not the fleet's");
+  const candidates = (await upgradeCandidates(db.app, scope)).map(k => k.id.toLowerCase());
+  assert.deepEqual(candidates, [mine.ids[0]!.toLowerCase()]);
+  assert.deepEqual(await upgradeCandidates(db.app, []), [], "no grant, no cabinets");
+  assert.equal(await grantedClients(db.app, { userId: admin, role: "admin" }, "runRollouts"), "all");
 });

@@ -72,6 +72,14 @@ export async function holds(db: Queryable, holder: Holder, ability: Ability, sco
   return scope.length > 0 && scope.every(id => covered.has(id.toLowerCase()));
 }
 
+export async function grantedClients(db: Queryable, holder: Holder, ability: Ability): Promise<ClientScope> {
+  if (holder.role === "admin") return "all";
+  const rows = (await db.query<{ client_id: string | null }>(
+    "SELECT LOWER(CONVERT(nvarchar(36), g.client_id)) AS client_id FROM user_grants g JOIN users u ON u.id = g.user_id WHERE g.user_id = $1 AND g.ability = $2 AND u.status = 'active'",
+    [holder.userId, ability])).rows;
+  return rows.some(r => r.client_id === null) ? "all" : rows.map(r => r.client_id!);
+}
+
 export async function requireAbility(db: Queryable, holder: Holder, ability: Ability, scope: ClientScope): Promise<void> {
   if (!(await holds(db, holder, ability, scope)))
     throw new Refused("ability_required", 403, `this needs "${ABILITY_NAMES[ability]}" for ${scope === "all" ? "every client" : "the clients it reaches"}, granted by an Admin`);
