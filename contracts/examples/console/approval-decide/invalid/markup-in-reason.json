@@ -1,0 +1,5 @@
+{
+  "decision": "approve",
+  "reason": "<script>alert(1)</script>",
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

@@ -15,6 +15,7 @@ import { isArchitecture, type Architecture } from "../services/package-architect
 import { addRelease, isVersion, listReleases, receiveReleasePackage } from "../services/releases.js";
 import { changeRollout, listRollouts, rolloutTargets, setInOffice, startPackageRollout, startRollout, upgradeCandidates, type RolloutTarget } from "../services/rollouts.js";
 import { abilitiesOf } from "../services/grants.js";
+import { needsApproval, requestApproval } from "../services/approvals.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
@@ -72,17 +73,23 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
   app.post("/api/admin/rollouts", async (request, reply) => {
     const u = await asRolloutRunner(request);
     const b = consoleBodies.rolloutStart.parse(request.body);
-    const rolloutId = await startRollout(o.pool, u.userId, { version: b.version, architecture: b.architecture, pilotCabinetId: b.pilotCabinetId.toLowerCase(),
-      successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches }, boundTo(b.stepUpToken, b));
-    return reply.code(201).send({ rolloutId });
+    const req = { version: b.version, architecture: b.architecture, pilotCabinetId: b.pilotCabinetId.toLowerCase(),
+      successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches };
+    const person = { userId: u.userId, role: u.role };
+    if (await needsApproval(o.pool, person, "change", req.target))
+      return reply.code(202).send({ approvalId: await requestApproval(o.pool, person, "rollout", req, "change", b.reason ?? null, { token: boundTo(b.stepUpToken, b), params: undefined }) });
+    return reply.code(201).send({ rolloutId: await startRollout(o.pool, u.userId, req, boundTo(b.stepUpToken, b)) });
   });
 
   app.post("/api/admin/package-rollouts", async (request, reply) => {
     const u = await asRolloutRunner(request);
     const b = consoleBodies.packageRolloutStart.parse(request.body);
-    const rolloutId = await startPackageRollout(o.pool, u.userId, { packageId: b.packageId.toLowerCase(), pilotCabinetId: b.pilotCabinetId.toLowerCase(),
-      successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches }, boundTo(b.stepUpToken, b));
-    return reply.code(201).send({ rolloutId });
+    const req = { packageId: b.packageId.toLowerCase(), pilotCabinetId: b.pilotCabinetId.toLowerCase(),
+      successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches };
+    const person = { userId: u.userId, role: u.role };
+    if (await needsApproval(o.pool, person, "change", req.target))
+      return reply.code(202).send({ approvalId: await requestApproval(o.pool, person, "packageRollout", req, "change", b.reason ?? null, { token: boundTo(b.stepUpToken, b), params: undefined }) });
+    return reply.code(201).send({ rolloutId: await startPackageRollout(o.pool, u.userId, req, boundTo(b.stepUpToken, b)) });
   });
 
   for (const action of ["pause", "resume", "stop"] as const)

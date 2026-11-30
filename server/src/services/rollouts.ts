@@ -28,8 +28,8 @@ export const OUTCOME_TIMEOUT_MINUTES = 30;
 /** Cabinets still offline this long after their batch started are skipped, so they cannot hold the rollout. */
 export const OFFLINE_SKIP_HOURS = 24;
 
-type Authority = string | null;
-const viaCli = (a: Authority) => (a === null ? { via: "cli" } : {});
+export type Authority = string | null | { approvalId: string };
+const viaCli = (a: Authority) => (a === null ? { via: "cli" } : typeof a === "object" ? { via: "approval", approvalId: a.approvalId } : {});
 
 /** Which cabinets a rollout is for (plan item 2.11, D161); the whole fleet when none is given. */
 export type RolloutTarget = { kind: "fleet" } | { kind: "client" | "site"; id: string } | { kind: "cabinets"; cabinetIds: string[] };
@@ -125,7 +125,7 @@ function batchPlan(pilot: Candidate, cabinets: Candidate[], target: RolloutTarge
 
 export async function startRollout(pool: Pool, adminId: string, req: RolloutRequest, stepUpToken: Authority): Promise<string> {
   return transaction(pool, async c => {
-    if (stepUpToken !== null) await consumeStepUpToken(c, stepUpToken, adminId, "rollout.start", "fleet");
+    if (typeof stepUpToken === "string") await consumeStepUpToken(c, stepUpToken, adminId, "rollout.start", "fleet");
     const release = (await c.query<{ state: string; minimum_version: string }>("SELECT state, minimum_version FROM agent_releases WHERE version = $1 AND architecture = $2", [req.version, req.architecture])).rows[0];
     if (!release) throw new Refused("not_found", 404, `no ${req.architecture} release ${req.version}`);
     if (release.state !== "ready") throw new Refused("release_not_ready", 409, "this release has no verified package yet");
@@ -172,6 +172,17 @@ export async function startRollout(pool: Pool, adminId: string, req: RolloutRequ
 }
 
 /** pause (running → paused), resume (paused → running) and stop (running or paused → stopped). Each with step-up. */
+export async function targetRoster(db: Queryable, target: RolloutTarget): Promise<{ id: string; role: string }[]> {
+  const scope = target.kind === "fleet" ? "1 = 1"
+    : target.kind === "client" ? "s.client_id = $1"
+    : target.kind === "site" ? "k.site_id = $1"
+    : "k.id IN (SELECT CAST([value] AS uniqueidentifier) FROM OPENJSON($1))";
+  const param = target.kind === "fleet" ? null : target.kind === "cabinets" ? target.cabinetIds : target.id;
+  return (await db.query<{ id: string; role: string }>(
+    `SELECT LOWER(CONVERT(nvarchar(36), k.id)) AS id, k.role FROM cabinets k JOIN sites s ON s.id = k.site_id
+      WHERE k.status = 'active' AND k.demo_scenario IS NULL AND ${scope} ORDER BY k.id`, [param])).rows;
+}
+
 export async function targetClients(db: Queryable, target: RolloutTarget): Promise<ClientScope> {
   if (target.kind === "fleet") return "all";
   if (target.kind === "client") return [target.id.toLowerCase()];
@@ -207,7 +218,7 @@ async function pauseIfStarterCannot(c: Queryable, rolloutId: string): Promise<bo
 
 export async function changeRollout(pool: Pool, adminId: string, rolloutId: string, action: "pause" | "resume" | "stop", stepUpToken: Authority): Promise<void> {
   await transaction(pool, async c => {
-    if (stepUpToken !== null) await consumeStepUpToken(c, stepUpToken, adminId, `rollout.${action}`, rolloutId);
+    if (typeof stepUpToken === "string") await consumeStepUpToken(c, stepUpToken, adminId, `rollout.${action}`, rolloutId);
     const target = await storedTarget(c, rolloutId);
     if (!target) throw new Refused("not_found", 404, "no such rollout");
     await requireRolloutAbility(c, adminId, target);
@@ -418,7 +429,7 @@ export async function rolloutTargets(db: Queryable, rolloutId: string) {
 /** Marks a cabinet as in the office (batch 2 of every rollout), with step-up. */
 export async function setInOffice(pool: Pool, adminId: string, cabinetId: string, inOffice: boolean, stepUpToken: Authority): Promise<void> {
   await transaction(pool, async c => {
-    if (stepUpToken !== null) await consumeStepUpToken(c, stepUpToken, adminId, "cabinet.in_office", cabinetId);
+    if (typeof stepUpToken === "string") await consumeStepUpToken(c, stepUpToken, adminId, "cabinet.in_office", cabinetId);
     const r = await c.query("UPDATE cabinets SET in_office = $2 WHERE id = $1 AND status = 'active'", [cabinetId, inOffice]);
     if (r.rowCount !== 1) throw new Refused("not_found", 404, "no such active cabinet");
     await audit(c, { actorKind: "user", actorId: adminId, action: "cabinet.in_office", targetKind: "cabinet", targetId: cabinetId, outcome: "succeeded",
@@ -464,7 +475,7 @@ export async function startPackageRollout(pool: Pool, userId: string, req: Packa
   // The whole rollout counts as one write against the person's hourly limit (its commands share its id as their bulk id), as a
   // fleet job does; going over the limit pauses the person's writes.
   return pauseOnWriteLimit(pool, userId, () => transaction(pool, async c => {
-    if (stepUpToken !== null) await consumeStepUpToken(c, stepUpToken, userId, "rollout.start", "fleet");
+    if (typeof stepUpToken === "string") await consumeStepUpToken(c, stepUpToken, userId, "rollout.start", "fleet");
     await lock(c, `writes:${userId}`);
     await assertUnderWriteLimit(c, userId);
     const pkg = (await c.query<{ name: string; version: string; state: string; type: string }>("SELECT name, version, state, type FROM packages WHERE id = $1", [req.packageId])).rows[0];

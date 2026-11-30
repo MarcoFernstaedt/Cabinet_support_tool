@@ -32,13 +32,17 @@ type SecurityListener = (news: SecurityNews) => void;
 export interface FleetNews { change: "opened" | "resolved" | "alarm"; id: string; title: string; severity: string; sites: number; cabinets: number; clients: number; firstSeen: string; alarmedAt?: string | null; resolvedAt?: string | null }
 type FleetListener = (news: FleetNews) => void;
 
-const StreamContext = createContext<{ wake: Map<string, Waiter>; alerts: Set<AlertListener>; security: Set<SecurityListener>; fleet: Set<FleetListener> }>({ wake: new Map(), alerts: new Set(), security: new Set(), fleet: new Set() });
+export interface ApprovalNews { id: string; state: string; risk: string }
+type ApprovalListener = (news: ApprovalNews) => void;
+
+const StreamContext = createContext<{ wake: Map<string, Waiter>; alerts: Set<AlertListener>; security: Set<SecurityListener>; fleet: Set<FleetListener>; approvals: Set<ApprovalListener> }>({ wake: new Map(), alerts: new Set(), security: new Set(), fleet: new Set(), approvals: new Set() });
 
 export function CommandStream({ children }: { children: ReactNode }) {
   const wake = useRef(new Map<string, Waiter>()).current;
   const alerts = useRef(new Set<AlertListener>()).current;
   const security = useRef(new Set<SecurityListener>()).current;
   const fleet = useRef(new Set<FleetListener>()).current;
+  const approvals = useRef(new Set<ApprovalListener>()).current;
   useEffect(() => {
     const source = new EventSource(withBase("/api/stream"));
     source.addEventListener("result", e => {
@@ -60,9 +64,14 @@ export function CommandStream({ children }: { children: ReactNode }) {
       try { news = JSON.parse((e as MessageEvent<string>).data) as FleetNews; } catch { return; }
       fleet.forEach(fn => fn(news));
     });
+    source.addEventListener("approval", e => {
+      let news: ApprovalNews;
+      try { news = JSON.parse((e as MessageEvent<string>).data) as ApprovalNews; } catch { return; }
+      approvals.forEach(fn => fn(news));
+    });
     return () => source.close();
-  }, [wake, alerts, security, fleet]);
-  return <StreamContext.Provider value={{ wake, alerts, security, fleet }}>{children}</StreamContext.Provider>;
+  }, [wake, alerts, security, fleet, approvals]);
+  return <StreamContext.Provider value={{ wake, alerts, security, fleet, approvals }}>{children}</StreamContext.Provider>;
 }
 
 /** Calls fn for every alert change on the live stream while the component is mounted. */
@@ -87,6 +96,17 @@ export function useFleetNews(fn: FleetListener): void {
     fleet.add(listener);
     return () => { fleet.delete(listener); };
   }, [fleet]);
+}
+
+export function useApprovalNews(fn: ApprovalListener): void {
+  const { approvals } = useContext(StreamContext);
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => {
+    const listener: ApprovalListener = n => latest.current(n);
+    approvals.add(listener);
+    return () => { approvals.delete(listener); };
+  }, [approvals]);
 }
 
 /** Calls fn for every security alert announced on the live stream (Admins only) while the component is mounted. */

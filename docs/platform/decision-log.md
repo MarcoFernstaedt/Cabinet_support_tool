@@ -6,6 +6,78 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D169. Approval requests: a Tier 2 decides, with a reason and a code, before a Tier 1's rollout starts (2026-11-30)
+
+**What needs approval** (plan item 1.2, the owner's standing instruction: the recommended choice):
+- It applies only to the kinds of work the plan adds: rollouts, library packages, actions and SQL. A single cabinet
+  command Tier 1 runs today is unchanged, so nobody's daily work changes.
+- It is needed when a Tier 1 starts such work without the skip-approval ability for its risk level, or when anyone
+  below Admin starts it for a whole client or the fleet.
+- An Admin's own work never waits. This is a deviation from the plan's "client-wide or fleet-wide always", recorded
+  here: a one-Admin deployment would otherwise deadlock, and an Admin's work already takes a code, a canary and
+  the automatic pause.
+- Rollouts are the first work it covers. The table is `approvalRequired` in `services/approvals.ts`.
+
+**What changed:**
+- **The request:** the rollout routes answer 202 with an `approvalId` instead of starting anything when approval is
+  needed.
+  - The requester's own code is still consumed at that moment.
+  - The request keeps its exact body, a digest of that body with every cabinet the target reaches and each one's
+    role, a summary, the cabinet and sync counts, the risk and the requester's optional reason (new `reason` field on
+    both rollout starts).
+  - Migration 0048 adds `approval_requests`.
+- **The decision:** `POST /api/approvals/:id/decide` (Tier 2 and up, contract `approval-decide`). It takes approve or
+  deny, a required reason, and the decider's own code bound to that exact decision.
+  - Nobody decides their own request, in the service and by a database check.
+  - In the first 5 minutes only a Tier 2 may decide; an Admin is refused `approval_not_yet` until the request has
+    gone to Admins.
+  - After 30 minutes it lapses.
+  - The decision locks the row, so two deciders at once start one rollout.
+- **Approving:**
+  - The digest is computed again first. A site that gained or lost a cabinet, or a role that changed, makes the
+    request `stale`, and nothing starts.
+  - Otherwise the rollout starts in the requester's name with the approval as its authority. Every check a direct
+    start makes runs again, the requester's ability among them.
+  - A refusal there ends the request `failed`, with the reason given to the requester.
+  - The audit shows each step: `approval.request`, then `approval.approved`, `approval.denied`, `approval.stale`,
+    `approval.executed`, `approval.failed` or `approval.expired`, and the rollout's own entry names the approval.
+- **The minute's sweep:** lapsed requests expire, and those 5 minutes old are passed to Admins. Closed requests are
+  pruned with the job retention.
+- **The live stream:** an `approval` event goes to every Tier 2 and Admin and to the person who asked. It carries only
+  the request's id, state and risk. Nobody else is told, and no parameter or target travels on the stream; the
+  pages read the request from the server.
+- **The console:**
+  - **The pop-up:** for every Tier 2 and Admin, it lists each waiting request (summary, who asked, what it reaches,
+    their reason) on every page until it is decided. It has no dismiss button, and its sound plays once per person
+    per request, across tabs (only the request id is kept in the browser).
+  - **The requester:** sees the decision and its reason as a notice.
+  - **Approvals:** a page lists open and recent requests. A request's page shows exactly what runs, and Approve or
+    Deny with a required reason and a code.
+  - Errors `approval_closed` and `approval_not_yet` have their explanations.
+- **From the #362 review:** a grant list naming one client twice is now refused `grant_listed_twice` with its own
+  explanation, not `duplicate_row`, whose words are the fleet import's. The over-HTTP duplicate test uses a client
+  id that always has a letter in it.
+
+**Proven:**
+- **`server/test/approvals.test.ts`** (7 tests):
+  - the decision table;
+  - a Tier 1 request starts nothing until a Tier 2 approves, and then starts in the requester's name, linked to the
+    request; the requester sees their own request and another Tier 1 sees nothing;
+  - a denial carries its reason, and no self-decision;
+  - an Admin is refused before the 5 minutes and allowed after, and a code for another decision is refused;
+  - a site that gained a cabinet makes the request stale, and a lapsed request cannot be decided;
+  - two approvals at once start one rollout;
+  - a grant withdrawn meanwhile ends the request `failed`, with nothing started.
+- **`notifications.test.ts`:** the stream event reaches Tier 2, Admin and the requester with only its id, state and
+  risk, and no other Tier 1.
+- **`admin.test.ts`**, over HTTP: 202 with an approval, nothing started, a Tier 1 refused at the decision route, and a
+  decision without a reason refused.
+- **Browser:** `console-approvals-e2e` shows the pop-up staying across pages, then reviewing, approving with a reason
+  and a code, the rollout starting, and the pop-up clearing.
+- **Console:** `console/test/approvals.test.ts`.
+
+---
+
 ## D168. Abilities an Admin grants, for every client or named ones, with Run rollouts as the first one checked (2026-11-30)
 
 **What changed** (plan item 1.1):
@@ -22,7 +94,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
   `user-grants-set`):
   - confirmed with a code bound to that exact list;
   - each client must exist, and a deleted account is refused;
-  - a list naming one ability for one client twice, in any letter case, is refused `duplicate_row` (400);
+  - a list naming one ability for one client twice, in any letter case, is refused `grant_listed_twice` (400, D169);
   - the before and after are audited.
 
   Anyone signed in reads their own abilities (`GET /api/me/abilities`).

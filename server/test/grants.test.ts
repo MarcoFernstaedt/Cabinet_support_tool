@@ -74,7 +74,7 @@ test("setting grants needs a code for that exact list, a real client and a real 
   await assert.rejects(grant(randomUUID(), list), refusedWith("not_found"));
   await assert.rejects(setGrants(db.app, admin, tech, list, await issueStepUpToken(db.app, admin, "user.grants", tech, paramsHash({ grants: [] }))), refusedWith("step_up_required"), "a code for another list");
   await assert.rejects(grant(tech, [{ ability: "runRollouts", clientId: a.clientId.toLowerCase() }, { ability: "runRollouts", clientId: a.clientId.toUpperCase() }]),
-    refusedWith("duplicate_row"), "the same client in two letter cases is one grant named twice");
+    refusedWith("grant_listed_twice"), "the same client in two letter cases is one grant named twice");
   await grant(tech, list);
   await grant(tech, [{ ability: "sendPackages", clientId: null }]);
   assert.deepEqual(await abilitiesOf(db.app, techHolder()), ["sendPackages"], "the new list replaces the old one");

@@ -148,7 +148,7 @@ batch and lets already-issued commands finish. This plan adds: the requester's g
 console shows which commands were already delivered. A test withdraws a grant between approval, queueing, delivery
 and the second step of an action.
 
-### 1.2 Approval requests
+### 1.2 Approval requests (built for rollouts, D169)
 
 When a person without "run without approval" starts anything above read level, the server creates an approval
 request. The request holds:

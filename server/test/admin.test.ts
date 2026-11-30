@@ -547,9 +547,11 @@ test("an Admin grants Run rollouts for one client and withdraws it; the routes f
   const grants = [{ ability: "runRollouts", clientId }];
   const set = (g: unknown[], token: string) => call("PUT", `/api/admin/users/${t1.id}/grants`, { grants: g, stepUpToken: token }, bossCookie);
   assert.equal((await set([{ ability: "runShell", clientId: null }], "A".repeat(43))).status, 400);
-  const twice = [{ ability: "runRollouts", clientId: clientId.toLowerCase() }, { ability: "runRollouts", clientId: clientId.toUpperCase() }];
+  const lettered = randomUUID().replace(/^./, "a");
+  await db.app.query("INSERT INTO clients (id, name) VALUES ($1, $2)", [lettered, `Lettered ${lettered.slice(0, 6)}`]);
+  const twice = [{ ability: "runRollouts", clientId: lettered.toLowerCase() }, { ability: "runRollouts", clientId: lettered.toUpperCase() }];
   const duplicate = await set(twice, await stepUp(boss, bossCookie, "user.grants", t1.id, { grants: twice }));
-  assert.deepEqual([duplicate.status, duplicate.body.error], [400, "duplicate_row"], "a client named twice in two letter cases is refused, not a server error");
+  assert.deepEqual([duplicate.status, duplicate.body.error], [400, "grant_listed_twice"], "a client named twice in two letter cases is refused, not a server error");
   assert.equal((await set([{ ability: "runRollouts", clientId: null }], await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }))).body.error, "step_up_required",
     "a code confirmed for one list does not set another");
   assert.equal((await set(grants, await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }))).status, 200);
@@ -563,4 +565,26 @@ test("an Admin grants Run rollouts for one client and withdraws it; the routes f
   assert.equal(await rollouts(), 403, "withdrawn, the route refuses again");
   const audited = (await db.app.query<{ details: string }>("SELECT details FROM audit_log WHERE action = 'user.grants' AND target_id = $1 ORDER BY seq", [t1.id])).rows;
   assert.equal(audited.length, 2, "the grant and its withdrawal are both audited");
+});
+
+test("a Tier 1 granted Run rollouts who starts a package rollout gets an approval request back, not a rollout, and cannot decide it", async () => {
+  const t1 = await account("tier1");
+  const cookie = await signIn(t1);
+  const grants = [{ ability: "runRollouts", clientId }];
+  assert.equal((await call("PUT", `/api/admin/users/${t1.id}/grants`, { grants, stepUpToken: await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }) }, bossCookie)).status, 200);
+  const uploader = await account("admin");
+  const packageId = randomUUID();
+  await db.app.query(`INSERT INTO packages (id, name, version, vendor, type, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
+                      VALUES ($1, $2, '1.0.0', 'Vendor', 'driver', 'approved', $3, 1000, 'CN=Vendor', $4, $5, SYSUTCDATETIME())`,
+    [packageId, `Reader ${packageId.slice(0, 6)}`, "cd".repeat(32), uploader.id, boss.id]);
+  const body = { packageId, pilotCabinetId: cabinetId, successRatePercent: 100, failureLimitPercent: 0, target: { kind: "site", id: siteId }, reason: "ICU reader drops" };
+  const started = await call("POST", "/api/admin/package-rollouts", { ...body, stepUpToken: await stepUp(t1, cookie, "rollout.start", "fleet", body) }, cookie);
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const approvalId = started.body.approvalId as string;
+  assert.equal((await db.app.query("SELECT 1 FROM rollouts WHERE package_id = $1", [packageId])).rowCount, 0, "nothing started");
+  const mine = (await call("GET", "/api/approvals", undefined, cookie)).body as { id: string; state: string; reason: string }[];
+  assert.deepEqual(mine.filter(a => a.id === approvalId).map(a => [a.state, a.reason]), [["pending", "ICU reader drops"]]);
+  const decide = { decision: "approve", reason: "fine" };
+  assert.equal((await call("POST", `/api/approvals/${approvalId}/decide`, { ...decide, stepUpToken: "A".repeat(43) }, cookie)).status, 403, "a Tier 1 never decides");
+  assert.equal((await call("POST", `/api/approvals/${approvalId}/decide`, { decision: "approve", stepUpToken: "A".repeat(43) }, bossCookie)).status, 400, "a decision needs a reason");
 });

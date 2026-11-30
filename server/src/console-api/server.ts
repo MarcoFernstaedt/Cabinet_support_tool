@@ -2,6 +2,7 @@
 // internal reverse proxy, cookie sessions, server-side role checks on every
 // route, Origin checks on every state change, and the built console served
 // from the same origin.
+import { approvalRoutes } from "./approval-routes.js";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -159,6 +160,7 @@ export async function buildConsoleApi(o: ConsoleApiOptions): Promise<FastifyInst
   await app.register(adminRoutes, { ...o, guards });
   await app.register(alertRoutes, { ...o, guards });
   await app.register(writeRoutes, { ...o, guards });
+  await app.register(approvalRoutes, { ...o, guards });
   await app.register(firewallRoutes, { ...o, guards });
   await app.register(serviceRoutes, { ...o, guards });
   await app.register(controlRoutes, { ...o, guards });
