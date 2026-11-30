@@ -103,17 +103,20 @@ test("upgrades in the console: add a signed release, start a staged rollout, see
     await confirm(/Add Front desk/);
     await page.getByText("Front desk is now an in-office cabinet.").waitFor();
 
-    // Start the rollout with the pilot cabinet as batch 1.
-    await page.getByLabel("First cabinet (batch 1)").selectOption({ label: "Pilot cabinet · Acme Health / North · 0.1.0" });
+    // Start the rollout with two canaries in batch 1.
+    await page.getByLabel("Canary cabinets (batch 1)").selectOption([cab["Pilot cabinet"]!, cab["Lab cabinet"]!]);
     await page.getByRole("button", { name: "Start rollout" }).click();
-    await confirm(/Roll out agent 0\.2\.0 for 64-bit Windows, first to Pilot cabinet/);
-    await page.getByText("Rollout of 0.2.0 for 64-bit Windows started with Pilot cabinet.").waitFor();
+    await confirm(/Roll out agent 0\.2\.0 for 64-bit Windows, first to Lab cabinet, Pilot cabinet/);
+    await page.getByText("Rollout of 0.2.0 for 64-bit Windows started with Lab cabinet, Pilot cabinet.").waitFor();
     await shot("m7-1-upgrades");
 
-    // The pilot upgrades; Front desk's upgrade is refused at the hash check: the rollout pauses on its own.
+    // Both canaries upgrade; Front desk's upgrade is refused at the hash check and the rollout pauses.
     await offerFor(db.app, cab["Pilot cabinet"]!, "0.1.0");
     await recordUpgradeStatus(db.app, cab["Pilot cabinet"]!, { version: "0.2.0", fromVersion: "0.1.0", outcome: "succeeded", message: "0.2.0 is running and checked in." });
-    await offerFor(db.app, cab["Front desk"]!, "0.1.0");
+    assert.equal(await offerFor(db.app, cab["Front desk"]!, "0.1.0"), null);
+    assert.equal(await offerFor(db.app, cab["Lab cabinet"]!, "0.1.0"), "0.2.0");
+    await recordUpgradeStatus(db.app, cab["Lab cabinet"]!, { version: "0.2.0", fromVersion: "0.1.0", outcome: "succeeded", message: "Installed." });
+    assert.equal(await offerFor(db.app, cab["Front desk"]!, "0.1.0"), "0.2.0");
     await recordUpgradeStatus(db.app, cab["Front desk"]!, { version: "0.2.0", fromVersion: "0.1.0", outcome: "refused", check: "package_hash",
       message: "The package's SHA-256 hash does not match the signed manifest." });
     await page.reload();
@@ -123,6 +126,10 @@ test("upgrades in the console: add a signed release, start a staged rollout, see
     const row = page.getByRole("row").filter({ hasText: "Front desk" });
     await row.getByText(/refused at the package hash check/).waitFor();
     assert.match(await page.getByRole("row").filter({ hasText: "Pilot cabinet" }).innerText(), /Upgraded/);
+    const canaries = page.getByRole("region", { name: "Canary outcomes" });
+    for (const name of ["Lab cabinet", "Pilot cabinet"]) {
+      await canaries.getByRole("listitem").filter({ hasText: name }).getByText("Upgraded").waitFor();
+    }
     await shot("m7-2-rollout");
 
     // Stop it.
@@ -139,7 +146,7 @@ test("upgrades in the console: add a signed release, start a staged rollout, see
                           VALUES ($1, $2, $3, 'standalone', 'active', '0.1.0', SYSUTCDATETIME())`, [cab[name], site, name]);
     }
     const scoped = await startRollout(db.app, adaId, {
-      version: "0.2.0", architecture: "windows-x64", pilotCabinetId: cab["Back office"]!,
+      version: "0.2.0", architecture: "windows-x64", pilotCabinetIds: [cab["Back office"]!],
       successRatePercent: 95, failureLimitPercent: 5, target: { kind: "site", id: site },
       batches: [{ cabinets: 1 }, { percent: 25 }, { cabinets: 1 }],
     }, null);

@@ -20,13 +20,14 @@ import { TARGET_FILTERS, targetBadge, targetNote } from "../../lib/rollout-targe
 interface Release { version: string; architecture: string | null; minimumVersion: string; sha256: string; sizeBytes: number; releasedAt: string; notes: string | null; state: string; refusal: string | null;
   keyId: string; addedBy: { id: string; name: string }; addedAt: string }
 interface BatchCount { batch: number; label?: string; total: number; succeeded: number; failed: number; offered: number; pending: number; skipped: number }
-interface Rollout { id: string; version: string; architecture: string | null; state: "running" | "paused" | "completed" | "stopped"; currentBatch: number; successRatePercent: number; failureLimitPercent: number;
+interface Rollout { id: string; kind: "agent" | "package"; package: { name: string; version: string } | null; version: string; architecture: string | null; state: "running" | "paused" | "completed" | "stopped"; currentBatch: number; successRatePercent: number; failureLimitPercent: number;
   startedBy: { id: string; name: string }; startedAt: string; pausedReason: string | null; finishedAt: string | null; batches: BatchCount[]; target?: RolloutScope }
 type RolloutScope = { kind: "fleet" } | { kind: "client" | "site"; id: string } | { kind: "cabinets"; cabinetIds: string[] };
 interface Target { cabinetId: string; cabinet: string; site: string; client: string; batch: number; state: string; fromVersion: string | null; agentVersion: string | null;
   offeredAt: string | null; finishedAt: string | null; outcome: string | null; check: string | null; message: string | null; inOffice: boolean }
-interface Candidate { id: string; name: string; site: string; client: string; architecture: string | null; agentVersion: string | null; inOffice: boolean; online: boolean }
+interface Candidate { id: string; siteId: string; clientId: string; name: string; site: string; client: string; architecture: string | null; agentVersion: string | null; inOffice: boolean; online: boolean }
 
+const rolloutName = (r: Rollout) => r.package ? `${r.package.name} ${r.package.version}` : r.version;
 const batchLabel = (batch: number, label?: string) => label || `Batch ${batch}`;
 const ROLLOUT_TONE: Record<Rollout["state"], ["ok" | "warn" | "crit" | "info" | "off", string]> = {
   running: ["info", "Running"], paused: ["warn", "Paused"], completed: ["ok", "Completed"], stopped: ["off", "Stopped"],
@@ -49,6 +50,7 @@ async function base64Of(file: File): Promise<string> {
 
 export function Upgrades() {
   const releases = useLoad<Release[]>("/api/admin/releases");
+  const packages = useLoad<{ id: string; name: string; version: string; state: string }[]>("/api/admin/packages");
   const rollouts = useLoad<Rollout[]>("/api/admin/rollouts");
   const candidates = useLoad<Candidate[]>("/api/admin/upgrade-candidates");
   const cabinetNames = new Map(candidates.data?.map(c => [c.id.toLowerCase(), c.name]));
@@ -57,13 +59,13 @@ export function Upgrades() {
   const step = useStepUp();
   const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
   const after = (text: string, ok = true) => { setDone({ ok, text }); releases.reload(); rollouts.reload(); candidates.reload(); };
-  const active = rollouts.data?.find(r => r.state === "running" || r.state === "paused") ?? null;
+  const active = (rollouts.data ?? []).filter(r => r.state === "running" || r.state === "paused");
 
   const change = (r: Rollout, action: "pause" | "resume" | "stop") => step.ask(`rollout.${action}`, r.id,
-    <><p>{action === "pause" ? "Pause" : action === "resume" ? "Resume" : "Stop"} the rollout of agent <strong>{r.version}</strong>.</p>
-      {action === "resume" && r.pausedReason && <p className="notice warn">{r.pausedReason} Resuming accepts the failures so far; new ones above the limit pause it again.</p>}
+    <><p>{action === "pause" ? "Pause" : action === "resume" ? "Resume" : "Stop"} the rollout of {r.kind === "agent" ? "agent " : ""}<strong>{rolloutName(r)}</strong>.</p>
+      {action === "resume" && r.pausedReason && <p className="notice warn">{r.pausedReason} {r.currentBatch === 1 ? "Every canary still needs to succeed before the next batch." : "Resuming accepts the failures so far. New failures above the limit pause it again."}</p>}
       {action === "stop" && <p className="muted">No more cabinets are offered this version. Cabinets already upgraded keep it; to go back, publish the older code as a new release with a higher version.</p>}</>,
-    async token => { await api("POST", `/api/admin/rollouts/${r.id}/${action}`, { stepUpToken: token }); after(`Rollout of ${r.version} ${action === "stop" ? "stopped" : action + "d"}.`); });
+    async token => { await api("POST", `/api/admin/rollouts/${r.id}/${action}`, { stepUpToken: token }); after(`Rollout of ${rolloutName(r)} ${action === "stop" ? "stopped" : action + "d"}.`); });
 
   return (
     <div className="page">
@@ -78,10 +80,10 @@ export function Upgrades() {
         {rollouts.data && (rollouts.data.length === 0 ? <Empty>No rollouts yet.</Empty> : (
           <table className="table">
             <caption className="sr-only">Rollouts, newest first</caption>
-            <thead><tr><th scope="col">Version</th><th scope="col">State</th><th scope="col">Batches</th><th scope="col">Started</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th scope="col">Release or package</th><th scope="col">State</th><th scope="col">Batches</th><th scope="col">Started</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{rolloutsPaged.rows.map(r => (
               <tr key={r.id}>
-                <th scope="row"><Link to={`/admin/upgrades/${r.id}`}>{r.version}</Link><div className="small muted">{architectureLine(r.architecture)}</div><div className="small"><RolloutScopeLabel target={r.target} cabinetNames={cabinetNames} /></div></th>
+                <th scope="row"><Link to={`/admin/upgrades/${r.id}`}>{rolloutName(r)}</Link><div className="small muted">{r.kind === "package" ? "Library package" : architectureLine(r.architecture)}</div><div className="small"><RolloutScopeLabel target={r.target} cabinetNames={cabinetNames} /></div></th>
                 <td><Badge tone={ROLLOUT_TONE[r.state][0]}>{ROLLOUT_TONE[r.state][1]}</Badge>{r.state === "running" && <span className="muted"> batch {r.currentBatch}: {batchLabel(r.currentBatch, r.batches.find(b => b.batch === r.currentBatch)?.label)}</span>}
                   {r.pausedReason && r.state === "paused" && <div className="small">{r.pausedReason}</div>}</td>
                 <td><ul className="plain small">{r.batches.map(b => <li key={b.batch}>{batchLabel(b.batch, b.label)}: {b.succeeded} of {b.total} upgraded{b.failed ? `, ${b.failed} failed` : ""}{b.offered ? `, ${b.offered} in progress` : ""}{b.skipped ? `, ${b.skipped} skipped` : ""}</li>)}</ul></td>
@@ -97,7 +99,7 @@ export function Upgrades() {
         <Pager {...rolloutsPaged} label="rollouts" />
       </section>
 
-      <StartRollout releases={releases.data ?? []} candidates={candidates.data ?? []} blocked={active} ask={step.ask} after={after} />
+      <StartRollout releases={releases.data ?? []} packages={packages.data ?? []} candidates={candidates.data ?? []} active={active} ask={step.ask} after={after} />
       <AddRelease ask={step.ask} after={after} />
 
       <section className="panel" aria-labelledby="releases">
@@ -180,54 +182,101 @@ function AddRelease({ ask, after }: { ask: Ask; after: (t: string, ok?: boolean)
   );
 }
 
-function StartRollout({ releases, candidates, blocked, ask, after }: { releases: Release[]; candidates: Candidate[]; blocked: Rollout | null; ask: Ask; after: (t: string) => void }) {
+type StartBody = { pilotCabinetIds: string[]; successRatePercent: number; failureLimitPercent: number; target?: RolloutScope }
+  & ({ version: string; architecture: string } | { packageId: string });
+
+export function confirmRolloutStart(ask: Ask, body: StartBody, description: string, names: string, after: (text: string) => void) {
+  const isPackage = "packageId" in body;
+  ask("rollout.start", "fleet", <><p>Roll out {isPackage ? "package" : "agent"} <strong>{description}</strong>, first to <strong>{names}</strong>.</p>
+    <p>Every canary must install successfully. In later batches, {body.successRatePercent}% must succeed before the next batch starts. Failures above {body.failureLimitPercent}% pause the rollout.</p></>,
+  async token => {
+    await api("POST", isPackage ? "/api/admin/package-rollouts" : "/api/admin/rollouts", { ...body, stepUpToken: token });
+    after(`Rollout of ${description} started with ${names}.`);
+  }, body);
+}
+
+function StartRollout({ releases, packages, candidates, active, ask, after }: {
+  releases: Release[]; packages: { id: string; name: string; version: string; state: string }[];
+  candidates: Candidate[]; active: Rollout[]; ask: Ask; after: (t: string) => void;
+}) {
+  const [kind, setKind] = useState<Rollout["kind"]>("agent");
+  const [draft, setDraft] = useState({ pick: "", pilotIds: [] as string[], success: "95", failure: "5" });
+  const [scope, setScope] = useState<RolloutScope["kind"]>("fleet");
+  const [scopeId, setScopeId] = useState("");
+  const [cabinetIds, setCabinetIds] = useState<string[]>([]);
   const ready = releases.filter(r => r.state === "ready");
-  const [draft, setDraft] = useState({ pick: "", pilot: "", success: "95", failure: "5" });
+  const approved = packages.filter(p => p.state === "approved");
   const pairs = ready.map(r => ({ key: `${r.version}|${r.architecture ?? "none"}`, release: r }));
-  const picked = draft.pick || pairs[0]?.key || "";
-  const release = pairs.find(p => p.key === picked)?.release ?? null;
-  const version = release?.version ?? "";
-  const architecture = release?.architecture ?? null;
-  // Only cabinets of the release's own Windows can be offered it, and a cabinet that has never reported one is a
-  // 64-bit agent: 64-bit is the only build that has ever shipped (docs/spec/18-built-designs.md §1).
-  const windowsOf = (c: Candidate) => c.architecture ?? "windows-x64";
-  const older = (c: Candidate) => c.agentVersion !== version && windowsOf(c) === architecture;
-  const pilots = candidates.filter(c => c.online && older(c));
-  const leftOut = candidates.filter(c => c.online && c.agentVersion !== version && !older(c)).length;
-  const pilot = candidates.find(c => c.id === draft.pilot);
-  if (blocked) return (
-    <section className="panel" aria-labelledby="start">
-      <h2 id="start">Start a rollout</h2>
-      <p className="muted">The rollout of {blocked.version} is {blocked.state}. Finish or stop it before starting another.</p>
-    </section>);
+  const picked = draft.pick || (kind === "agent" ? pairs[0]?.key : approved[0]?.id) || "";
+  const release = pairs.find(p => p.key === picked)?.release;
+  const pkg = approved.find(p => p.id === picked);
+  const architecture = release?.architecture;
+  const blocked = active.find(r => r.kind === kind);
+  const locations = new Map(candidates.map(c => scope === "client"
+    ? [c.clientId, c.client] : [c.siteId, `${c.client} / ${c.site}`]));
+  const target: RolloutScope = scope === "fleet" ? { kind: scope }
+    : scope === "cabinets" ? { kind: scope, cabinetIds } : { kind: scope, id: scopeId };
+  const eligible = candidates.filter(c => {
+    const inTarget = target.kind === "fleet" || (target.kind === "cabinets" ? target.cabinetIds.includes(c.id)
+      : target.id === (target.kind === "client" ? c.clientId : c.siteId));
+    return inTarget && (kind === "package" || (c.online && c.agentVersion !== release?.version && (c.architecture ?? "windows-x64") === architecture));
+  });
+  const pilotIds = draft.pilotIds.filter(id => eligible.some(c => c.id === id));
+  const names = pilotIds.map(id => eligible.find(c => c.id === id)!.name).join(", ");
+  const agentDescription = `${release?.version} for ${architectureLabel(architecture ?? null)} Windows`;
+  const packageDescription = pkg ? `${pkg.name} ${pkg.version}` : "";
+  const canStart = !blocked && (kind === "agent" ? release && architecture : pkg) && pilotIds.length > 0 && pilotIds.length <= 20;
+  const clearCanaries = () => setDraft(d => ({ ...d, pilotIds: [] }));
   return (
     <section className="panel" aria-labelledby="start">
       <h2 id="start">Start a rollout</h2>
-      {ready.length === 0 ? <Empty>No release is ready. Add one below.</Empty> : !architecture ? (
-        <Empty>That release does not say which Windows it is for, so nothing may be offered it. Add it again with its architecture.</Empty>
-      ) : (
-        <form className="row gap wrap" onSubmit={e => {
-          e.preventDefault();
-          const body = { version, architecture, pilotCabinetId: draft.pilot, successRatePercent: Number(draft.success), failureLimitPercent: Number(draft.failure) };
-          ask("rollout.start", "fleet", <><p>Roll out agent <strong>{version}</strong> for <strong>{architectureLabel(architecture)} Windows</strong>, first to <strong>{pilot?.name}</strong> ({pilot?.client} / {pilot?.site}),
-            then the in-office cabinets, then about 5% of the field, then everyone else.</p><p className="muted">Each batch must reach {draft.success}% upgraded before the next starts; failures above {draft.failure}% of a batch pause it on their own.
-            Cabinets of the other Windows are left out of every batch, and the audit records them as the wrong architecture.</p></>,
-            async token => {
-              await api("POST", "/api/admin/rollouts", { ...body, stepUpToken: token });
-              after(`Rollout of ${version} for ${architectureLabel(architecture)} Windows started with ${pilot?.name}.`);
-            }, body);
-        }}>
-          <label className="field inline"><span>Release</span><select value={picked} onChange={e => setDraft(d => ({ ...d, pick: e.target.value }))}>
-            {pairs.map(p => <option key={p.key} value={p.key}>{p.release.version} · {architectureLabel(p.release.architecture) ?? "architecture not recorded"}</option>)}</select></label>
-          <label className="field inline"><span>First cabinet (batch 1)</span><select required value={draft.pilot} onChange={e => setDraft(d => ({ ...d, pilot: e.target.value }))}>
-            <option value="">Choose an online cabinet…</option>
-            {pilots.map(c => <option key={c.id} value={c.id}>{c.name} · {c.client} / {c.site} · {c.agentVersion ?? "unknown"}{c.inOffice ? " · in office" : ""}</option>)}</select></label>
-          <label className="field inline"><span>Success rate %</span><input inputMode="numeric" size={3} value={draft.success} onChange={e => setDraft(d => ({ ...d, success: e.target.value.replace(/\D/g, "") }))} /></label>
-          <label className="field inline"><span>Failure limit %</span><input inputMode="numeric" size={3} value={draft.failure} onChange={e => setDraft(d => ({ ...d, failure: e.target.value.replace(/\D/g, "") }))} /></label>
-          <button className="btn primary" type="submit" disabled={!draft.pilot}>Start rollout</button>
-        </form>)}
-      {ready.length > 0 && architecture && pilots.length === 0 && <p className="notice warn">No online cabinet of that Windows can be upgraded to {version} yet, so batch 1 has nothing to offer.</p>}
-      {ready.length > 0 && architecture && pilots.length > 0 && leftOut > 0 && <p className="small muted">{leftOut} online {leftOut === 1 ? "cabinet is" : "cabinets are"} of the other Windows or already on {version}, so {leftOut === 1 ? "it is" : "they are"} not offered this release.</p>}
+      <form className="row gap wrap" onSubmit={e => {
+        e.preventDefault();
+        if (!canStart) return;
+        const common = { pilotCabinetIds: pilotIds, successRatePercent: Number(draft.success), failureLimitPercent: Number(draft.failure),
+          ...(target.kind === "fleet" ? {} : { target }) };
+        const body = kind === "agent" ? { ...common, version: release!.version, architecture: architecture! } : { ...common, packageId: pkg!.id };
+        const description = kind === "agent" ? agentDescription : packageDescription;
+        confirmRolloutStart(ask, body, description, names, after);
+      }}>
+        <label className="field inline"><span>Rollout type</span><select value={kind} onChange={e => {
+          setKind(e.target.value === "package" ? "package" : "agent");
+          setDraft(d => ({ ...d, pick: "", pilotIds: [] }));
+        }}><option value="agent">Agent release</option><option value="package">Library package</option></select></label>
+        {blocked ? <p className="muted">The rollout of {rolloutName(blocked)} is {blocked.state}. Finish or stop it before starting another.</p> : <>
+          <label className="field inline"><span>{kind === "agent" ? "Release" : "Package"}</span><select value={picked} onChange={e => {
+            setDraft(d => ({ ...d, pick: e.target.value, pilotIds: [] }));
+          }}>
+            {kind === "agent" ? pairs.map(p => <option key={p.key} value={p.key}>{p.release.version} · {architectureLabel(p.release.architecture) ?? "architecture not recorded"}</option>)
+              : approved.map(p => <option key={p.id} value={p.id}>{p.name} {p.version}</option>)}
+          </select></label>
+          {!picked && <Empty>{kind === "agent" ? "No release is ready." : "No package is approved."}</Empty>}
+          <label className="field inline"><span>Target</span><select value={scope} onChange={e => {
+            setScope(e.target.value as RolloutScope["kind"]);
+            setScopeId("");
+            setCabinetIds([]);
+            clearCanaries();
+          }}><option value="fleet">Whole fleet</option><option value="client">Client</option><option value="site">Site</option><option value="cabinets">Selected cabinets</option></select></label>
+          {(scope === "client" || scope === "site") && <label className="field inline"><span>{scope === "client" ? "Client" : "Site"}</span>
+            <select required value={scopeId} onChange={e => { setScopeId(e.target.value); clearCanaries(); }}>
+              <option value="">Choose…</option>{[...locations].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select></label>}
+          {scope === "cabinets" && <label className="field inline"><span>Target cabinets</span>
+            <select multiple required value={cabinetIds} onChange={e => setCabinetIds(Array.from(e.target.selectedOptions, o => o.value))}>
+              {candidates.map(c => <option key={c.id} value={c.id}>{c.name} · {c.client} / {c.site}</option>)}
+            </select></label>}
+          <label className="field inline"><span>Canary cabinets (batch 1)</span><select multiple required aria-describedby="canary-count" value={pilotIds} onChange={e => {
+            setDraft(d => ({ ...d, pilotIds: Array.from(e.target.selectedOptions, o => o.value) }));
+          }}>
+            {eligible.map(c => <option key={c.id} value={c.id}>{c.name} · {c.client} / {c.site} · {c.agentVersion ?? "unknown"}{c.inOffice ? " · in office" : ""}</option>)}</select>
+            </label>
+          <span id="canary-count" className="small muted">Choose 1 to 20 canaries.</span>
+          {eligible.length === 0 && <p className="muted">No eligible canaries in this target.</p>}
+          <label className="field inline"><span>Success rate %</span><input type="number" min={50} max={100} required value={draft.success} onChange={e => setDraft(d => ({ ...d, success: e.target.value }))} /></label>
+          <label className="field inline"><span>Failure limit %</span><input type="number" min={0} max={50} required value={draft.failure} onChange={e => setDraft(d => ({ ...d, failure: e.target.value }))} /></label>
+          <button className="btn primary" type="submit" disabled={!canStart}>Start rollout</button>
+        </>}
+      </form>
     </section>
   );
 }
@@ -255,22 +304,34 @@ function InOffice({ candidates, problem, ask, after }: { candidates: Candidate[]
   );
 }
 
+export function CanaryOutcomes({ canaries }: { canaries: Target[] }) {
+  if (canaries.length === 0) return null;
+  return <section aria-labelledby="canary-outcomes">
+    <h2 id="canary-outcomes">Canary outcomes</h2>
+    <ul className="plain">{canaries.map(t => <li key={t.cabinetId}>
+      <Link to={`/cabinets/${t.cabinetId}`}>{t.cabinet}</Link> <Badge tone={targetBadge(t)[0]}>{targetBadge(t)[1]}</Badge>
+      {targetNote(t, c => CHECK[c] ?? c) && <div className="small">{targetNote(t, c => CHECK[c] ?? c)}</div>}
+    </li>)}</ul>
+  </section>;
+}
+
 /** One rollout: every cabinet, its batch, and how its upgrade ended (with the exact failed check). */
 export function RolloutDetail({ id }: { id: string }) {
-  const { data, problem } = useLoad<Rollout & { targets: Target[] }>(`/api/admin/rollouts/${id}`);
+  const { data, problem } = useLoad<Rollout & { canaries: Target[]; targets: Target[] }>(`/api/admin/rollouts/${id}`);
   const [only, setOnly] = useState("all");
   const cabinetNames = new Map(data?.targets.map(c => [c.cabinetId.toLowerCase(), c.cabinet]));
   const rows = (data?.targets ?? []).filter(t => only === "all" || t.state === only);
   const paged = usePaged(rows);
   return (
     <div className="page">
-      <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Upgrades", to: "/admin/upgrades" }, { label: data ? `Rollout of ${data.version}` : "Rollout" }]} />
-      <h1>{data ? `Rollout of agent ${data.version}` : "Rollout"}</h1>
+      <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Upgrades", to: "/admin/upgrades" }, { label: data ? `Rollout of ${rolloutName(data)}` : "Rollout" }]} />
+      <h1>{data ? `Rollout of ${data.kind === "agent" ? "agent " : ""}${rolloutName(data)}` : "Rollout"}</h1>
       {problem && <p className="error" role="alert">{problem}</p>}
       {data && <>
-        <p><Badge tone={ROLLOUT_TONE[data.state][0]}>{ROLLOUT_TONE[data.state][1]}</Badge> <span className="muted">{architectureLine(data.architecture)} · started {fullTime(data.startedAt)} by {data.startedBy.name}; success rate {data.successRatePercent}%, failure limit {data.failureLimitPercent}%</span></p>
+        <p><Badge tone={ROLLOUT_TONE[data.state][0]}>{ROLLOUT_TONE[data.state][1]}</Badge> <span className="muted">{data.kind === "package" ? "Library package" : architectureLine(data.architecture)} · started {fullTime(data.startedAt)} by {data.startedBy.name}; success rate {data.successRatePercent}%, failure limit {data.failureLimitPercent}%</span></p>
         <div>Target <RolloutScopeLabel target={data.target} cabinetNames={cabinetNames} /></div>
         {data.pausedReason && data.state === "paused" && <p className="notice warn">{data.pausedReason}</p>}
+        <CanaryOutcomes canaries={data.canaries} />
         <label className="field inline"><span>Show</span><select value={only} onChange={e => setOnly(e.target.value)}>
           <option value="all">Every cabinet</option>{TARGET_FILTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
         {rows.length === 0 ? <Empty>No cabinets.</Empty> : (

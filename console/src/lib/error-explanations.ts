@@ -702,9 +702,9 @@ const codeExplanations: Record<string, Explanation> = {
     fix: "Wait for the current rollout to finish, or pause it first.",
   },
   pilot_not_eligible: {
-    title: "Cabinet cannot join the pilot",
-    detail: "It is offline, or on a version that cannot take part in a staged rollout.",
-    fix: "Bring it online and up to the required version, or pick a different cabinet.",
+    title: "Cabinet cannot join the canary batch",
+    detail: "Each canary must be active, inside the target and eligible for this rollout.",
+    fix: "Check the target and cabinet eligibility, or choose a different canary.",
   },
   pilot_outside_target: {
     title: "First cabinet is not in the rollout",

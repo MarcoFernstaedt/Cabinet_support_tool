@@ -1502,7 +1502,7 @@ export interface OpenIncidentsQuery {
 }
 
 /**
- * Starts a staged rollout of one approved software-library package (plan item 2.12, decision-log D164), on the same rules as a release's rollout: batch 1 is the one cabinet named here, the canary; the target and the batches are as in rollout-start; a batch must reach successRatePercent before the next starts, and failures above failureLimitPercent of a batch pause the rollout on their own. Each cabinet of a batch reached is sent package.install with the package's type and hash from the library, and checks the file's hash, signature and publisher itself before anything runs.
+ * Starts a staged rollout of one approved software-library package (plan item 2.12, decision-log D164), using the same target and batch rules as rollout-start. Batch 1 contains the named canary cabinets. Each canary must succeed, and a failed or refused canary pauses the rollout. A later batch must reach successRatePercent before the next starts. Failures above failureLimitPercent of a batch pause the rollout. Each cabinet of a batch reached is sent package.install with the package's type and hash from the library, and checks the file's hash, signature and publisher itself before anything runs.
  */
 export interface PackageRolloutStart {
   /**
@@ -1510,9 +1510,12 @@ export interface PackageRolloutStart {
    */
   packageId: string;
   /**
-   * The one cabinet in batch 1.
+   * The named canary cabinets in batch 1 (D166). Each must be one of the cabinets the rollout is for.
+   *
+   * @minItems 1
+   * @maxItems 20
    */
-  pilotCabinetId: string;
+  pilotCabinetIds: [string, ...string[]];
   successRatePercent: number;
   failureLimitPercent: number;
   /**
@@ -1694,7 +1697,7 @@ export interface ReleaseCreate {
 }
 
 /**
- * Starts a staged rollout of one release (docs/spec/07-upgrade-channel.md "Staged rollout"). Batch 1 is the one cabinet named here, the canary. Without a target the rollout is for the whole fleet; with one it is for a client, a site or chosen cabinets, and the canary must be one of them (plan item 2.11, decision-log D161). Without batches, batch 2 is the in-office cabinets, batch 3 about 5 percent of the rest and batch 4 everyone else; with batches, each one after the canary is a number of cabinets or a share of those left after the canary, in-office cabinets first, and whatever remains is a last batch. A batch must reach successRatePercent before the next starts; failures above failureLimitPercent of a batch pause the rollout on their own. A release is one version for one Windows architecture (docs/spec/18-built-designs.md §1), so the version alone does not name one: the architecture does, and only cabinets built for it are ever targets - the others could not run the package at all.
+ * Starts a staged rollout of one release (docs/spec/07-upgrade-channel.md "Staged rollout"). Batch 1 contains the named canary cabinets. Without a target the rollout is for the whole fleet; with one it is for a client, a site or chosen cabinets, and every canary cabinet must be one of them (plan item 2.11, decision-log D161). Without batches, batch 2 is the in-office cabinets, batch 3 about 5 percent of the rest and batch 4 everyone else; with batches, each one after the canary is a number of cabinets or a share of those left after the canary, in-office cabinets first, and whatever remains is a last batch. Each canary must succeed, and a failed or refused canary pauses the rollout. A later batch must reach successRatePercent before the next starts; failures above failureLimitPercent of a batch pause the rollout on their own. A release is one version for one Windows architecture (docs/spec/18-built-designs.md §1), so the version alone does not name one: the architecture does, and only cabinets built for it are ever targets - the others could not run the package at all.
  */
 export interface RolloutStart {
   /**
@@ -1706,9 +1709,12 @@ export interface RolloutStart {
    */
   architecture: "windows-x64" | "windows-x86";
   /**
-   * The one cabinet in batch 1.
+   * The named canary cabinets in batch 1 (D166). Each must be one of the cabinets the rollout is for.
+   *
+   * @minItems 1
+   * @maxItems 20
    */
-  pilotCabinetId: string;
+  pilotCabinetIds: [string, ...string[]];
   successRatePercent: number;
   failureLimitPercent: number;
   /**

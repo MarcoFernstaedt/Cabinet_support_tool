@@ -1,5 +1,5 @@
 // Rollouts with a target, a canary and batches (plan item 2.11, decision-log D161): a rollout can be for a client, a site or chosen
-// cabinets, and is never offered outside them; batch 1 is the canary, and the next batch is not offered before it reaches the rate; the
+// cabinets, and is never offered outside them; batch 1 contains the named canaries, and the next batch waits for them to succeed; the
 // batches after it are the sizes and shares the person set, with whatever is left as one more; a rollout of one cabinet completes on
 // that cabinet alone. A rollout started without a target or batches is the four fixed batches, as before (upgrades.test.ts).
 import test from "node:test";
@@ -56,7 +56,7 @@ async function fleet(clients: number[][]): Promise<{ clients: string[]; sites: s
   return out;
 }
 const start = (version: string, pilot: string, over: Partial<RolloutRequest> = {}) =>
-  startRollout(db.app, admin, { version, architecture: X64, pilotCabinetId: pilot, successRatePercent: 100, failureLimitPercent: 0, ...over }, null);
+  startRollout(db.app, admin, { version, architecture: X64, pilotCabinetIds: [pilot], successRatePercent: 100, failureLimitPercent: 0, ...over }, null);
 const succeed = async (cabinet: string, version: string) => { await offerFor(db.app, cabinet, "0.1.0"); await recordUpgradeStatus(db.app, cabinet, { version, fromVersion: "0.1.0", outcome: "succeeded", message: "ok" }); };
 const rollout = async (id: string) => (await listRollouts(db.app)).find(r => r.id === id)!;
 const stop = (id: string) => changeRollout(db.app, admin, id, "stop", null);
@@ -134,15 +134,15 @@ test("a failure pauses the rollout with the batch's own name", async () => {
 test("what a rollout is refused for: a canary outside its target, a client, site or cabinet that does not exist, and a hostile body", async () => {
   const f = await fleet([[2, 1]]);
   const [inA] = f.cabinets[0]![0]!; const [inB] = f.cabinets[0]![1]!;
-  await assert.rejects(start("0.9.0", inB!, { target: { kind: "site", id: f.sites[0]![0]! } }), refusedWith("pilot_outside_target"));
-  await assert.rejects(start("0.9.0", inA!, { target: { kind: "cabinets", cabinetIds: [inB!] } }), refusedWith("pilot_outside_target"));
+  await assert.rejects(start("0.9.0", inB!, { target: { kind: "site", id: f.sites[0]![0]! } }), refusedWith("pilot_not_eligible"));
+  await assert.rejects(start("0.9.0", inA!, { target: { kind: "cabinets", cabinetIds: [inB!] } }), refusedWith("pilot_not_eligible"));
   await assert.rejects(start("0.9.0", inA!, { target: { kind: "site", id: randomUUID() } }), refusedWith("not_found"));
   await assert.rejects(start("0.9.0", inA!, { target: { kind: "client", id: randomUUID() } }), refusedWith("not_found"));
   await assert.rejects(start("0.9.0", inA!, { target: { kind: "cabinets", cabinetIds: [inA!, randomUUID()] } }), refusedWith("target_not_found"));
   await assert.rejects(start("0.9.0", inA!, { batches: Array.from({ length: 9 }, () => ({ cabinets: 1 })) }), refusedWith("invalid_request"));
   assert.equal((await db.app.query("SELECT 1 FROM rollouts WHERE state IN ('running', 'paused')")).rowCount, 0, "nothing was started by any of them");
 
-  const body = { version: "0.9.0", architecture: X64, pilotCabinetId: inA!, successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) };
+  const body = { version: "0.9.0", architecture: X64, pilotCabinetIds: [inA!], successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) };
   assert.equal(consoleBodies.rolloutStart.is({ ...body, target: { kind: "site", id: f.sites[0]![0]! }, batches: [{ percent: 25 }] }), true);
   for (const bad of [
     { target: { kind: "region", id: f.sites[0]![0]! } }, { target: { kind: "site" } }, { target: { kind: "fleet", id: f.sites[0]![0]! } },
@@ -150,4 +150,54 @@ test("what a rollout is refused for: a canary outside its target, a client, site
     { target: { kind: "site", id: "'; DROP TABLE rollouts; --" } }, { batches: [{ percent: 0 }] }, { batches: [{ cabinets: 2, percent: 5 }] },
     { batches: [{ cabinets: "5; DROP TABLE rollouts" }] }, { batches: [] },
   ]) assert.equal(consoleBodies.rolloutStart.is({ ...body, ...bad }), false, JSON.stringify(bad));
+});
+
+for (const outcome of ["succeeded", "failed", "refused"] as const) {
+  test(`two site canaries gate batch two when the second reports ${outcome}`, async () => {
+    const f = await fleet([[3, 1]]);
+    const [first, second, later] = f.cabinets[0]![0]!;
+    const id = await start("0.9.0", first!, {
+      pilotCabinetIds: [first!.toUpperCase(), second!], target: { kind: "site", id: f.sites[0]![0]! },
+      batches: [{ cabinets: 1 }], successRatePercent: 50, failureLimitPercent: 50,
+    });
+    assert.deepEqual((await rollout(id)).pilotCabinetIds, [first, second]);
+    const stored = (await db.app.query<{ pilot_cabinet_id: string }>("SELECT pilot_cabinet_id FROM rollouts WHERE id = $1", [id])).rows[0]!;
+    assert.equal(stored.pilot_cabinet_id.toLowerCase(), first);
+    assert.deepEqual((await rolloutTargets(db.app, id)).filter(t => t.batch === 1).map(t => t.cabinetId.toLowerCase()), [first, second]);
+    await succeed(first!, "0.9.0");
+    assert.equal(await offerFor(db.app, later!, "0.1.0"), null);
+    assert.equal(await offerFor(db.app, second!, "0.1.0"), "0.9.0");
+    await recordUpgradeStatus(db.app, second!, { version: "0.9.0", fromVersion: "0.1.0", outcome, message: outcome });
+    if (outcome === "succeeded") {
+      assert.equal((await rollout(id)).currentBatch, 2);
+      assert.equal(await offerFor(db.app, later!, "0.1.0"), "0.9.0");
+    } else {
+      const r = await rollout(id);
+      assert.equal(r.state, "paused");
+      assert.equal(r.currentBatch, 1);
+      assert.match(r.pausedReason!, /K0-0-1/);
+      assert.equal(await offerFor(db.app, later!, "0.1.0"), null);
+      const audit = (await db.app.query<{ details: { canaries: { cabinetId: string; outcome: string }[] } }>(
+        "SELECT details FROM audit_log WHERE action = 'rollout.auto_pause' AND target_id = $1", [id])).rows[0]!.details;
+      assert.deepEqual(new Map(audit.canaries.map(c => [c.cabinetId.toLowerCase(), c.outcome])), new Map([[first, "succeeded"], [second, outcome]]));
+      await changeRollout(db.app, admin, id, "resume", null);
+      assert.equal(await offerFor(db.app, later!, "0.1.0"), null);
+    }
+  });
+}
+
+test("every named canary must exist in the target and the list must contain 1 to 20 distinct IDs", async () => {
+  const f = await fleet([[2, 1]]);
+  const [first] = f.cabinets[0]![0]!;
+  const outside = f.cabinets[0]![1]![0]!;
+  const target = { kind: "site", id: f.sites[0]![0]! } as const;
+  for (const [pilotCabinetIds, code, status] of [
+    [[first!, outside], "pilot_not_eligible", 409],
+    [[first!, randomUUID()], "not_found", 404],
+    [[], "invalid_request", 400],
+    [[first!, first!.toUpperCase()], "invalid_request", 400],
+    [Array.from({ length: 21 }, () => randomUUID()), "invalid_request", 400],
+  ] as const) {
+    await assert.rejects(start("0.9.0", first!, { target, pilotCabinetIds: [...pilotCabinetIds] }), { code, status });
+  }
 });

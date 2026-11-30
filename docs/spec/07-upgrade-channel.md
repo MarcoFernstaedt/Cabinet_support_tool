@@ -93,22 +93,23 @@ Agents refuse older versions by default. A rollback is published as a new signed
 
 ## Staged rollout
 
-- Batch 1: one cabinet
+- Batch 1: the named canary cabinets
 - Batch 2: the in-office cabinets
 - Batch 3: a small slice of the field, around 5 percent
 - Batch 4: everyone else
 - **A target and set batches** (decision-log D161, built for agent releases):
-  - a rollout can be for a client, a site or chosen cabinets, and the first cabinet must be one of them;
+  - a rollout can be for a client, a site or chosen cabinets, and each of the one to twenty named canary cabinets must be one of them (D166);
   - its batches after the first can be set as a number of cabinets or a share of the rest, in-office cabinets first, with what is
     left as one more batch, up to ten in all. Without them the four batches above apply, to the target only.
 - **Software-library packages** (decision-log D164): an approved package rolls out the same way, with the same target, canary,
   batches and rules. Each cabinet of a batch reached is sent `package.install` and checks the file itself. One package rollout
   and one agent rollout can be active at the same time.
-- **To change** (the owner, 2026-11-26, decision-log D160, plan items 2.13 and 2.14):
-  - a rollout gets a target (one cabinet, chosen cabinets, a site or a client), a canary first batch, and later batches the person
-    sets, and library packages roll out the same way;
+- **To change** (the owner, 2026-11-26, decision-log D160, plan item 2.13):
   - starting one becomes a permission an Admin can grant. The rules below stay.
-- Each batch must reach a set success rate before the next starts. Any failure above the limit pauses the rollout automatically.
+- Every named canary must succeed before a multi-canary rollout can advance (D166). A failure or refusal pauses batch 1 and names the cabinet.
+  The 24-hour offline skip still records the cabinet. With several canaries, a skipped cabinet must return and succeed. The existing
+  single-canary offline exception still applies.
+- Later batches must reach the configured success rate. Failures above the limit pause the rollout automatically.
 - A rollout completes once its last batch reaches the rate and no offer in any batch is still open. Cabinets still waiting then are closed as skipped, so none is left pending ([open decisions](09-open-decisions.md), "Thresholds").
 
 ## Changing the signing key

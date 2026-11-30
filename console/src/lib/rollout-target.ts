@@ -13,6 +13,7 @@ const STATE: Record<string, [Tone, string]> = {
 export const TARGET_FILTERS: readonly [string, string][] = [...Object.entries(STATE).map(([k, [, label]]): [string, string] => [k, label]), ["skipped", "Skipped"]];
 
 export function targetBadge(t: Pick<TargetView, "state" | "outcome">): [Tone, string] {
+  if (t.outcome === "refused") return ["crit", "Refused"];
   if (t.state === "skipped") return ["off", t.outcome === "offline" ? "Skipped (offline)" : "Skipped (not reached)"];
   return Object.hasOwn(STATE, t.state) ? STATE[t.state]! : ["off", t.state];
 }

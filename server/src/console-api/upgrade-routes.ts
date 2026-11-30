@@ -59,13 +59,14 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     await asAdmin(request);
     const rollout = (await listRollouts(o.pool)).find(r => r.id === id(request));
     if (!rollout) throw new Refused("not_found", 404, "no such rollout");
-    return { ...rollout, targets: await rolloutTargets(o.pool, rollout.id) };
+    const targets = await rolloutTargets(o.pool, rollout.id);
+    return { ...rollout, canaries: targets.filter(t => t.batch === 1), targets };
   });
 
   app.post("/api/admin/rollouts", async (request, reply) => {
     const u = await asAdmin(request);
     const b = consoleBodies.rolloutStart.parse(request.body);
-    const rolloutId = await startRollout(o.pool, u.userId, { version: b.version, architecture: b.architecture, pilotCabinetId: b.pilotCabinetId.toLowerCase(),
+    const rolloutId = await startRollout(o.pool, u.userId, { version: b.version, architecture: b.architecture, pilotCabinetIds: b.pilotCabinetIds,
       successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches }, boundTo(b.stepUpToken, b));
     return reply.code(201).send({ rolloutId });
   });
@@ -74,7 +75,7 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
   app.post("/api/admin/package-rollouts", async (request, reply) => {
     const u = await asAdmin(request);
     const b = consoleBodies.packageRolloutStart.parse(request.body);
-    const rolloutId = await startPackageRollout(o.pool, u.userId, { packageId: b.packageId.toLowerCase(), pilotCabinetId: b.pilotCabinetId.toLowerCase(),
+    const rolloutId = await startPackageRollout(o.pool, u.userId, { packageId: b.packageId.toLowerCase(), pilotCabinetIds: b.pilotCabinetIds,
       successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches }, boundTo(b.stepUpToken, b));
     return reply.code(201).send({ rolloutId });
   });

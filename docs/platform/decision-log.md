@@ -6,6 +6,20 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D166. Batch 1 can name several canary cabinets (2026-11-30)
+
+Agent and package rollouts take one to twenty distinct canary cabinet IDs. Each cabinet must be one of the
+cabinets the rollout is for. Batch 1 contains exactly those cabinets. Every named canary must install
+successfully before a multi-canary rollout advances. The existing one-cabinet offline exception still applies.
+
+A failed install, an agent refusal or a package delivery refusal in batch 1 pauses the rollout immediately.
+The pause reason names the cabinet and the audit entry records each canary's outcome. The 24-hour offline
+skip still records the affected cabinet. In a multi-canary batch it must return and succeed before the
+rollout can advance. Later batches use the configured success rate and failure limit.
+
+The rollout keeps the first canary ID in `pilot_cabinet_id` for compatibility and stores the full list in
+`pilot_cabinet_ids`.
+
 ## D165. A change watch across the fleet, the library beyond drivers, a prune pass, and one feature per PR (2026-11-26)
 
 This entry plans the work; nothing is built by it. It rides #356, which already changes the plan (one feature per PR, below).

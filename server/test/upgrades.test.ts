@@ -132,10 +132,10 @@ test("a staged rollout: one cabinet, then the office, then about 5 percent, then
     { name: "current", version: "0.3.0" }, { name: "newer", version: "0.4.0", inOffice: true }, { name: "unknown", version: null },
     ...Array.from({ length: 39 }, (_, i) => ({ name: `field-${i}`, version: "0.1.0" }))];
   const ids = await fleet(spec);
-  await assert.rejects(startRollout(db.app, admin, { version: "0.3.0", architecture: X64, pilotCabinetId: ids.current!, successRatePercent: 95, failureLimitPercent: 5 }, null), refusedWith("pilot_not_eligible"));
-  await assert.rejects(startRollout(db.app, admin, { version: "9.9.9", architecture: X64, pilotCabinetId: ids.pilot!, successRatePercent: 95, failureLimitPercent: 5 }, null), refusedWith("not_found"));
-  const id = await startRollout(db.app, admin, { version: "0.3.0", architecture: X64, pilotCabinetId: ids.pilot!, successRatePercent: 95, failureLimitPercent: 5 }, null);
-  await assert.rejects(startRollout(db.app, admin, { version: "0.3.0", architecture: X64, pilotCabinetId: ids.pilot!, successRatePercent: 95, failureLimitPercent: 5 }, null), refusedWith("rollout_active"));
+  await assert.rejects(startRollout(db.app, admin, { version: "0.3.0", architecture: X64, pilotCabinetIds: [ids.current!], successRatePercent: 95, failureLimitPercent: 5 }, null), refusedWith("pilot_not_eligible"));
+  await assert.rejects(startRollout(db.app, admin, { version: "9.9.9", architecture: X64, pilotCabinetIds: [ids.pilot!], successRatePercent: 95, failureLimitPercent: 5 }, null), refusedWith("not_found"));
+  const id = await startRollout(db.app, admin, { version: "0.3.0", architecture: X64, pilotCabinetIds: [ids.pilot!], successRatePercent: 95, failureLimitPercent: 5 }, null);
+  await assert.rejects(startRollout(db.app, admin, { version: "0.3.0", architecture: X64, pilotCabinetIds: [ids.pilot!], successRatePercent: 95, failureLimitPercent: 5 }, null), refusedWith("rollout_active"));
 
   const targets = await rolloutTargets(db.app, id);
   const byBatch = (b: number) => targets.filter(t => t.batch === b).map(t => t.cabinet).sort();
@@ -191,7 +191,7 @@ test("a failure above the limit pauses the rollout on its own; resuming accepts 
   const r = makeRelease(key, "0.4.0");
   await ready(r);
   const ids = await fleet([{ name: "p", version: "0.3.0" }, { name: "f", version: "0.3.0" }, ...Array.from({ length: 4 }, (_, i) => ({ name: `o${i}`, version: "0.3.0", inOffice: true }))]);
-  const id = await startRollout(db.app, admin, { version: "0.4.0", architecture: X64, pilotCabinetId: ids.p!, successRatePercent: 75, failureLimitPercent: 20 }, null);
+  const id = await startRollout(db.app, admin, { version: "0.4.0", architecture: X64, pilotCabinetIds: [ids.p!], successRatePercent: 75, failureLimitPercent: 20 }, null);
   await offerFor(db.app, ids.p!, "0.3.0");
   await report(ids.p!, "0.4.0", "succeeded");
   assert.equal((await rolloutOf(id)).currentBatch, 2);
@@ -229,7 +229,7 @@ test("an offered cabinet that never reports counts as failed after 30 minutes, a
   const r = makeRelease(key, "0.5.0");
   await ready(r);
   const ids = await fleet([{ name: "silent", version: "0.4.0" }, { name: "x", version: "0.4.0", inOffice: true }, { name: "y", version: "0.4.0", inOffice: true }]);
-  const id = await startRollout(db.app, admin, { version: "0.5.0", architecture: X64, pilotCabinetId: ids.silent!, successRatePercent: 95, failureLimitPercent: 50 }, null);
+  const id = await startRollout(db.app, admin, { version: "0.5.0", architecture: X64, pilotCabinetIds: [ids.silent!], successRatePercent: 95, failureLimitPercent: 50 }, null);
   await offerFor(db.app, ids.silent!, "0.4.0");
   await checkRollouts(db.app);
   assert.equal((await targetOf(id, ids.silent!)).state, "offered");
@@ -283,7 +283,7 @@ test("the console's Upgrades routes: Admin only, step-up bound to each action an
     // Tier 2 cannot see or do any of it, even with a token.
     for (const [m, u] of [["GET", "/api/admin/releases"], ["GET", "/api/admin/rollouts"], ["GET", "/api/admin/upgrade-candidates"]] as const)
       assert.equal((await call(m, u, undefined, tc)).status, 403, u);
-    assert.equal((await call("POST", "/api/admin/rollouts", { version: "0.6.0", architecture: X64, pilotCabinetId: ids.c1, successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) }, tc)).status, 403);
+    assert.equal((await call("POST", "/api/admin/rollouts", { version: "0.6.0", architecture: X64, pilotCabinetIds: [ids.c1], successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) }, tc)).status, 403);
 
     const r = makeRelease(key, "0.6.0");
     // A token for another action is refused; hostile bodies are refused before anything reads them.
@@ -303,9 +303,9 @@ test("the console's Upgrades routes: Admin only, step-up bound to each action an
     assert.equal((await call("GET", "/api/admin/upgrade-candidates", undefined, bc)).body.find((c: { id: string }) => c.id === ids.c1).inOffice, true);
 
     // Start, then pause, resume and stop, each with its own token for this rollout.
-    assert.equal((await call("POST", "/api/admin/rollouts", { version: "0.6.0", architecture: X64, pilotCabinetId: ids.c1, successRatePercent: 10, failureLimitPercent: 5, stepUpToken: "A".repeat(43) }, bc)).status, 400, "no success bar below 50%");
-    const started = await call("POST", "/api/admin/rollouts", { version: "0.6.0", architecture: X64, pilotCabinetId: ids.c1, successRatePercent: 95, failureLimitPercent: 5,
-      stepUpToken: await stepUp(boss, bc, "rollout.start", "fleet", { version: "0.6.0", architecture: X64, pilotCabinetId: ids.c1, successRatePercent: 95, failureLimitPercent: 5 }) }, bc);
+    assert.equal((await call("POST", "/api/admin/rollouts", { version: "0.6.0", architecture: X64, pilotCabinetIds: [ids.c1], successRatePercent: 10, failureLimitPercent: 5, stepUpToken: "A".repeat(43) }, bc)).status, 400, "no success bar below 50%");
+    const started = await call("POST", "/api/admin/rollouts", { version: "0.6.0", architecture: X64, pilotCabinetIds: [ids.c1], successRatePercent: 95, failureLimitPercent: 5,
+      stepUpToken: await stepUp(boss, bc, "rollout.start", "fleet", { version: "0.6.0", architecture: X64, pilotCabinetIds: [ids.c1], successRatePercent: 95, failureLimitPercent: 5 }) }, bc);
     assert.equal(started.status, 201, JSON.stringify(started.body));
     const rid = started.body.rolloutId as string;
     assert.equal((await call("POST", `/api/admin/rollouts/${rid}/pause`, { stepUpToken: await stepUp(boss, bc, "rollout.pause", randomUUID()) }, bc)).status, 403);
@@ -373,9 +373,9 @@ test("cabinets older than a release's minimum version are left out of its rollou
   const r = makeRelease(key, "0.7.0", agentPackage(), { minimumVersion: "0.5.0" });
   await ready(r);
   const ids = await fleet([{ name: "ok", version: "0.5.0" }, { name: "too-old", version: "0.2.0" }, { name: "office", version: "0.5.1", inOffice: true }]);
-  await assert.rejects(startRollout(db.app, admin, { version: "0.7.0", architecture: X64, pilotCabinetId: ids["too-old"]!, successRatePercent: 95, failureLimitPercent: 5 }, null),
+  await assert.rejects(startRollout(db.app, admin, { version: "0.7.0", architecture: X64, pilotCabinetIds: [ids["too-old"]!], successRatePercent: 95, failureLimitPercent: 5 }, null),
     refusedWith("pilot_not_eligible"));
-  const id = await startRollout(db.app, admin, { version: "0.7.0", architecture: X64, pilotCabinetId: ids.ok!, successRatePercent: 95, failureLimitPercent: 5 }, null);
+  const id = await startRollout(db.app, admin, { version: "0.7.0", architecture: X64, pilotCabinetIds: [ids.ok!], successRatePercent: 95, failureLimitPercent: 5 }, null);
   assert.deepEqual((await rolloutTargets(db.app, id)).map(t => t.cabinet).sort(), ["office", "ok"]);
   const audited = (await db.app.query<{ details: { belowMinimumVersion: number } }>("SELECT details FROM audit_log WHERE action = 'rollout.start' AND target_id = $1", [id])).rows[0]!;
   assert.equal(audited.details.belowMinimumVersion, 1);
@@ -391,7 +391,7 @@ test("done-when on the real agent code: a signed upgrade rolls out to a test bat
     const ok = makeRelease(key, "0.1.1");
     await addRelease(d.app, s.keys, a, ok.manifest, ok.signature, X64, null);
     await receiveReleasePackage(d.app, s, a, "0.1.1", X64, Readable.from([ok.zip]));
-    const id = await startRollout(d.app, a, { version: "0.1.1", architecture: X64, pilotCabinetId: cabinetId, successRatePercent: 95, failureLimitPercent: 5 }, null);
+    const id = await startRollout(d.app, a, { version: "0.1.1", architecture: X64, pilotCabinetIds: [cabinetId], successRatePercent: 95, failureLimitPercent: 5 }, null);
     await until("the upgrade to succeed", async () => (await rolloutTargets(d.app, id))[0]!.state === "succeeded");
     assert.ok(lines.some(l => l.includes("passed every check")), lines.join("\n"));
     assert.equal((await listRollouts(d.app)).find(r => r.id === id)!.state, "completed", "the test batch was the only batch");
@@ -405,7 +405,7 @@ test("done-when on the real agent code: a signed upgrade rolls out to a test bat
     const file = join(s.dir, "agent-0.1.2-windows-x64.zip");
     const tampered = Buffer.from(next.zip); tampered[tampered.length >> 1]! ^= 0xff;
     chmodSync(file, 0o644); writeFileSync(file, tampered);
-    const id2 = await startRollout(d.app, a, { version: "0.1.2", architecture: X64, pilotCabinetId: cabinetId, successRatePercent: 95, failureLimitPercent: 5 }, null);
+    const id2 = await startRollout(d.app, a, { version: "0.1.2", architecture: X64, pilotCabinetIds: [cabinetId], successRatePercent: 95, failureLimitPercent: 5 }, null);
     await until("the refusal", async () => (await rolloutTargets(d.app, id2))[0]!.state === "failed");
     const t = (await rolloutTargets(d.app, id2))[0]!;
     assert.deepEqual([t.outcome, t.check], ["refused", "package_hash"]);
@@ -424,7 +424,7 @@ test("done-when on the real agent code: a release that fails Authenticode is ref
     const unsigned = makeRelease(key, "0.1.1", agentPackage(X64, [["Cabinet.Agent.Network/extra.dll", Buffer.from("MZ|unsigned")]]));
     await addRelease(d.app, s.keys, a, unsigned.manifest, unsigned.signature, X64, null);
     await receiveReleasePackage(d.app, s, a, "0.1.1", X64, Readable.from([unsigned.zip]));
-    const id = await startRollout(d.app, a, { version: "0.1.1", architecture: X64, pilotCabinetId: cabinetId, successRatePercent: 95, failureLimitPercent: 5 }, null);
+    const id = await startRollout(d.app, a, { version: "0.1.1", architecture: X64, pilotCabinetIds: [cabinetId], successRatePercent: 95, failureLimitPercent: 5 }, null);
     await until("the Authenticode refusal", async () => (await rolloutTargets(d.app, id))[0]!.state === "failed");
     assert.deepEqual([(await rolloutTargets(d.app, id))[0]!.outcome, (await rolloutTargets(d.app, id))[0]!.check], ["refused", "authenticode"]);
     await until("the signature alert", async () => (await d.app.query("SELECT 1 FROM security_alerts WHERE kind = 'signature_failure' AND cabinet_id = $1", [cabinetId])).rows.length === 1);
@@ -433,7 +433,7 @@ test("done-when on the real agent code: a release that fails Authenticode is ref
     const good = makeRelease(key, "0.1.2");
     await addRelease(d.app, s.keys, a, good.manifest, good.signature, X64, null);
     await receiveReleasePackage(d.app, s, a, "0.1.2", X64, Readable.from([good.zip]));
-    const id2 = await startRollout(d.app, a, { version: "0.1.2", architecture: X64, pilotCabinetId: cabinetId, successRatePercent: 95, failureLimitPercent: 5 }, null);
+    const id2 = await startRollout(d.app, a, { version: "0.1.2", architecture: X64, pilotCabinetIds: [cabinetId], successRatePercent: 95, failureLimitPercent: 5 }, null);
     await until("the rolled-back report", async () => (await rolloutTargets(d.app, id2))[0]!.state === "failed");
     const t = (await rolloutTargets(d.app, id2))[0]!;
     assert.deepEqual([t.outcome, t.check], ["rolled_back", "check_in"]);
@@ -496,12 +496,12 @@ test("a rollout offers its release only to cabinets that can run it, counts the 
 
   await ready(makeRelease(key, "0.9.6", agentPackage(X86), {}, X86));
   // A cabinet whose agent is built for x64 cannot be the first cabinet of an x86 rollout, and is told why.
-  await assert.rejects(startRollout(db.app, admin, { version: "0.9.6", architecture: X86, pilotCabinetId: ids["x64-pilot"]!, successRatePercent: 95, failureLimitPercent: 5 }, null), (e: unknown) => {
+  await assert.rejects(startRollout(db.app, admin, { version: "0.9.6", architecture: X86, pilotCabinetIds: [ids["x64-pilot"]!], successRatePercent: 95, failureLimitPercent: 5 }, null), (e: unknown) => {
     assert.equal((e as Refused).code, "pilot_not_eligible");
     assert.match((e as Error).message, /built for windows-x64, not windows-x86/);
     return true;
   });
-  const x86Run = await startRollout(db.app, admin, { version: "0.9.6", architecture: X86, pilotCabinetId: ids["x86-office"]!, successRatePercent: 95, failureLimitPercent: 5 }, null);
+  const x86Run = await startRollout(db.app, admin, { version: "0.9.6", architecture: X86, pilotCabinetIds: [ids["x86-office"]!], successRatePercent: 95, failureLimitPercent: 5 }, null);
   assert.deepEqual((await rolloutTargets(db.app, x86Run)).map(t => t.cabinet), ["x86-office"], "an x86 release reaches only the x86 cabinet");
   const started = (await db.app.query<{ details: { wrongArchitecture: number; belowMinimumVersion: number } }>("SELECT details FROM audit_log WHERE action = 'rollout.start' AND target_id = $1", [x86Run])).rows[0]!;
   assert.deepEqual([started.details.wrongArchitecture, started.details.belowMinimumVersion], [3, 0],
@@ -510,7 +510,7 @@ test("a rollout offers its release only to cabinets that can run it, counts the 
 
   // The other way round: the x64 release reaches the x64 cabinets and the one cabinet whose agent reported x86 is left out.
   await ready(makeRelease(key, "0.9.7"));
-  const x64Run = await startRollout(db.app, admin, { version: "0.9.7", architecture: X64, pilotCabinetId: ids["x64-pilot"]!, successRatePercent: 95, failureLimitPercent: 5 }, null);
+  const x64Run = await startRollout(db.app, admin, { version: "0.9.7", architecture: X64, pilotCabinetIds: [ids["x64-pilot"]!], successRatePercent: 95, failureLimitPercent: 5 }, null);
   assert.deepEqual((await rolloutTargets(db.app, x64Run)).map(t => t.cabinet).sort(), ["quiet-office", "x64-office", "x64-pilot"]);
   const x64Started = (await db.app.query<{ details: { wrongArchitecture: number } }>("SELECT details FROM audit_log WHERE action = 'rollout.start' AND target_id = $1", [x64Run])).rows[0]!;
   assert.equal(x64Started.details.wrongArchitecture, 1, "only the cabinet whose agent reported x86 is left out of it");
@@ -533,7 +533,7 @@ test("a rollout completes only once the offers of every batch it reached have an
   await ready(r);
   const ids = await fleet([{ name: "pilot", version: "0.1.0" }, { name: "office-1", version: "0.1.0", inOffice: true }, { name: "office-2", version: "0.1.0", inOffice: true },
     { name: "office-3", version: "0.1.0", inOffice: true, online: false }, ...Array.from({ length: 4 }, (_, i) => ({ name: `field-${i}`, version: "0.1.0" }))]);
-  const id = await startRollout(db.app, admin, { version: "0.9.8", architecture: X64, pilotCabinetId: ids.pilot!, successRatePercent: 50, failureLimitPercent: 50 }, null);
+  const id = await startRollout(db.app, admin, { version: "0.9.8", architecture: X64, pilotCabinetIds: [ids.pilot!], successRatePercent: 50, failureLimitPercent: 50 }, null);
   const upgrade = async (cabinet: string) => { assert.equal(await offerFor(db.app, cabinet, "0.1.0"), "0.9.8"); assert.equal(await report(cabinet, "0.9.8", "succeeded"), true); };
   await upgrade(ids.pilot!);
   // Batch 2: one upgrades, one takes the offer and has not reported yet, one is offline. 1 of the 2 counted is the 50% rate: batch 3 starts.
@@ -579,7 +579,7 @@ test("a batch whose every cabinet stays offline moves on once they are skipped, 
   await ready(r);
   const ids = await fleet([{ name: "pilot", version: "0.1.0" }, { name: "office-a", version: "0.1.0", inOffice: true, online: false },
     { name: "office-b", version: "0.1.0", inOffice: true, online: false }, { name: "field-a", version: "0.1.0" }]);
-  const id = await startRollout(db.app, admin, { version: "0.9.9", architecture: X64, pilotCabinetId: ids.pilot!, successRatePercent: 95, failureLimitPercent: 5 }, null);
+  const id = await startRollout(db.app, admin, { version: "0.9.9", architecture: X64, pilotCabinetIds: [ids.pilot!], successRatePercent: 95, failureLimitPercent: 5 }, null);
   assert.equal(await offerFor(db.app, ids.pilot!, "0.1.0"), "0.9.9");
   assert.equal(await report(ids.pilot!, "0.9.9", "succeeded"), true);
   assert.equal((await rolloutOf(id)).currentBatch, 2, "batch 2 is the two offline office cabinets");
@@ -602,7 +602,7 @@ test("a batch whose every cabinet stays offline moves on once they are skipped, 
   assert.equal((await rolloutOf(id)).state, "completed");
   const next = makeRelease(key, "1.0.0");
   await ready(next);
-  const second = await startRollout(db.app, admin, { version: "1.0.0", architecture: X64, pilotCabinetId: ids["field-a"]!, successRatePercent: 95, failureLimitPercent: 5 }, null);
+  const second = await startRollout(db.app, admin, { version: "1.0.0", architecture: X64, pilotCabinetIds: [ids["field-a"]!], successRatePercent: 95, failureLimitPercent: 5 }, null);
   assert.ok(second, "a second rollout starts instead of being refused with rollout_active");
   await changeRollout(db.app, admin, second, "stop", null);
 });

@@ -3,6 +3,7 @@
 // any Admin retires it. Each step asks for an authenticator code, and the server enforces the two-person rule.
 import { useRef, useState } from "react";
 import { api, describeError, upload } from "../../lib/api";
+import { Link } from "../../lib/router";
 import { useSession } from "../../lib/session";
 import { bytes, fullTime } from "../../lib/time";
 import { Breadcrumbs } from "../../components/Layout";
@@ -51,6 +52,7 @@ export function SoftwareLibrary() {
     <div className="page">
       <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Software library" }]} />
       <h1>Software library</h1>
+      <p><Link to="/admin/upgrades">Agent and package rollouts</Link></p>
       <p className="muted">Packages are verified by hash, signature and publisher on upload and again on the cabinet; a second Admin approves.</p>
 
       <section className="panel" aria-labelledby="upload-heading">

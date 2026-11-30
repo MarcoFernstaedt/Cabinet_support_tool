@@ -1,6 +1,6 @@
 // Package rollouts (plan item 2.12, decision-log D164): an approved software-library package goes to a target in batches on the rollout
 // engine. Batch 1 is the canary; each cabinet of a batch reached, and in contact, is sent package.install with the package's type and
-// hash from the library; the next batch waits for the success rate; a refusal by the cabinet's own checks pauses it. A package rollout
+// hash from the library; batch 2 waits for the canaries to succeed; a failed or refused canary pauses the rollout. A package rollout
 // runs beside an agent rollout, never offers an agent version, and stops sending once the package is retired or writes are paused.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -63,7 +63,7 @@ async function fleet(siteA: number, siteB: number, offline: number[] = []) {
   return { client, siteA: a, siteB: b, a: await make(a, siteA, "A"), b: await make(b, siteB, "B") };
 }
 const start = (packageId: string, pilot: string, over: Partial<PackageRolloutRequest> = {}) =>
-  startPackageRollout(db.app, admin, { packageId, pilotCabinetId: pilot, successRatePercent: 100, failureLimitPercent: 0, ...over }, null);
+  startPackageRollout(db.app, admin, { packageId, pilotCabinetIds: [pilot], successRatePercent: 100, failureLimitPercent: 0, ...over }, null);
 const installs = async (rolloutId: string) => (await db.app.query<{ id: string; cabinet_id: string; params: Record<string, unknown>; issued_by: string }>(
   "SELECT id, cabinet_id, params, issued_by FROM commands WHERE operation = 'package.install' AND bulk_id = $1", [rolloutId])).rows;
 /** What the cabinet's answer does to its command (storeResult's part, which this test does not need the agent for). */
@@ -109,7 +109,7 @@ test("a refusal by the cabinet's own checks pauses the rollout, recorded as refu
 test("one package rollout at a time, beside an agent rollout; only an approved package; the canary inside the target; and not while writes are paused", async () => {
   const f = await fleet(2, 1);
   const p = await pkg();
-  const agent = await startRollout(db.app, admin, { version: "0.4.0", architecture: "windows-x64", pilotCabinetId: f.b[0]!, successRatePercent: 100, failureLimitPercent: 0 }, null);
+  const agent = await startRollout(db.app, admin, { version: "0.4.0", architecture: "windows-x64", pilotCabinetIds: [f.b[0]!], successRatePercent: 100, failureLimitPercent: 0 }, null);
   const first = await start(p, f.a[0]!, { target: { kind: "site", id: f.siteA } });
   assert.deepEqual([(await rollout(agent)).state, (await rollout(first)).state], ["running", "running"], "a package rollout beside an agent rollout");
   await assert.rejects(start(await pkg(), f.b[0]!), refusedWith("rollout_active"));
@@ -118,7 +118,7 @@ test("one package rollout at a time, beside an agent rollout; only an approved p
   await assert.rejects(start(await pkg("retired"), f.a[0]!), refusedWith("package_not_approved"));
   await assert.rejects(start(await pkg("uploaded"), f.a[0]!), refusedWith("package_not_approved"));
   await assert.rejects(start(randomUUID(), f.a[0]!), refusedWith("package_not_approved"));
-  await assert.rejects(start(p, f.b[0]!, { target: { kind: "site", id: f.siteA } }), refusedWith("pilot_outside_target"));
+  await assert.rejects(start(p, f.b[0]!, { target: { kind: "site", id: f.siteA } }), refusedWith("pilot_not_eligible"));
   await db.app.query("INSERT INTO settings ([key], [value], changed_by) VALUES ('writes.paused', '{\"paused\":true,\"reason\":\"test\",\"by\":null,\"at\":null}', $1)", [admin]);
   await assert.rejects(start(p, f.a[0]!), refusedWith("writes_paused"));
   assert.equal((await db.app.query("SELECT 1 FROM rollouts WHERE kind = 'package' AND state IN ('running', 'paused')")).rowCount, 0);
@@ -137,7 +137,7 @@ test("a package retired during its rollout is sent no further, and the cabinets 
 });
 
 test("the contract takes a package and the rollout's target and batches, and refuses a release, a raw file or a path in their place", () => {
-  const body = { packageId: randomUUID(), pilotCabinetId: randomUUID(), successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) };
+  const body = { packageId: randomUUID(), pilotCabinetIds: [randomUUID()], successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) };
   assert.equal(consoleBodies.packageRolloutStart.is({ ...body, target: { kind: "client", id: randomUUID() }, batches: [{ percent: 10 }] }), true);
   for (const bad of [{ version: "0.4.0" }, { file: "TVqQAAMAAAAE" }, { packageId: "..\\..\\evil.sys" }, { packageId: "'; DROP TABLE packages; --" },
     { target: { kind: "site" } }, { batches: [{ cabinets: 0 }] }, { stepUpToken: undefined }])
@@ -231,7 +231,7 @@ test("cabinet policy is checked again after the fleet pause check and before que
 test("a start that races past the active package pre-check gets the usual 409 refusal, not a raw error", async t => {
   const f = await fleet(1, 0);
   const packageId = await pkg();
-  const req: PackageRolloutRequest = { packageId, pilotCabinetId: f.a[0]!, successRatePercent: 100, failureLimitPercent: 0 };
+  const req: PackageRolloutRequest = { packageId, pilotCabinetIds: [f.a[0]!], successRatePercent: 100, failureLimitPercent: 0 };
   const query = Tx.prototype.query;
   t.mock.method(Tx.prototype, "query", async function (this: Tx, ...args: Parameters<typeof query>) {
     if (args[0].includes("FROM rollouts WHERE kind = 'package'")) return { rows: [], rowCount: 0 } as never;
@@ -248,4 +248,48 @@ test("a start that races past the active package pre-check gets the usual 409 re
   });
   const running = (await listRollouts(db.app)).filter(r => r.kind === "package" && (r.state === "running" || r.state === "paused"));
   assert.equal(running.length, 1);
+});
+
+test("a read-only second canary is refused at delivery and pauses the package rollout", async () => {
+  const f = await fleet(3, 0, [1]);
+  const [first, second, later] = f.a;
+  const id = await start(await pkg(), first!, { pilotCabinetIds: [first!, second!], failureLimitPercent: 50,
+    target: { kind: "site", id: f.siteA }, batches: [{ cabinets: 1 }] });
+  const [command] = await installs(id);
+  assert.equal(command!.cabinet_id.toLowerCase(), first);
+  await answer(command!.id, "succeeded");
+  await checkRollouts(db.app);
+  await db.app.query("UPDATE cabinets SET read_only = 1, last_heartbeat_at = SYSUTCDATETIME() WHERE id = $1", [second]);
+  await checkRollouts(db.app);
+  const targets = await rolloutTargets(db.app, id);
+  const refused = targets.find(t => t.cabinetId.toLowerCase() === second)!;
+  assert.deepEqual([refused.state, refused.outcome, refused.check], ["skipped", "refused", "read_only_cabinet"]);
+  const r = await rollout(id);
+  assert.equal(r.state, "paused");
+  assert.equal(r.currentBatch, 1);
+  assert.ok(r.pausedReason?.includes(refused.cabinet));
+  assert.equal(targets.find(t => t.cabinetId.toLowerCase() === later)!.state, "pending");
+  assert.equal((await installs(id)).length, 1);
+});
+
+test("a skipped offline canary stays in the multi-canary gate until it returns and succeeds", async () => {
+  const f = await fleet(3, 0, [1]);
+  const [first, second, later] = f.a;
+  const id = await start(await pkg(), first!, { pilotCabinetIds: [first!, second!], batches: [{ cabinets: 1 }] });
+  await db.app.query("UPDATE rollouts SET batch_started_at = DATEADD(hour, -25, SYSUTCDATETIME()) WHERE id = $1", [id]);
+  await answer((await installs(id))[0]!.id, "succeeded");
+  await checkRollouts(db.app);
+  const skipped = (await rolloutTargets(db.app, id)).find(t => t.cabinetId.toLowerCase() === second)!;
+  assert.deepEqual([skipped.cabinet, skipped.state, skipped.outcome], ["A1", "skipped", "offline"]);
+  assert.equal((await rollout(id)).currentBatch, 1);
+  assert.equal((await installs(id)).length, 1);
+
+  await db.app.query("UPDATE cabinets SET last_heartbeat_at = SYSUTCDATETIME() WHERE id = $1", [second]);
+  await checkRollouts(db.app);
+  const command = (await installs(id)).find(c => c.cabinet_id.toLowerCase() === second);
+  assert.ok(command);
+  await answer(command.id, "succeeded");
+  await checkRollouts(db.app);
+  assert.equal((await rollout(id)).currentBatch, 2);
+  assert.ok((await installs(id)).some(c => c.cabinet_id.toLowerCase() === later));
 });
