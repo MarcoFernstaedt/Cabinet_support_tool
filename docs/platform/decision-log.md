@@ -6,6 +6,33 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D170. Approvals leave the top bar, and a request is checked against its target's clients when it is asked (2026-11-30)
+
+**What was wrong** (#363, merged):
+- **The top bar:** the console added an Approvals link to it. On CI's fonts that widened the bar past 1280 px. Every page
+  then scrolled sideways, and three browser checks failed at ebc67f0: `console-crawl-e2e`, `console-screens-e2e` and
+  `console-widths-e2e`, at 86 px over.
+  - They passed in this container, whose fonts render the bar narrower.
+- **Asking out of scope:** the rollout routes let anyone who held Run rollouts for any client file a request for any
+  other client. It failed only once approved, when the start checked the scope (the reviewer's note on #363). Nothing
+  out of scope ran, but the queue held requests nobody could carry out.
+
+**What changed:**
+- **The links:** the top bar no longer carries Approvals. Each waiting request's pop-up has Review and All requests,
+  and the Account page links to Approval requests for everyone.
+- **The scope check:** `requestApproval` checks the ability the work needs (Run rollouts for both rollout kinds) with
+  `holds` for every client the target reaches before it stores anything. A request out of scope is refused
+  `ability_required` and nothing is queued.
+
+**Proven:**
+- **`approvals.test.ts`:** a Tier 1 with Run rollouts for Alpha is refused for Bravo, with no request stored, and
+  still asks for Alpha. Without the check that test fails (8 pass, 1 fail); with it, `approvals` and `admin` are 34
+  of 34. The test asking for a client-wide denial now grants its Tier 2 Run rollouts first, as a real request needs.
+- **Browser:** the layout checks are recorded in the PR; they could not fail in this container (see above), and CI is
+  their proof.
+
+---
+
 ## D169. Approval requests: a Tier 2 decides, with a reason and a code, before a Tier 1's rollout starts (2026-11-30)
 
 **What needs approval** (plan item 1.2, the owner's standing instruction: the recommended choice):
