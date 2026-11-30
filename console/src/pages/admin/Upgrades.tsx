@@ -19,14 +19,15 @@ import { TARGET_FILTERS, targetBadge, targetNote } from "../../lib/rollout-targe
 
 interface Release { version: string; architecture: string | null; minimumVersion: string; sha256: string; sizeBytes: number; releasedAt: string; notes: string | null; state: string; refusal: string | null;
   keyId: string; addedBy: { id: string; name: string }; addedAt: string }
-interface BatchCount { batch: number; total: number; succeeded: number; failed: number; offered: number; pending: number; skipped: number }
+interface BatchCount { batch: number; label?: string; total: number; succeeded: number; failed: number; offered: number; pending: number; skipped: number }
 interface Rollout { id: string; version: string; architecture: string | null; state: "running" | "paused" | "completed" | "stopped"; currentBatch: number; successRatePercent: number; failureLimitPercent: number;
-  startedBy: { id: string; name: string }; startedAt: string; pausedReason: string | null; finishedAt: string | null; batches: BatchCount[] }
+  startedBy: { id: string; name: string }; startedAt: string; pausedReason: string | null; finishedAt: string | null; batches: BatchCount[]; target?: RolloutScope }
+type RolloutScope = { kind: "fleet" } | { kind: "client" | "site"; id: string } | { kind: "cabinets"; cabinetIds: string[] };
 interface Target { cabinetId: string; cabinet: string; site: string; client: string; batch: number; state: string; fromVersion: string | null; agentVersion: string | null;
   offeredAt: string | null; finishedAt: string | null; outcome: string | null; check: string | null; message: string | null; inOffice: boolean }
 interface Candidate { id: string; name: string; site: string; client: string; architecture: string | null; agentVersion: string | null; inOffice: boolean; online: boolean }
 
-const BATCH = ["", "One cabinet", "In-office cabinets", "About 5% of the field", "Everyone else"];
+const batchLabel = (batch: number, label?: string) => label || `Batch ${batch}`;
 const ROLLOUT_TONE: Record<Rollout["state"], ["ok" | "warn" | "crit" | "info" | "off", string]> = {
   running: ["info", "Running"], paused: ["warn", "Paused"], completed: ["ok", "Completed"], stopped: ["off", "Stopped"],
 };
@@ -50,6 +51,7 @@ export function Upgrades() {
   const releases = useLoad<Release[]>("/api/admin/releases");
   const rollouts = useLoad<Rollout[]>("/api/admin/rollouts");
   const candidates = useLoad<Candidate[]>("/api/admin/upgrade-candidates");
+  const cabinetNames = new Map(candidates.data?.map(c => [c.id.toLowerCase(), c.name]));
   const rolloutsPaged = usePaged(rollouts.data ?? []);
   const releasesPaged = usePaged(releases.data ?? []);
   const step = useStepUp();
@@ -79,10 +81,10 @@ export function Upgrades() {
             <thead><tr><th scope="col">Version</th><th scope="col">State</th><th scope="col">Batches</th><th scope="col">Started</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{rolloutsPaged.rows.map(r => (
               <tr key={r.id}>
-                <th scope="row"><Link to={`/admin/upgrades/${r.id}`}>{r.version}</Link><div className="small muted">{architectureLine(r.architecture)}</div></th>
-                <td><Badge tone={ROLLOUT_TONE[r.state][0]}>{ROLLOUT_TONE[r.state][1]}</Badge>{r.state === "running" && <span className="muted"> batch {r.currentBatch}: {BATCH[r.currentBatch]}</span>}
+                <th scope="row"><Link to={`/admin/upgrades/${r.id}`}>{r.version}</Link><div className="small muted">{architectureLine(r.architecture)}</div><div className="small"><RolloutScopeLabel target={r.target} cabinetNames={cabinetNames} /></div></th>
+                <td><Badge tone={ROLLOUT_TONE[r.state][0]}>{ROLLOUT_TONE[r.state][1]}</Badge>{r.state === "running" && <span className="muted"> batch {r.currentBatch}: {batchLabel(r.currentBatch, r.batches.find(b => b.batch === r.currentBatch)?.label)}</span>}
                   {r.pausedReason && r.state === "paused" && <div className="small">{r.pausedReason}</div>}</td>
-                <td><ul className="plain small">{r.batches.map(b => <li key={b.batch}>{BATCH[b.batch]}: {b.succeeded} of {b.total} upgraded{b.failed ? `, ${b.failed} failed` : ""}{b.offered ? `, ${b.offered} in progress` : ""}{b.skipped ? `, ${b.skipped} skipped` : ""}</li>)}</ul></td>
+                <td><ul className="plain small">{r.batches.map(b => <li key={b.batch}>{batchLabel(b.batch, b.label)}: {b.succeeded} of {b.total} upgraded{b.failed ? `, ${b.failed} failed` : ""}{b.offered ? `, ${b.offered} in progress` : ""}{b.skipped ? `, ${b.skipped} skipped` : ""}</li>)}</ul></td>
                 <td><span title={fullTime(r.startedAt)}>{fullTime(r.startedAt)}</span> <span className="muted">by {r.startedBy.name}</span></td>
                 <td><div className="row gap wrap">
                   {r.state === "running" && <button className="btn small" onClick={() => change(r, "pause")}>Pause</button>}
@@ -122,6 +124,20 @@ export function Upgrades() {
       {step.dialog}
     </div>
   );
+}
+
+function RolloutScopeLabel({ target, cabinetNames }: { target: Rollout["target"]; cabinetNames: ReadonlyMap<string, string> }) {
+  const path = target?.kind === "client" || target?.kind === "site" ? `/${target.kind}s/${target.id}` : null;
+  const scope = useLoad<{ name: string }>(path ? `/api/fleet${path}${target?.kind === "site" ? "?limit=1" : ""}` : null);
+  if (!target) return <>Target unavailable</>;
+  if (target.kind === "fleet") return <>Whole fleet</>;
+  if (target.kind === "cabinets") {
+    return <details>
+      <summary>{target.cabinetIds.length} selected {target.cabinetIds.length === 1 ? "cabinet" : "cabinets"}</summary>
+      <ul className="plain">{target.cabinetIds.map(id => <li key={id}><Link to={`/cabinets/${id}`}>{cabinetNames.get(id.toLowerCase()) ?? id}</Link></li>)}</ul>
+    </details>;
+  }
+  return <>{target.kind === "client" ? "Client" : "Site"} <Link to={path!}>{scope.data?.name ?? target.id}</Link></>;
 }
 
 type Ask = ReturnType<typeof useStepUp>["ask"];
@@ -243,6 +259,7 @@ function InOffice({ candidates, problem, ask, after }: { candidates: Candidate[]
 export function RolloutDetail({ id }: { id: string }) {
   const { data, problem } = useLoad<Rollout & { targets: Target[] }>(`/api/admin/rollouts/${id}`);
   const [only, setOnly] = useState("all");
+  const cabinetNames = new Map(data?.targets.map(c => [c.cabinetId.toLowerCase(), c.cabinet]));
   const rows = (data?.targets ?? []).filter(t => only === "all" || t.state === only);
   const paged = usePaged(rows);
   return (
@@ -252,6 +269,7 @@ export function RolloutDetail({ id }: { id: string }) {
       {problem && <p className="error" role="alert">{problem}</p>}
       {data && <>
         <p><Badge tone={ROLLOUT_TONE[data.state][0]}>{ROLLOUT_TONE[data.state][1]}</Badge> <span className="muted">{architectureLine(data.architecture)} · started {fullTime(data.startedAt)} by {data.startedBy.name}; success rate {data.successRatePercent}%, failure limit {data.failureLimitPercent}%</span></p>
+        <div>Target <RolloutScopeLabel target={data.target} cabinetNames={cabinetNames} /></div>
         {data.pausedReason && data.state === "paused" && <p className="notice warn">{data.pausedReason}</p>}
         <label className="field inline"><span>Show</span><select value={only} onChange={e => setOnly(e.target.value)}>
           <option value="all">Every cabinet</option>{TARGET_FILTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
@@ -262,7 +280,7 @@ export function RolloutDetail({ id }: { id: string }) {
             <tbody>{paged.rows.map(t => (
               <tr key={t.cabinetId}>
                 <th scope="row"><Link to={`/cabinets/${t.cabinetId}`}>{t.cabinet}</Link> <span className="muted small">{t.client} / {t.site}</span></th>
-                <td>{t.batch}: {BATCH[t.batch]}</td>
+                <td>{t.batch}: {batchLabel(t.batch, data.batches.find(b => b.batch === t.batch)?.label)}</td>
                 <td><Badge tone={targetBadge(t)[0]}>{targetBadge(t)[1]}</Badge>
                   {targetNote(t, c => CHECK[c] ?? c) && <div className="small">{targetNote(t, c => CHECK[c] ?? c)}</div>}</td>
                 <td>{t.fromVersion ?? "unknown"} → now {t.agentVersion ?? "unknown"}</td>

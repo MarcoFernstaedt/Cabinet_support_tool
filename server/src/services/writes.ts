@@ -29,7 +29,7 @@ export async function checkWriteAllowed(c: Tx, userId: string, cabinetId: string
   if (k.demo === 1) return;
   if ((await fleetPause(c)).paused) throw new Refused("writes_paused", 409, "writes are paused fleet-wide");
   if (k.write_paused) throw new Refused("writes_paused", 409, "writes are paused for this client");
-  if (k.read_only) throw new Refused("read_only_cabinet", 409, "this cabinet was installed read-only");
+  if (k.read_only !== false) throw new Refused("read_only_cabinet", 409, "this cabinet was installed read-only");
   await assertUnderWriteLimit(c, userId);
 }
 
