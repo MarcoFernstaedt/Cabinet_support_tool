@@ -18,6 +18,7 @@ import { pruneOldConfigChanges } from "./config-ingest.js";
 import { pruneOldDiagnoses } from "../diagnose/diagnoses.js";
 import { pruneOldHealthTransitions } from "./cabinet-health.js";
 import { pruneClosedIncidents } from "./incidents.js";
+import { pruneClosedApprovals } from "./approvals.js";
 import { forecastFleet } from "./disk-forecast.js";
 import { dropRolledUpHealthSamples } from "./cabinets.js";
 
@@ -185,8 +186,9 @@ export async function runRetention(pool: Pool, o: BatchOptions = RETENTION_BATCH
   const jobs = await pruneFinishedJobs(pool, cut(r.jobsDays), o);
   // A closed incident is kept as long as a resolved alert (its steps and links go with it); an open one is never removed (incidents.ts, D74).
   const incidents = await pruneClosedIncidents(pool, cut(r.alertsDays), o);
+  const approvals = await pruneClosedApprovals(pool, cut(r.jobsDays), o);
   const run = { events, eventsCleared, opsCounters, commandResults, alerts, firewallChanges, sessions, stepUpTokens, diagnoses, boots, jobs, healthRolledUp: samples.rolledUp,
-    notifications, configChanges, healthTransitions, incidents };
+    notifications, configChanges, healthTransitions, incidents, approvals };
   await transaction(pool, c => audit(c, { actorKind: "system", actorId: "retention", action: "retention.run", outcome: "succeeded", details: { ...run, retention: r } }));
   // Counts for the System health page: that it ran, and how many rows it removed or cleared per table (numbers only).
   opsMeter.count("retention", "ok");

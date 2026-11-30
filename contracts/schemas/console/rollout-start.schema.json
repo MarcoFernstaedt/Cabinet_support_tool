@@ -127,6 +127,13 @@
       "description": "A one-time step-up token bound to this exact action.",
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "reason": {
+      "description": "Why the person wants this, shown to whoever decides an approval request for it (plan section 1.2, decision-log D169).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^[^<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
     }
   },
   "required": [

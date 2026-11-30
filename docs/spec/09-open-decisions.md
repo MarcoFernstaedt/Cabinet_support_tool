@@ -1102,3 +1102,13 @@ Taken on the owner's approval of the plan, and recorded in docs/platform/decisio
 of any role an ability for every client or for named clients. The server checks it for every client the work reaches,
 before it starts and again before each batch. A withdrawn ability pauses running work. Run rollouts is the first one
 enforced; the others are enforced by the plan items that build the work they allow.
+
+## Which work waits for an approval (plan item 1.2, 2026-11-30, decided)
+
+Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D169.
+- **Covered:** only the work the plan adds: rollouts, library packages, actions and SQL. Today's single cabinet
+  commands do not wait.
+- **When it waits:** a Tier 1 without the skip-approval ability for its risk waits for a Tier 2. Anyone below Admin
+  who targets a whole client or the fleet waits too.
+- **An Admin's own work does not wait:** a one-Admin deployment would otherwise deadlock, and it already takes a
+  code, a canary and the automatic pause.

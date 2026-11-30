@@ -711,6 +711,21 @@ const codeExplanations: Record<string, Explanation> = {
     detail: "The cabinet chosen to go first is not one of the cabinets this rollout is for (its client, site or chosen cabinets).",
     fix: "Pick a first cabinet inside the target, or widen the target to include it.",
   },
+  grant_listed_twice: {
+    title: "An ability is listed twice for the same client",
+    detail: "The list of abilities names the same ability for the same client more than once, so nothing was changed.",
+    fix: "Reload the person's page and save the abilities again.",
+  },
+  approval_closed: {
+    title: "This request is already decided",
+    detail: "Someone approved or denied it, it lapsed, or the cabinets it would reach changed, so it cannot be decided again.",
+    fix: "Open the request to see what happened. If the work is still wanted, the person asks again.",
+  },
+  approval_not_yet: {
+    title: "A Tier 2 decides this first",
+    detail: "An approval request goes to Admins only when no Tier 2 has decided it within 5 minutes.",
+    fix: "Leave it to a Tier 2 for now, or come back once it has been passed to Admins.",
+  },
   ability_required: {
     title: "This needs an ability you have not been granted",
     detail: "Your role alone does not allow it, and an Admin has not granted you the ability for every client it reaches.",

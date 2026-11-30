@@ -665,6 +665,15 @@ export interface AppControl {
 }
 
 /**
+ * A Tier 2 or an Admin approves or denies an approval request (plan section 1.2, decision-log D169). A reason is required either way and goes to the person who asked. Confirmed with the decider's own step-up token, bound to this exact decision.
+ */
+export interface ApprovalDecide {
+  decision: "approve" | "deny";
+  reason: string;
+  stepUpToken: string;
+}
+
+/**
  * Query string of GET /api/admin/enrollments/:id/baseline and /site-policies: the client and site an approval would use, and the role when it is chosen, so the approval can show which approved baseline would apply and which firewall policy and time zone the site would inherit. Reading it changes nothing; the approval checks everything again.
  */
 export interface ApproveEnrollmentBaseline {
@@ -1645,6 +1654,10 @@ export interface PackageRolloutStart {
    * A one-time step-up token bound to this exact action.
    */
   stepUpToken: string;
+  /**
+   * Why the person wants this, shown to whoever decides an approval request for it (plan section 1.2, decision-log D169).
+   */
+  reason?: string;
 }
 
 /**
@@ -1841,6 +1854,10 @@ export interface RolloutStart {
    * A one-time step-up token bound to this exact action.
    */
   stepUpToken: string;
+  /**
+   * Why the person wants this, shown to whoever decides an approval request for it (plan section 1.2, decision-log D169).
+   */
+  reason?: string;
 }
 
 /**
@@ -2364,6 +2381,7 @@ export interface StepUpRequest {
     | "user.create"
     | "user.update"
     | "user.grants"
+    | "approval.decide"
     | "user.delete"
     | "user.reactivate"
     | "user.password.reset"

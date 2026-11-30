@@ -202,3 +202,27 @@ test("the live stream carries a user's own command results, every major alert, a
   assert.equal(stream.count, 0);
   assert.equal(tier1.raw.ended, true);
 });
+
+test("an approval event reaches Tier 2, Admins and the person who asked, carries only its id, state and risk, and reaches no other Tier 1", async () => {
+  const stream = new ResultStream(feed, db.app);
+  await stream.start();
+  const lead = randomUUID(), bystander = randomUUID();
+  await db.app.query("INSERT INTO users (id, username, name, role) VALUES ($1, $2, 'Lee Lead', 'tier2'), ($3, $4, 'Bea Bystander', 'tier1')",
+    [lead, `lead.${lead.slice(0, 6)}`, bystander, `by.${bystander.slice(0, 6)}`]);
+  const c = { admin: fakeConnection(), lead: fakeConnection(), asker: fakeConnection(), bystander: fakeConnection() };
+  stream.attach(user(ids.admin, "admin"), c.admin.request, c.admin.reply, async () => user(ids.admin, "admin"));
+  stream.attach(user(lead, "tier2"), c.lead.request, c.lead.reply, async () => user(lead, "tier2"));
+  stream.attach(user(ids.tier1, "tier1"), c.asker.request, c.asker.reply, async () => user(ids.tier1, "tier1"));
+  stream.attach(user(bystander, "tier1"), c.bystander.request, c.bystander.reply, async () => user(bystander, "tier1"));
+  const id = randomUUID();
+  await db.app.query(`INSERT INTO approval_requests (id, kind, requested_by, request_body, digest, risk, summary, cabinet_count, sync_count, state, escalate_at, expires_at)
+                      VALUES ($1, 'packageRollout', $2, '{"packageId":"secret-parameter"}', $3, 'change', 'Scanner driver to North', 3, 1, 'pending', SYSUTCDATETIME(), SYSUTCDATETIME())`,
+    [id, ids.tier1, "ab".repeat(32)]);
+  await db.app.transaction(tx => notify(tx, "approvals", `${id} requested ${ids.tier1}`));
+  const told = (x: ReturnType<typeof fakeConnection>) => x.written.filter(w => w.startsWith("event: approval") && w.includes(id));
+  await waitFor("the approval event", () => [c.admin, c.lead, c.asker].every(x => told(x).length === 1));
+  assert.deepEqual(JSON.parse(told(c.lead)[0]!.split("data: ")[1]!), { id, state: "requested", risk: "change" });
+  for (const x of [c.admin, c.lead, c.asker]) assert.ok(!told(x)[0]!.includes("secret-parameter") && !told(x)[0]!.includes("North"), "no parameter or target travels");
+  assert.equal(told(c.bystander).length, 0, "another Tier 1 is told nothing");
+  await stream.stop();
+});

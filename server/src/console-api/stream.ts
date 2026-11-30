@@ -7,6 +7,7 @@ import type { SessionUser } from "../auth/sessions.js";
 import type { Queryable } from "../db/db.js";
 import type { NotificationFeed } from "../db/notifications.js";
 import { alertById } from "../services/alerts.js";
+import { APPROVAL_CHANNEL } from "../services/approvals.js";
 
 interface Subscriber { userId: string; role: SessionUser["role"]; reply: FastifyReply; close: () => void; }
 
@@ -27,6 +28,7 @@ export class ResultStream {
       this.feed.on("alerts", payload => { void this.deliverAlert(payload).catch(() => undefined); }),
       this.feed.on("security_alerts", payload => this.deliverSecurity(payload)),
       this.feed.on(FLEET_CHANNEL, payload => { void this.deliverFleet(payload).catch(() => undefined); }),
+      this.feed.on(APPROVAL_CHANNEL, payload => { void this.deliverApproval(payload).catch(() => undefined); }),
     ];
   }
 
@@ -38,6 +40,17 @@ export class ResultStream {
     if (!row) return;
     const data = JSON.stringify({ commandId, cabinetId: row.cabinet_id, operation: row.operation, status: row.status });
     for (const s of this.subscribers) if (s.userId === issuedBy) s.reply.raw.write(`event: result\ndata: ${data}\n\n`);
+  }
+
+  private async deliverApproval(payload: string): Promise<void> {
+    const [id, state] = payload.split(" ");
+    if (!id || !state || this.subscribers.size === 0) return;
+    const row = (await this.pool.query<{ requested_by: string; risk: string }>(
+      "SELECT LOWER(CONVERT(nvarchar(36), requested_by)) AS requested_by, risk FROM approval_requests WHERE id = $1", [id])).rows[0];
+    if (!row) return;
+    const data = JSON.stringify({ id: id.toLowerCase(), state, risk: row.risk });
+    for (const s of this.subscribers)
+      if (s.role === "tier2" || s.role === "admin" || s.userId.toLowerCase() === row.requested_by) s.reply.raw.write(`event: approval\ndata: ${data}\n\n`);
   }
 
   /** Security alerts (new ones and repeats) go to Admins only; a role change ends that person's sessions, and so their streams. */
