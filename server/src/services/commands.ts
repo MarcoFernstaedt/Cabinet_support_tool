@@ -3,7 +3,7 @@ import { raiseSecurityAlert } from "./security.js";
 import { randomUUID } from "node:crypto";
 import { catalog, envelopes, isOperationName, operations, type CatalogEntry, type Command, type Event, type OperationName, type Result } from "../contracts.js";
 import { consumeStepUpToken } from "../auth/stepup.js";
-import { checkWriteAllowed, pauseOnWriteLimit } from "./writes.js";
+import { checkWriteAllowed, pauseOnWriteLimit, WRITE_OPERATIONS } from "./writes.js";
 import { audit, auditMany, HOT_PATH_TIMEOUT_MS, safeJson, transaction, type Pool, type Queryable } from "../db/db.js";
 import { Refused } from "./errors.js";
 import { checkRetentionCutoff, inBatches, RETENTION_BATCH, type BatchOptions } from "../db/batches.js";
@@ -186,37 +186,46 @@ export async function takeLeasedCommands(pool: Queryable, cabinetId: string, ack
   // One batch, one round trip: it runs for every long poll of every cabinet. At most MAX_COMMANDS_PER_POLL, oldest first.
   // READPAST skips rows another poll has locked.
   // The last SELECT always returns at least one row (the next lease end), with the taken commands joined to it.
-  const rows = (await pool.query<{ id: string | null; operation: string; params: Record<string, unknown>; issued_by: string; issued_at: Date; expires_at: Date; next_lease: Date | null }>(
+  const rows = (await pool.query<{ id: string | null; operation: OperationName; params: Record<string, unknown>; issued_by: string; issued_at: Date; expires_at: Date; next_lease: Date | null; writes_paused: boolean }>(
     `DECLARE @now datetime2(3) = SYSUTCDATETIME();
      DECLARE @until datetime2(3) = DATEADD(second, $3, @now);
      IF $2 IS NOT NULL
        UPDATE commands SET ack_at = @now
         WHERE cabinet_id = $1 AND status = 'delivered' AND ack_at IS NULL AND id IN (SELECT TRY_CAST([value] AS uniqueidentifier) FROM OPENJSON($2));
+     DECLARE @writesPaused bit = 0;
      -- Almost every poll finds nothing waiting: two seeks on the small filtered indexes say so, and then nothing else runs.
      IF EXISTS (SELECT 1 FROM commands WITH (FORCESEEK) WHERE cabinet_id = $1 AND status = 'queued')
         OR EXISTS (SELECT 1 FROM commands WITH (FORCESEEK) WHERE cabinet_id = $1 AND status = 'delivered' AND ack_at IS NULL AND result_at IS NULL)
      BEGIN
+     SELECT @writesPaused = 1
+       FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id
+       WHERE k.id = $1 AND k.demo_scenario IS NULL
+         AND (cl.write_paused = 1 OR EXISTS (
+           SELECT 1 FROM settings st CROSS APPLY OPENJSON(JSON_QUERY(st.[value])) pause
+           WHERE st.[key] = 'writes.paused' AND pause.[key] = 'paused' AND pause.[type] = 3 AND pause.[value] = 'true'));
      -- A command past its expiry is never handed over (both halves below require expires_at > @now). Marking it expired is the minute
      -- job's (expireCommands), which audits each one (F4); doing it here would put a table variable on every poll.
      UPDATE commands SET status = 'delivered', delivered_at = COALESCE(delivered_at, @now), lease_until = @until
       WHERE id IN (SELECT TOP (${MAX_COMMANDS_PER_POLL}) w.id FROM (
                      SELECT id, issued_at FROM commands WITH (UPDLOCK, ROWLOCK, READPAST, FORCESEEK)
                       WHERE cabinet_id = $1 AND status = 'queued' AND expires_at > @now
+                        AND (@writesPaused = 0 OR operation NOT IN (SELECT [value] FROM OPENJSON($4)))
                      UNION ALL
                      SELECT id, issued_at FROM commands WITH (UPDLOCK, ROWLOCK, READPAST, FORCESEEK)
-                      WHERE cabinet_id = $1 AND status = 'delivered' AND ack_at IS NULL AND result_at IS NULL AND lease_until <= @now AND expires_at > @now) w
+                      WHERE cabinet_id = $1 AND status = 'delivered' AND ack_at IS NULL AND result_at IS NULL AND lease_until <= @now AND expires_at > @now
+                        AND (@writesPaused = 0 OR operation NOT IN (SELECT [value] FROM OPENJSON($4)))) w
                     ORDER BY w.issued_at);
      END
      -- What this poll took is read back by its lease end (no table variable: commands has triggers, so OUTPUT would need one, and each
      -- one an ad-hoc batch declares is created in tempdb, which queued at 10,000 cabinets). Two polls of one cabinet in the same
      -- millisecond would both see the other's commands; the agent acknowledges and answers repeats, so that is harmless.
-     SELECT t.id, t.operation, t.params, t.issued_by, t.issued_at, t.expires_at, n.next_lease
+     SELECT t.id, t.operation, t.params, t.issued_by, t.issued_at, t.expires_at, n.next_lease, @writesPaused AS writes_paused
        FROM (SELECT MIN(lease_until) AS next_lease FROM commands WITH (FORCESEEK)
               WHERE cabinet_id = $1 AND status = 'delivered' AND ack_at IS NULL AND result_at IS NULL AND lease_until > @now AND expires_at > @now) n
        LEFT JOIN commands t WITH (FORCESEEK) ON t.cabinet_id = $1 AND t.status = 'delivered' AND t.lease_until = @until AND t.ack_at IS NULL AND t.result_at IS NULL;`,
-    [cabinetId, acks.length > 0 ? JSON.stringify(acks) : null, leaseSeconds], { timeoutMs: HOT_PATH_TIMEOUT_MS })).rows;
-  const commands = rows.filter(r => r.id !== null).sort((a, b) => a.issued_at.getTime() - b.issued_at.getTime()).map(r => ({
-    commandId: r.id!, cabinetId, operation: r.operation as Command["operation"], params: r.params, issuedBy: r.issued_by,
+    [cabinetId, acks.length > 0 ? JSON.stringify(acks) : null, leaseSeconds, WRITE_OPERATIONS], { timeoutMs: HOT_PATH_TIMEOUT_MS })).rows;
+  const commands = rows.filter(r => r.id !== null && (!r.writes_paused || !WRITE_OPERATIONS.includes(r.operation))).sort((a, b) => a.issued_at.getTime() - b.issued_at.getTime()).map(r => ({
+    commandId: r.id!, cabinetId, operation: r.operation, params: r.params, issuedBy: r.issued_by,
     issuedAt: r.issued_at.toISOString(), expiresAt: r.expires_at.toISOString(),
   }));
   return { commands, nextLeaseEnd: rows[0]?.next_lease ?? null };

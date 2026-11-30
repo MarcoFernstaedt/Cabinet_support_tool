@@ -152,9 +152,8 @@ export async function runReapply(pool: Pool, cabinetId: string, timing: ReapplyT
     const job: Reapply = { cabinetId, replaces: r.replaces_cabinet_id, approvedBy: r.approved_by, role: r.role ?? "tier1", userActive: r.status === "active" };
     if (!job.userActive) return finish(pool, job, "stopped", "The Admin who approved the replacement can no longer make changes; nothing was re-applied.");
     if (r.state === "waiting") {
-      // Whether it accepts changes is known from its first report; until then it waits.
-      const ro = (await pool.query<{ read_only: boolean | null }>("SELECT read_only FROM cabinets WHERE id = $1", [cabinetId])).rows[0];
-      if (!ro || ro.read_only === null) return;
+      const cabinet = (await pool.query("SELECT 1 FROM cabinets WHERE id = $1 AND last_heartbeat_at IS NOT NULL", [cabinetId])).rows[0];
+      if (!cabinet) return;
       const planned = await planSteps(pool, job, timing);
       if (typeof planned === "string") return finish(pool, job, "stopped", planned);
       const claimed = await transaction(pool, async c => {

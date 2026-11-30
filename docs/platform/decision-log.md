@@ -114,6 +114,31 @@ skipped without the agent build, and the console's 141 pass.
 
 ---
 
+## D163. The cabinet read-only flag defaults to 0 (2026-11-29)
+
+**Decision.** Backfill missing `read_only` values to 0, require the flag on every cabinet and default it to 0.
+Registration explicitly sets 0.
+
+**Why.** The first attempt refused writes on NULL. The local gate failed six server tests because console
+registration left the flag unset, blocking control writes and the write-volume alert.
+
+**Proof.** `server/test/inherited-write-safety.test.ts` checks registration, refusal for read-only cabinets and the SQL column definition.
+
+---
+
+## D162. The write pause applies at issue and at lease (2026-11-29)
+
+**Decision.** Apply fleet and client pauses when leasing commands to real cabinets as well as when issuing them.
+Reads and simulated cabinets continue to receive commands. A queued write keeps its original expiry and waits for resume.
+
+**Alternative.** Check only at issue (spec 05:28). This lets an already queued write reach an agent during a pause,
+despite the promise in spec 05:154 that the pause takes effect at once.
+
+**Proof.** `server/test/inherited-write-safety.test.ts` covers reads during a fleet pause, lease on resume with the
+original expiry, client isolation and the simulation exemption.
+
+---
+
 ## D161. An agent rollout has a target and the batches its starter sets (2026-11-26)
 
 **What changed** (plan item 2.11, the first of D160's four):
