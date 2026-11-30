@@ -77,7 +77,6 @@ export function Layout({ children }: { children: ReactNode }) {
           <Link to="/fleet-differences" aria-current={section === "differences" ? "page" : undefined}>Differences</Link>
           <Link to="/issues" aria-current={section === "issues" ? "page" : undefined}>Issues</Link>
           {me.canApproveFixes && <FixesLink current={section === "fixes"} />}
-          <Link to="/approvals" aria-current={section === "approvals" ? "page" : undefined}>Approvals</Link>
           {atLeast(me, "admin") && <AdminLink current={section === "admin"} />}
         </nav>
         <JumpControl />

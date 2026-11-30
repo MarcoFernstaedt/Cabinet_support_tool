@@ -1,6 +1,7 @@
 import { CaseNotes } from "../components/CaseNotes";
 import { useState } from "react";
-import { roleName, useSession } from "../lib/session";
+import { atLeast, roleName, useSession } from "../lib/session";
+import { Link } from "../lib/router";
 import { PasswordChange, TotpSetup } from "./SignIn";
 import { OwnSignIns } from "../components/SignIns";
 
@@ -21,6 +22,7 @@ export function Account({ onTour }: { onTour: () => void }) {
       <section className="panel">
         <h2>{me.name}</h2>
         <p>Username <strong>{me.username}</strong> · {roleName(me.role)}</p>
+        <p><Link to="/approvals">Approval requests</Link> <span className="muted small">you asked for{atLeast(me, "tier2") ? ", or decide" : ""}</span></p>
       </section>
       <CaseNotes title="Activity summary: everything you did" />
       <section className="panel">

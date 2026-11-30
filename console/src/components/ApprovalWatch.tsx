@@ -49,7 +49,10 @@ export function ApprovalWatch() {
           <strong>Approval needed · {RISK_TEXT[a.risk]}</strong>
           <p>{a.summary}</p>
           <p className="small">{a.requestedBy.name} asks, for {reachText(a)}.{a.reason ? ` “${a.reason}”` : ""}</p>
-          <Link to={`/approvals/${a.id}`} className="btn small primary">Review</Link>
+          <div className="row gap">
+            <Link to={`/approvals/${a.id}`} className="btn small primary">Review</Link>
+            <Link to="/approvals" className="btn small">All requests</Link>
+          </div>
         </div>))}
       {decided.map(a => (
         <div key={a.id} className={`toast ${a.state === "executed" ? "ok" : "crit"}`} role="status">

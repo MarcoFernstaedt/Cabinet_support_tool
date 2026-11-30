@@ -98,6 +98,7 @@ test("a Tier 1 request waits for a Tier 2, who approves with a reason and a code
 
 test("a denial carries its reason to the requester, and nobody decides their own request", async () => {
   const s = await site();
+  await grant(lead.userId, [{ ability: "runRollouts", clientId: s.clientId }]);
   const id = await ask(lead, { ...s.req, target: { kind: "client", id: s.clientId } });
   await assert.rejects(decide(lead, id, "approve"), refusedWith("not_yourself"));
   const denied = await decide(lead2, id, "deny", "Wait for the Friday window");
@@ -151,4 +152,12 @@ test("an approval for someone whose grant was withdrawn meanwhile fails without 
   assert.equal(out.state, "failed");
   assert.match(out.outcome ?? "", /Run rollouts/);
   assert.equal((await rolloutsOf(s.pkg)).length, 0);
+});
+
+test("a request for a client the requester cannot run rollouts at is refused when asked, and nothing is queued", async () => {
+  const alpha = await site(1), bravo = await site(1);
+  await grant(tech.userId, [{ ability: "runRollouts", clientId: alpha.clientId }]);
+  await assert.rejects(ask(tech, bravo.req), refusedWith("ability_required"));
+  assert.equal((await db.app.query("SELECT 1 FROM approval_requests WHERE requested_by = $1 AND request_body LIKE $2", [tech.userId, `%${bravo.pkg}%`])).rowCount, 0);
+  assert.equal((await approvalById(db.app, lead, await ask(tech, alpha.req))).state, "pending", "its own client is still asked for");
 });

@@ -6,6 +6,34 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D170. Approvals leave the top bar, and a request is checked against its target's clients when it is asked (2026-11-30)
+
+**What was wrong** (#363, merged):
+- **The top bar:** the console added an Approvals link to it. That widened the bar past 1280 px. Every page
+  then scrolled sideways, and three browser checks failed at ebc67f0: `console-crawl-e2e`, `console-screens-e2e` and
+  `console-widths-e2e`, at 86 px over.
+  - CI reported it at 86 px over at 1280 px; the same failure reproduces here (see Proven).
+- **Asking out of scope:** the rollout routes let anyone who held Run rollouts for any client file a request for any
+  other client. It failed only once approved, when the start checked the scope (the reviewer's note on #363). Nothing
+  out of scope ran, but the queue held requests nobody could carry out.
+
+**What changed:**
+- **The links:** the top bar no longer carries Approvals. Each waiting request's pop-up has Review and All requests,
+  and the Account page links to Approval requests for everyone.
+- **The scope check:** `requestApproval` checks the ability the work needs (Run rollouts for both rollout kinds) with
+  `holds` for every client the target reaches before it stores anything. A request out of scope is refused
+  `ability_required` and nothing is queued.
+
+**Proven:**
+- **`approvals.test.ts`:** a Tier 1 with Run rollouts for Alpha is refused for Bravo, with no request stored, and
+  still asks for Alpha. Without the check that test fails (8 pass, 1 fail); with it, `approvals` and `admin` are 34
+  of 34. The test asking for a client-wide denial now grants its Tier 2 Run rollouts first, as a real request needs.
+- **Browser:** at this head `console-widths-e2e` passes (1 of 1, 86 s) and `console-approvals-e2e` passes (1 of 1, 7 s).
+  Putting the top-bar Approvals link back and rebuilding the console reproduces the failure the change fixes: at 1280 px
+  every page measured 1366 px wide, 86 px over, the figure CI reported.
+
+---
+
 ## D169. Approval requests: a Tier 2 decides, with a reason and a code, before a Tier 1's rollout starts (2026-11-30)
 
 **What needs approval** (plan item 1.2, the owner's standing instruction: the recommended choice):

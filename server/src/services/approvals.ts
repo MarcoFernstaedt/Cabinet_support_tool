@@ -4,7 +4,7 @@ import { consumeStepUpToken } from "../auth/stepup.js";
 import { checkRetentionCutoff, inBatches, RETENTION_BATCH, type BatchOptions } from "../db/batches.js";
 import { audit, notify, transaction, type Pool, type Queryable } from "../db/db.js";
 import { Refused } from "./errors.js";
-import { holds, type Ability } from "./grants.js";
+import { holds, requireAbility, type Ability } from "./grants.js";
 import type { Role } from "./roles.js";
 import { startPackageRollout, startRollout, targetClients, targetRoster, type PackageRolloutRequest, type RolloutRequest, type RolloutTarget } from "./rollouts.js";
 
@@ -17,6 +17,7 @@ export const APPROVAL_CHANNEL = "approvals";
 export const ESCALATE_AFTER_MINUTES = 5;
 export const EXPIRE_AFTER_MINUTES = 30;
 const SKIP: Record<Risk, Ability> = { change: "skipApprovalChange", high: "skipApprovalHigh" };
+const NEEDS: Record<ApprovalKind, Ability> = { rollout: "runRollouts", packageRollout: "runRollouts" };
 
 type Body = (RolloutRequest | PackageRolloutRequest) & { target?: RolloutTarget | undefined };
 
@@ -54,6 +55,7 @@ export async function requestApproval(pool: Pool, requester: Person, kind: Appro
   stepUp: { token: string; params: unknown }): Promise<string> {
   return transaction(pool, async c => {
     await consumeStepUpToken(c, stepUp.token, requester.userId, "rollout.start", "fleet", stepUp.params);
+    await requireAbility(c, requester, NEEDS[kind], await targetClients(c, body.target ?? { kind: "fleet" }));
     const id = randomUUID();
     const { digest, cabinets, sync } = await fingerprint(c, kind, body);
     const summary = await describe(c, kind, body);
