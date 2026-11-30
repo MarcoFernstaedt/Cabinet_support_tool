@@ -61,6 +61,7 @@ The agent can change things on client machines, so the whole system is a potenti
 - Tier 1: read operations, event logs and alerts, plus firewall profile changes and applying the client firewall policy (milestone 9)
 - Tier 2: everything Tier 1 can do, plus every other write operation, the watched-services list and proposing symptom rules and runbooks
 - Admin: everything Tier 2 can do, plus user administration, cabinet approval, client and site management, the software library, approving symptom rules, suppressions, fleet safety controls, settings, audit review and agent upgrades
+- Abilities (decision-log D168): an Admin can grant a person of any role an ability, for every client or for named clients: run rollouts, configure cabinets, change roles and hand over sync, send library packages, run read, change or high-risk actions, run SQL reads or changes, and run changes or high-risk work without approval. The server checks the ability for every client the work reaches, before it starts and again before each batch it has still to send. A withdrawn ability pauses the work at its next batch. An Admin holds every ability.
 - Roles are checked on the server for every request. The console hiding a button is convenience, not security.
 
 ## Control 8: step-up authentication

@@ -533,3 +533,34 @@ test("every Milestone 6 admin route refuses Tier 1 and Tier 2", async () => {
   }
   for (const [method, url, body] of routes) assert.equal((await call(method, url, body)).status, 401, `signed out ${method} ${url}`);
 });
+
+test("an Admin grants Run rollouts for one client and withdraws it; the routes follow the grant, and only an Admin sets grants", async () => {
+  const t1 = await account("tier1");
+  const cookie = await signIn(t1);
+  const rollouts = async () => (await call("GET", "/api/admin/rollouts", undefined, cookie)).status;
+  assert.equal(await rollouts(), 403);
+  assert.equal((await call("GET", "/api/admin/rollouts", undefined, cookie)).body.error, "ability_required");
+  assert.deepEqual((await call("GET", "/api/me/abilities", undefined, cookie)).body, { abilities: [] });
+  assert.equal((await call("PUT", `/api/admin/users/${t1.id}/grants`, { grants: [{ ability: "runRollouts", clientId: null }], stepUpToken: "A".repeat(43) }, cookie)).status, 403,
+    "a person cannot grant themselves anything");
+
+  const grants = [{ ability: "runRollouts", clientId }];
+  const set = (g: unknown[], token: string) => call("PUT", `/api/admin/users/${t1.id}/grants`, { grants: g, stepUpToken: token }, bossCookie);
+  assert.equal((await set([{ ability: "runShell", clientId: null }], "A".repeat(43))).status, 400);
+  const twice = [{ ability: "runRollouts", clientId: clientId.toLowerCase() }, { ability: "runRollouts", clientId: clientId.toUpperCase() }];
+  const duplicate = await set(twice, await stepUp(boss, bossCookie, "user.grants", t1.id, { grants: twice }));
+  assert.deepEqual([duplicate.status, duplicate.body.error], [400, "duplicate_row"], "a client named twice in two letter cases is refused, not a server error");
+  assert.equal((await set([{ ability: "runRollouts", clientId: null }], await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }))).body.error, "step_up_required",
+    "a code confirmed for one list does not set another");
+  assert.equal((await set(grants, await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }))).status, 200);
+  assert.deepEqual((await call("GET", "/api/me/abilities", undefined, cookie)).body, { abilities: ["runRollouts"] });
+  assert.equal(await rollouts(), 200);
+  const listed = (await call("GET", `/api/admin/users/${t1.id}/grants`, undefined, bossCookie)).body as { ability: string; clientId: string; clientName: string }[];
+  assert.deepEqual(listed.map(g => [g.ability, g.clientId, g.clientName]), [["runRollouts", clientId.toLowerCase(), "Acme Health"]]);
+  assert.equal((await call("GET", `/api/admin/users/${t1.id}/grants`, undefined, cookie)).status, 403);
+
+  assert.equal((await set([], await stepUp(boss, bossCookie, "user.grants", t1.id, { grants: [] }))).status, 200);
+  assert.equal(await rollouts(), 403, "withdrawn, the route refuses again");
+  const audited = (await db.app.query<{ details: string }>("SELECT details FROM audit_log WHERE action = 'user.grants' AND target_id = $1 ORDER BY seq", [t1.id])).rows;
+  assert.equal(audited.length, 2, "the grant and its withdrawal are both audited");
+});

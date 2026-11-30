@@ -74,6 +74,7 @@ export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   trend_state: "platform",
   user_devices: "platform",
   user_networks: "platform",
+  user_grants: "platform",
   users: "platform",
 };
 

@@ -17,6 +17,7 @@ import { queueBulkCommand } from "./commands.js";
 import { assertUnderWriteLimit, fleetPause, pauseOnWriteLimit } from "./writes.js";
 import { OFFLINE_AFTER_MS } from "./cabinets.js";
 import { shortfalls } from "./capabilities.js";
+import { holds, requireAbility, roleOf, type ClientScope } from "./grants.js";
 import { Refused } from "./errors.js";
 import type { Architecture } from "./package-architecture.js";
 import { compareVersions, isVersion } from "./releases.js";
@@ -136,6 +137,7 @@ export async function startRollout(pool: Pool, adminId: string, req: RolloutRequ
     // Neither are cabinets built for the other architecture, which cannot run this package at all; a cabinet whose agent
     // never reported an architecture is treated as windows-x64, which is what it is (see releases.ts cabinetArchitecture).
     const target: RolloutTarget = req.target ?? { kind: "fleet" };
+    await requireRolloutAbility(c, adminId, target);
     const { cabinets: scopedCabinets, isPilot } = await targetCabinets(c, target, req.pilotCabinetId);
     const older = scopedCabinets
       .filter(k => k.agent_version === null || !isVersion(k.agent_version) || compareVersions(k.agent_version, req.version) < 0);
@@ -170,9 +172,45 @@ export async function startRollout(pool: Pool, adminId: string, req: RolloutRequ
 }
 
 /** pause (running → paused), resume (paused → running) and stop (running or paused → stopped). Each with step-up. */
+export async function targetClients(db: Queryable, target: RolloutTarget): Promise<ClientScope> {
+  if (target.kind === "fleet") return "all";
+  if (target.kind === "client") return [target.id.toLowerCase()];
+  const rows = target.kind === "cabinets"
+    ? (await db.query<{ id: string }>(`SELECT DISTINCT LOWER(CONVERT(nvarchar(36), s.client_id)) AS id FROM cabinets k JOIN sites s ON s.id = k.site_id
+                                        WHERE k.id IN (SELECT CAST([value] AS uniqueidentifier) FROM OPENJSON($1))`, [target.cabinetIds])).rows
+    : (await db.query<{ id: string }>("SELECT LOWER(CONVERT(nvarchar(36), client_id)) AS id FROM sites WHERE id = $1", [target.id])).rows;
+  return rows.map(r => r.id);
+}
+
+async function requireRolloutAbility(c: Queryable, userId: string, target: RolloutTarget): Promise<void> {
+  const role = await roleOf(c, userId);
+  if (!role) throw new Refused("forbidden", 403, "unknown or disabled user");
+  await requireAbility(c, { userId, role }, "runRollouts", await targetClients(c, target));
+}
+
+async function storedTarget(c: Queryable, rolloutId: string): Promise<RolloutTarget | null> {
+  const r = (await c.query<{ plan: RolloutPlan | null }>("SELECT [plan] FROM rollouts WHERE id = $1", [rolloutId])).rows[0];
+  return r ? r.plan?.target ?? { kind: "fleet" } : null;
+}
+
+async function pauseIfStarterCannot(c: Queryable, rolloutId: string): Promise<boolean> {
+  const r = (await c.query<{ started_by: string; plan: RolloutPlan | null }>("SELECT started_by, [plan] FROM rollouts WHERE id = $1", [rolloutId])).rows[0];
+  if (!r) return true;
+  const role = await roleOf(c, r.started_by);
+  if (role && await holds(c, { userId: r.started_by, role }, "runRollouts", await targetClients(c, r.plan?.target ?? { kind: "fleet" }))) return false;
+  const reason = "Paused automatically: the person who started it can no longer run rollouts for its target.";
+  await c.query("UPDATE rollouts SET state = 'paused', paused_reason = $2 WHERE id = $1 AND state = 'running'", [rolloutId, reason]);
+  await audit(c, { actorKind: "system", actorId: "rollout", action: "rollout.auto_pause", targetKind: "rollout", targetId: rolloutId, outcome: "succeeded",
+    details: { rolloutId, reason } });
+  return true;
+}
+
 export async function changeRollout(pool: Pool, adminId: string, rolloutId: string, action: "pause" | "resume" | "stop", stepUpToken: Authority): Promise<void> {
   await transaction(pool, async c => {
     if (stepUpToken !== null) await consumeStepUpToken(c, stepUpToken, adminId, `rollout.${action}`, rolloutId);
+    const target = await storedTarget(c, rolloutId);
+    if (!target) throw new Refused("not_found", 404, "no such rollout");
+    await requireRolloutAbility(c, adminId, target);
     const from = action === "resume" ? ["paused"] : action === "pause" ? ["running"] : ["running", "paused"];
     const to = action === "resume" ? "running" : action === "pause" ? "paused" : "stopped";
     const r = await c.query(`UPDATE rollouts SET state = $3, changed_by = $2, paused_reason = CASE WHEN $3 = 'paused' THEN 'Paused by an Admin.' ELSE NULL END,
@@ -268,6 +306,7 @@ export async function evaluate(db: Queryable, rolloutId: string): Promise<void> 
   const r = (await db.query<{ state: string; current_batch: number; success_rate_percent: number; failure_limit_percent: number; batch_started_at: Date; accepted_failures: number; plan: RolloutPlan | null }>(
     "SELECT state, current_batch, success_rate_percent, failure_limit_percent, batch_started_at, accepted_failures, [plan] FROM rollouts WITH (UPDLOCK, ROWLOCK) WHERE id = $1", [rolloutId])).rows[0];
   if (!r || r.state !== "running") return;
+  if (await pauseIfStarterCannot(db, rolloutId)) return;
   const batch = r.current_batch;
   if (Date.now() - r.batch_started_at.getTime() > OFFLINE_SKIP_HOURS * 3_600_000)
     await db.query(`UPDATE t SET state = 'skipped', outcome = 'offline', message = 'Offline for the whole batch.'
@@ -434,6 +473,7 @@ export async function startPackageRollout(pool: Pool, userId: string, req: Packa
       throw packageRolloutActive();
     if ((await fleetPause(c)).paused) throw new Refused("writes_paused", 409, "writes are paused fleet-wide");
     const target: RolloutTarget = req.target ?? { kind: "fleet" };
+    await requireRolloutAbility(c, userId, target);
     const { cabinets: inTarget, isPilot } = await targetCabinets(c, target, req.pilotCabinetId);
     const unsupported = await shortfalls(c, inTarget.map(k => k.id), { operation: "package.install", packageType: pkg.type });
     const pilotShortfall = inTarget.filter(isPilot).map(k => unsupported.get(k.id.toLowerCase())).find(Boolean);
@@ -472,6 +512,7 @@ async function issuePackageCommands(c: Queryable, rolloutId: string): Promise<nu
   const r = (await c.query<{ kind: string; state: string; current_batch: number; package_id: string; started_by: string }>(
     "SELECT kind, state, current_batch, package_id, started_by FROM rollouts WHERE id = $1", [rolloutId])).rows[0];
   if (!r || r.kind !== "package" || r.state !== "running") return 0;
+  if (await pauseIfStarterCannot(c, rolloutId)) return 0;
   const waiting = (await c.query<{ cabinet_id: string; batch: number }>(
     `SELECT t.cabinet_id, t.batch
        FROM rollout_targets t JOIN cabinets k ON k.id = t.cabinet_id

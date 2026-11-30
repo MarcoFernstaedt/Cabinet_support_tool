@@ -62,7 +62,7 @@ test("an Admin sets a client's approved programs from the console, confirmed wit
     const listRequests: string[] = [];
     const tag = (r: { url: () => string; method: () => string }) => `${r.method()} ${new URL(r.url()).pathname}`;
     page.on("request", r => { if (r.url().includes("/approved-apps")) listRequests.push(`${new Date().toISOString().slice(11, 23)} sent ${tag(r)}`); });
-    page.on("requestfinished", r => { if (r.url().includes("/approved-apps")) void r.response().then(x => listRequests.push(`${new Date().toISOString().slice(11, 23)} answered ${x?.status() ?? "?"} ${tag(r)}`)); });
+    page.on("requestfinished", r => { if (r.url().includes("/approved-apps")) void r.response().then(x => listRequests.push(`${new Date().toISOString().slice(11, 23)} answered ${x?.status() ?? "?"} ${tag(r)}`), () => undefined); });
     page.on("requestfailed", r => { if (r.url().includes("/approved-apps")) listRequests.push(`${new Date().toISOString().slice(11, 23)} failed ${r.failure()?.errorText ?? "?"} ${tag(r)}`); });
     await page.goto(origin);
     await page.getByLabel("Username").fill("ada.admin");

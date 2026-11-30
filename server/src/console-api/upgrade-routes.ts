@@ -14,11 +14,18 @@ import { Refused } from "../services/errors.js";
 import { isArchitecture, type Architecture } from "../services/package-architecture.js";
 import { addRelease, isVersion, listReleases, receiveReleasePackage } from "../services/releases.js";
 import { changeRollout, listRollouts, rolloutTargets, setInOffice, startPackageRollout, startRollout, upgradeCandidates, type RolloutTarget } from "../services/rollouts.js";
+import { abilitiesOf } from "../services/grants.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
 export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions & { guards: Guards }): Promise<void> {
   const asAdmin = (request: Parameters<Guards["role"]>[0]) => o.guards.role(request, "admin");
+  const asRolloutRunner = async (request: Parameters<Guards["role"]>[0]) => {
+    const u = await o.guards.role(request, "tier1");
+    if (!(await abilitiesOf(o.pool, { userId: u.userId, role: u.role })).includes("runRollouts"))
+      throw new Refused("ability_required", 403, 'this needs "Run rollouts", granted by an Admin');
+    return u;
+  };
   app.addContentTypeParser("application/octet-stream", (_request, payload, done) => done(null, payload));
   const version = (request: { params: unknown }): string => {
     const v = (request.params as { version?: unknown }).version;
@@ -53,26 +60,25 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     return receiveReleasePackage(o.pool, o.releases, u.userId, v, a, request.body as Readable);
   });
 
-  app.get("/api/admin/rollouts", async request => { await asAdmin(request); return listRollouts(o.pool); });
+  app.get("/api/admin/rollouts", async request => { await asRolloutRunner(request); return listRollouts(o.pool); });
 
   app.get("/api/admin/rollouts/:id", async request => {
-    await asAdmin(request);
+    await asRolloutRunner(request);
     const rollout = (await listRollouts(o.pool)).find(r => r.id === id(request));
     if (!rollout) throw new Refused("not_found", 404, "no such rollout");
     return { ...rollout, targets: await rolloutTargets(o.pool, rollout.id) };
   });
 
   app.post("/api/admin/rollouts", async (request, reply) => {
-    const u = await asAdmin(request);
+    const u = await asRolloutRunner(request);
     const b = consoleBodies.rolloutStart.parse(request.body);
     const rolloutId = await startRollout(o.pool, u.userId, { version: b.version, architecture: b.architecture, pilotCabinetId: b.pilotCabinetId.toLowerCase(),
       successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches }, boundTo(b.stepUpToken, b));
     return reply.code(201).send({ rolloutId });
   });
 
-  // A software-library package to a target, in batches, on the same engine (plan item 2.12, D164). Admin only until 2.13.
   app.post("/api/admin/package-rollouts", async (request, reply) => {
-    const u = await asAdmin(request);
+    const u = await asRolloutRunner(request);
     const b = consoleBodies.packageRolloutStart.parse(request.body);
     const rolloutId = await startPackageRollout(o.pool, u.userId, { packageId: b.packageId.toLowerCase(), pilotCabinetId: b.pilotCabinetId.toLowerCase(),
       successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches }, boundTo(b.stepUpToken, b));
@@ -81,12 +87,12 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
 
   for (const action of ["pause", "resume", "stop"] as const)
     app.post(`/api/admin/rollouts/:id/${action}`, async request => {
-      const u = await asAdmin(request);
+      const u = await asRolloutRunner(request);
       await changeRollout(o.pool, u.userId, id(request), action, consoleBodies.stepUpOnly.parse(request.body).stepUpToken);
       return { ok: true };
     });
 
-  app.get("/api/admin/upgrade-candidates", async request => { await asAdmin(request); return upgradeCandidates(o.pool); });
+  app.get("/api/admin/upgrade-candidates", async request => { await asRolloutRunner(request); return upgradeCandidates(o.pool); });
 
   app.put("/api/admin/cabinets/:id/in-office", async request => {
     const u = await asAdmin(request);

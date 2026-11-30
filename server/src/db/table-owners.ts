@@ -115,5 +115,6 @@ export const TABLE_OWNERS: Readonly<Record<string, Ownership>> = {
   trend_state: { owner: "services/error-trends.ts", also: [], accepted: ["demo/troubleshooting.ts"] },
   user_devices: { owner: "auth/devices.ts", also: [] },
   user_networks: { owner: "auth/devices.ts", also: [] },
+  user_grants: { owner: "services/grants.ts", also: [] },
   users: { owner: "services/users.ts", also: [], accepted: ["demo/demo.ts"] },
 };

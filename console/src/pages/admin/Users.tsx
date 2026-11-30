@@ -12,6 +12,7 @@ import { useStepUp } from "../../components/StepUp";
 import { Pager, usePaged } from "../../components/Pager";
 import { useLoad } from "../../lib/useLoad";
 import { AuditTable, type AuditRow } from "./Audit";
+import { UserGrants } from "../../components/UserGrants";
 
 export interface UserRow {
   id: string; username: string; name: string; role: Role; status: "active" | "disabled" | "deleted"; totpEnabled: boolean; writeLimit: number; canApproveFixes: boolean;
@@ -205,6 +206,8 @@ export function UserActivity({ id }: { id: string }) {
         <button className="btn">Show</button>
       </form>
       {problem && <p className="error" role="alert">{problem}</p>}
+      {data && data.user.role !== "admin" && data.user.status !== "deleted" && <UserGrants userId={id} name={data.user.name} />}
+      {data && data.user.role === "admin" && <p className="muted small">An Admin holds every ability for every client.</p>}
       {data && <>
         <section className="panel" aria-labelledby="viewed">
           <h2 id="viewed">Cabinets opened</h2>

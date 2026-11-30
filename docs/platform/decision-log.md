@@ -6,6 +6,68 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D168. Abilities an Admin grants, for every client or named ones, with Run rollouts as the first one checked (2026-11-30)
+
+**What changed** (plan item 1.1):
+- **The abilities:** eleven, in the contracts (`common.schema.json` `ability`):
+  - run rollouts; configure cabinets; change roles and hand over sync; send library packages;
+  - run read, change and high-risk actions;
+  - run SQL reads and changes;
+  - run changes, and high-risk work, without approval.
+
+  An Admin holds every one for every client. A grant is one ability for one client, or for every client.
+- **The store:** migration 0047 adds `user_grants`, keyed by person, ability and client, with "every client" as its own
+  key. `services/grants.ts` owns it.
+- **Setting them:** an Admin replaces a person's whole list at once (`PUT /api/admin/users/:id/grants`, contract
+  `user-grants-set`):
+  - confirmed with a code bound to that exact list;
+  - each client must exist, and a deleted account is refused;
+  - a list naming one ability for one client twice, in any letter case, is refused `duplicate_row` (400);
+  - the before and after are audited.
+
+  Anyone signed in reads their own abilities (`GET /api/me/abilities`).
+- **Checking them:** `holds` is true for an Admin, for a grant for every client, or when every client the work reaches
+  is covered. An empty scope, a disabled account or another client's grant is not enough.
+- **Run rollouts**, the first ability enforced:
+  - the rollout routes take any signed-in person who holds it, no longer only Admins;
+  - starting, pausing, resuming and stopping a rollout each check it for the rollout's target clients: the client,
+    the site's client, the chosen cabinets' clients, or every client for the fleet;
+  - release upload and the in-office flag stay Admin only.
+- **Withdrawal reaches running work:** every place a rollout can advance checks that its starter still holds the
+  ability for its target. If not, the rollout pauses itself, saying why, before another batch is sent. Those places
+  are the batch evaluation (reached from each recorded outcome as well as from the minute's check) and the sending
+  of a package batch.
+- **The console:** a person's page (Admin › Users › name) has an Abilities table: per ability, not granted, every
+  client, or chosen clients, saved with a code. `ability_required` has its explanation.
+- **Also:** the approved-programs browser test read a request's response with no rejection handler, so a response
+  pending when the page closed failed the test on a loaded runner (#361's hosted run). It now ignores that rejection.
+
+**Why a grant per client and not per site:** a client is where the owner draws the line for SQL and change actions
+(D167 decision 1), and every target resolves to its clients. Per-site grants can be added as a key later.
+
+**Why replace the whole list:** the code confirms exactly what the person will hold, and the audit shows the
+before and after in one entry.
+
+**Proven:**
+- **`server/test/grants.test.ts`** (4 tests):
+  - the scope rule: client, every client, upper-case ids, an empty scope, another ability, a disabled account, and an
+    Admin holding everything;
+  - setting: a code for another list refused, an unknown client refused, a deleted account refused, a client named
+    twice in two letter cases refused, and replacement;
+    the contract refuses `admin` as an ability and a path as a client id;
+  - a Tier 1 granted one client starts and pauses a rollout there, but not at another client's site or the fleet, and
+    cannot resume it once withdrawn;
+  - a withdrawn grant pauses a running rollout before its second batch: only the canary's install was ever sent.
+- **`admin.test.ts`**, over HTTP:
+  - the routes refuse without the ability and allow with it;
+  - a person cannot grant themselves anything;
+  - an unknown ability is refused, and so is a code confirmed for another list;
+  - the grant and its withdrawal are audited.
+- **Browser:** `console-grants-e2e` grants Run rollouts for one client on the page with a code, and the grant is saved.
+- **Console:** `console/test/abilities.test.ts`.
+
+---
+
 ## D167. The approved plan, and capability reporting as its first item (2026-11-30)
 
 D166 is draft PR #360 (several canaries), so this entry takes the next number.
