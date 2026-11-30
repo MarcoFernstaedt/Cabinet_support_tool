@@ -711,6 +711,11 @@ const codeExplanations: Record<string, Explanation> = {
     detail: "The cabinet chosen to go first is not one of the cabinets this rollout is for (its client, site or chosen cabinets).",
     fix: "Pick a first cabinet inside the target, or widen the target to include it.",
   },
+  ability_required: {
+    title: "This needs an ability you have not been granted",
+    detail: "Your role alone does not allow it, and an Admin has not granted you the ability for every client it reaches.",
+    fix: "Ask an Admin to grant the ability (Admin › Users › your name), for the clients you need.",
+  },
   operation_unsupported: {
     title: "This cabinet's agent cannot do that",
     detail: "The agent on this cabinet reported what it can run, and this is not on its list, so nothing was sent.",

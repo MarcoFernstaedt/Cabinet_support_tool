@@ -1349,6 +1349,23 @@
           "$ref": "#/$defs/architecture"
         }
       }
+    },
+    "ability": {
+      "description": "What an Admin can grant a person of any role, for every client or for named ones (plan section 1.1, decision-log D168). An Admin holds every ability for every client. Each is checked on the server, before the work it allows is started and again before each step that is still to be sent.",
+      "type": "string",
+      "enum": [
+        "runRollouts",
+        "configureCabinets",
+        "changeRoles",
+        "sendPackages",
+        "runReadActions",
+        "runChangeActions",
+        "runHighActions",
+        "runSqlReads",
+        "runSqlChanges",
+        "skipApprovalChange",
+        "skipApprovalHigh"
+      ]
     }
   }
 }

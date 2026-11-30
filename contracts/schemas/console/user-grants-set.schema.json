@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/user-grants-set.schema.json",
+  "title": "user-grants-set",
+  "description": "An Admin replaces the abilities one person holds. Each grant is an ability for one client, or for every client when clientId is null. An empty list withdraws them all. Confirmed with a step-up token bound to this exact list.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "grants",
+    "stepUpToken"
+  ],
+  "properties": {
+    "grants": {
+      "type": "array",
+      "maxItems": 200,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ability",
+          "clientId"
+        ],
+        "properties": {
+          "ability": {
+            "$ref": "../common.schema.json#/$defs/ability"
+          },
+          "clientId": {
+            "description": "The client the ability covers, or null for every client.",
+            "oneOf": [
+              {
+                "$ref": "../common.schema.json#/$defs/uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "stepUpToken": {
+      "description": "A one-time step-up token bound to this exact action.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    }
+  }
+}

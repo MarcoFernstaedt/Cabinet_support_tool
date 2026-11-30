@@ -123,7 +123,7 @@ thing the platform does that can hold patient or medication data.
 
 ## 1. Permissions and approvals (the base for everything after)
 
-### 1.1 Grantable abilities
+### 1.1 Grantable abilities (built, D168)
 
 An Admin grants each one to a person of any role (Tier 1 included) and can withdraw it. Each grant and withdrawal is
 audited.
@@ -611,6 +611,7 @@ Tests:
   - scale lock floor;
   - sign-in contention;
   - console-alerts claim test;
+  - the approved-programs browser test's teardown race (fixed with D168: a response read after the page closed was an unhandled rejection);
   - the console welcome tour's `#welcome-title` wait (intermittent on the 2-core host).
 
 ## 11. Interface and cleanup

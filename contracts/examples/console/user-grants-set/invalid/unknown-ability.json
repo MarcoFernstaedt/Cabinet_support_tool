@@ -1,0 +1,9 @@
+{
+  "grants": [
+    {
+      "ability": "runShell",
+      "clientId": null
+    }
+  ],
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

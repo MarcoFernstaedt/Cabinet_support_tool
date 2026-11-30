@@ -11,6 +11,7 @@ import * as admin from "../services/admin.js";
 import { Refused } from "../services/errors.js";
 import { importClientsAndSites, previewImport } from "../services/fleet-import.js";
 import * as users from "../services/users.js";
+import { abilitiesOf, grantsOf, setGrants } from "../services/grants.js";
 import { listSecurityAlerts, openSecurityAlertCount, resolveSecurityAlert } from "../services/security.js";
 import { createSuppression, listSuppressions, renewSuppression } from "../services/rules.js";
 import { platformSettings, updatePlatformSettings } from "../services/settings.js";
@@ -43,6 +44,20 @@ export async function manageRoutes(app: FastifyInstance, o: ConsoleApiOptions & 
     await users.updateUser(o.pool, u.userId, id(request), { ...(b.role ? { role: b.role } : {}), ...(b.writeLimit ? { writeLimit: b.writeLimit } : {}),
       ...(b.status ? { status: b.status } : {}), ...(b.canApproveFixes !== undefined ? { canApproveFixes: b.canApproveFixes } : {}) }, boundTo(b.stepUpToken, b));
     return { ok: true };
+  });
+
+  app.get("/api/admin/users/:id/grants", async request => { await asAdmin(request); return grantsOf(o.pool, id(request)); });
+
+  app.put("/api/admin/users/:id/grants", async request => {
+    const u = await asAdmin(request);
+    const b = consoleBodies.userGrantsSet.parse(request.body);
+    await setGrants(o.pool, u.userId, id(request), b.grants, b.stepUpToken);
+    return { ok: true };
+  });
+
+  app.get("/api/me/abilities", async request => {
+    const u = await o.guards.role(request, "tier1");
+    return { abilities: await abilitiesOf(o.pool, { userId: u.userId, role: u.role }) };
   });
 
   app.post("/api/admin/users/:id/delete", async request => {

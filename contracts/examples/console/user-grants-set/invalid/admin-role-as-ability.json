@@ -1,0 +1,9 @@
+{
+  "grants": [
+    {
+      "ability": "admin",
+      "clientId": null
+    }
+  ],
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

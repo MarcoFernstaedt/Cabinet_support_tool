@@ -1,0 +1,13 @@
+{
+  "grants": [
+    {
+      "ability": "configureCabinets",
+      "clientId": null
+    },
+    {
+      "ability": "runReadActions",
+      "clientId": null
+    }
+  ],
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

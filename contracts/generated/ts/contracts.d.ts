@@ -2363,6 +2363,7 @@ export interface StepUpRequest {
     | "writes.resume"
     | "user.create"
     | "user.update"
+    | "user.grants"
     | "user.delete"
     | "user.reactivate"
     | "user.password.reset"
@@ -2471,6 +2472,40 @@ export interface UserCreate {
    * Write commands allowed per hour before the user's writes pause.
    */
   writeLimit?: number;
+  /**
+   * A one-time step-up token bound to this exact action.
+   */
+  stepUpToken: string;
+}
+
+/**
+ * An Admin replaces the abilities one person holds. Each grant is an ability for one client, or for every client when clientId is null. An empty list withdraws them all. Confirmed with a step-up token bound to this exact list.
+ */
+export interface UserGrantsSet {
+  /**
+   * @maxItems 200
+   */
+  grants: {
+    /**
+     * What an Admin can grant a person of any role, for every client or for named ones (plan section 1.1, decision-log D168). An Admin holds every ability for every client. Each is checked on the server, before the work it allows is started and again before each step that is still to be sent.
+     */
+    ability:
+      | "runRollouts"
+      | "configureCabinets"
+      | "changeRoles"
+      | "sendPackages"
+      | "runReadActions"
+      | "runChangeActions"
+      | "runHighActions"
+      | "runSqlReads"
+      | "runSqlChanges"
+      | "skipApprovalChange"
+      | "skipApprovalHigh";
+    /**
+     * The client the ability covers, or null for every client.
+     */
+    clientId: string | null;
+  }[];
   /**
    * A one-time step-up token bound to this exact action.
    */

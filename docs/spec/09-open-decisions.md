@@ -1095,3 +1095,10 @@ D167, and in docs/platform/plan-to-completion.md, which replaces the earlier num
 - **Cases:** nothing is stored about them; they live in Salesforce.
 - **Email:** none.
 - **Packets:** connectivity checks replace packet capture.
+
+## Abilities an Admin grants (plan item 1.1, 2026-11-30, decided)
+
+Taken on the owner's approval of the plan, and recorded in docs/platform/decision-log.md, D168. An Admin grants a person
+of any role an ability for every client or for named clients. The server checks it for every client the work reaches,
+before it starts and again before each batch. A withdrawn ability pauses running work. Run rollouts is the first one
+enforced; the others are enforced by the plan items that build the work they allow.
