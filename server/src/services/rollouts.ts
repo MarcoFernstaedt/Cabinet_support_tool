@@ -489,16 +489,17 @@ async function issuePackageCommands(c: Queryable, rolloutId: string): Promise<nu
   const expiresAt = new Date(issuedAt.getTime() + entry.expirySeconds * 1000);
   const params = { packageId: r.package_id.toLowerCase(), packageType: pkg.type, sha256: pkg.sha256 };
   const sent: { cabinetId: string; commandId: string }[] = [];
-  const unsupported = await shortfalls(c, waiting.map(t => t.cabinet_id), { operation: "package.install", packageType: pkg.type });
   for (const t of waiting) {
     const cabinet = await packageCabinet(c, t.cabinet_id);
-    const gap = unsupported.get(t.cabinet_id.toLowerCase());
     if (cabinet && !cabinet.in_contact) continue;
-    const reason = !cabinet || cabinet.status === "removed" ? "The cabinet was removed."
+    const policy = !cabinet || cabinet.status === "removed" ? "The cabinet was removed."
       : cabinet.status !== "active" ? "The cabinet is not active."
       : cabinet.write_paused ? "Writes are paused for this client."
-      : cabinet.read_only !== false ? "The cabinet was installed read-only."
-      : gap ? `Not applicable: ${gap}.` : null;
+      : cabinet.read_only !== false ? "The cabinet was installed read-only." : null;
+    const commandId = randomUUID();
+    const gap = policy ? null
+      : await queueBulkCommand(c, { commandId, cabinetId: t.cabinet_id, operation: "package.install", params, issuedBy: r.started_by, issuedAt, expiresAt, bulkId: rolloutId });
+    const reason = policy ?? (gap ? `Not applicable: ${gap}.` : null);
     if (reason) {
       await c.query("UPDATE rollout_targets SET state = 'skipped', outcome = 'refused', message = $3 WHERE rollout_id = $1 AND cabinet_id = $2",
         [rolloutId, t.cabinet_id, reason]);
@@ -511,8 +512,6 @@ async function issuePackageCommands(c: Queryable, rolloutId: string): Promise<nu
       }
       continue;
     }
-    const commandId = randomUUID();
-    await queueBulkCommand(c, { commandId, cabinetId: t.cabinet_id, operation: "package.install", params, issuedBy: r.started_by, issuedAt, expiresAt, bulkId: rolloutId });
     await c.query("UPDATE rollout_targets SET state = 'offered', offered_at = SYSUTCDATETIME(), command_id = $3 WHERE rollout_id = $1 AND cabinet_id = $2", [rolloutId, t.cabinet_id, commandId]);
     sent.push({ cabinetId: t.cabinet_id, commandId });
   }

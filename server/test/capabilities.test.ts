@@ -5,8 +5,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { SCHEMA_DIR } from "@mashura/cabinet-contracts/load";
 import { catalog } from "../src/contracts.js";
-import { capabilityDigest, noteCapabilities, shortfall, UNREPORTED_OPERATIONS, type AgentCapabilities } from "../src/services/capabilities.js";
-import { issueCommand } from "../src/services/commands.js";
+import { capabilitiesOf, capabilityDigest, noteCapabilities, shortfall, UNREPORTED_OPERATIONS, type AgentCapabilities } from "../src/services/capabilities.js";
+import { issueCommand, queueBulkCommand } from "../src/services/commands.js";
+import { bulkApply, bulkTargets, setFleetPolicy } from "../src/services/firewall-policy.js";
+import { issueStepUpToken } from "../src/auth/stepup.js";
+import { paramsHash } from "../src/auth/canonical.js";
 import { plan } from "../src/services/fleet-jobs.js";
 import { changeRollout, checkRollouts, listRollouts, rolloutTargets, startPackageRollout } from "../src/services/rollouts.js";
 import { cabinet as cabinetDetail } from "../src/services/fleet.js";
@@ -124,4 +127,47 @@ test("a fleet operation skips a cabinet whose report does not cover it, saying w
   const out = await plan(db.app, "time.sync", [a!, b!]);
   assert.equal(out.find(p => p.cabinetId === a)!.skip, null);
   assert.match(out.find(p => p.cabinetId === b)!.skip!, /^Not applicable: its agent does not support time\.sync\.$/);
+});
+
+test("a report is used only while the latest heartbeat still announces it, for exactly that agent version", async () => {
+  const { ids: [k] } = await site(1);
+  await reportFor(k!, report({ operations: ["system.info"] }));
+  await assert.rejects(issueCommand(db.app, admin, k!, "services.list", {}), refusedWith("operation_unsupported"));
+  const next = report({ operations: ["system.info", "services.list"] });
+  assert.equal(await noteCapabilities(db.app, k!, "0.5.0", capabilityDigest(next), undefined), true, "a new digest asks for its report");
+  assert.equal((await capabilitiesOf(db.app, [k!])).get(k!.toLowerCase()), null, "the replaced report is not served while the new one is awaited");
+  assert.equal((await issueCommand(db.app, admin, k!, "services.list", {})).operation, "services.list");
+  await reportFor(k!, next);
+  assert.deepEqual((await capabilitiesOf(db.app, [k!])).get(k!.toLowerCase()), next);
+
+  await db.app.query("UPDATE cabinets SET agent_version = '0.5.0-rc' WHERE id = $1", [k]);
+  await reportFor(k!, next, "0.5.0-RC");
+  assert.equal((await capabilitiesOf(db.app, [k!])).get(k!.toLowerCase()), null, "an agent version that differs only in case is another version");
+});
+
+test("a bulk command for a cabinet that cannot run it is not queued, and says why instead of throwing", async () => {
+  const { ids: [k] } = await site(1);
+  await reportFor(k!, report({ operations: ["system.info"] }));
+  const commandId = randomUUID(), issuedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const why = await queueBulkCommand(db.app, { commandId, cabinetId: k!, operation: "time.sync", params: {}, issuedBy: admin, issuedAt,
+    expiresAt: new Date(issuedAt.getTime() + 60_000), bulkId: randomUUID() });
+  assert.match(why ?? "", /does not support time\.sync/);
+  assert.equal((await db.app.query("SELECT 1 FROM commands WHERE id = $1", [commandId])).rowCount, 0);
+});
+
+test("the firewall bulk preview and apply leave out a cabinet that cannot run it, and both count it the same way", async () => {
+  const { siteId, ids } = await site(3);
+  await db.app.query("UPDATE cabinets SET firewall_profiles = $2 WHERE id IN (SELECT CAST(value AS uniqueidentifier) FROM OPENJSON($1))",
+    [ids, JSON.stringify({ domain: true, private: true, public: true })]);
+  await setFleetPolicy(db.app, admin, { domain: "off", private: "off", public: "off" }, await issueStepUpToken(db.app, admin, "fleet.firewall_policy", "fleet"));
+  try {
+    await reportFor(ids[2]!, report({ operations: ["system.info"] }));
+    const preview = await bulkTargets(db.app, "site", siteId);
+    assert.deepEqual([preview.cabinets.map(c => c.id.toLowerCase()).sort(), preview.notApplicable], [[ids[0]!, ids[1]!].map(x => x.toLowerCase()).sort(), 1]);
+    const applied = await bulkApply(db.app, admin, "site", siteId,
+      await issueStepUpToken(db.app, admin, "bulk.firewall_policy", siteId, paramsHash({ scope: "site", id: siteId })));
+    assert.deepEqual([applied.commands.length, applied.notApplicable], [2, 1]);
+  } finally {
+    await setFleetPolicy(db.app, admin, null, await issueStepUpToken(db.app, admin, "fleet.firewall_policy", "fleet"));
+  }
 });

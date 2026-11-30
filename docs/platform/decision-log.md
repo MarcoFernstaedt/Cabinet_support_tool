@@ -29,13 +29,18 @@ rule it held, one feature per PR, is in the plan.
 - **The exchange:** the server answers `capabilitiesWanted: true` when it holds no report with that digest for that
   agent version, and only to an agent that sent a digest. The agent sends the full report with its next heartbeat,
   early. The server recomputes the digest and keeps the report (migration 0046, `cabinet_capabilities`, one row per
-  cabinet) only when it matches. A report from another agent version is never used.
+  cabinet) only when it matches. A report is used only while the latest heartbeat still announces its digest, for
+  exactly its agent version (compared byte for byte, not by the database's case-insensitive collation). While a new
+  report is awaited the cabinet is held to the unreported rule.
 - **The preflight:** `capabilities.ts` holds the rule. A cabinet with a report is held to it; one without is held to
   the operations and package types every agent had before reports began (`UNREPORTED_OPERATIONS`, the catalog as it
   stood), so the fleet as deployed behaves exactly as before.
   - A single or bulk command outside the report is refused `operation_unsupported` (409) before it is queued.
   - A fleet job skips the cabinet as "Not applicable", with the reason, when it plans and again before each batch.
-  - The firewall bulk apply leaves it out, and the audit counts it.
+  - The firewall bulk preview and apply both leave it out and count it the same way, so the 200-cabinet limit and
+    the confirmation count only the cabinets that will be changed.
+  - Every bulk path reads the report again as it queues each command. A cabinet that stopped supporting the work
+    since the plan was made is skipped with the reason; the queue never throws for it.
   - A package rollout leaves out targets that cannot install the package's type, records how many in its plan and
     list, and refuses a first cabinet that cannot. A target whose report changes during the rollout is skipped as not
     applicable before its batch is sent.
@@ -53,7 +58,7 @@ Refusing them would stop the fleet; the list is exactly what they can do.
 is replaced, never appended, so it needs no pruning.
 
 **Proven:**
-- **Server:** `server/test/capabilities.test.ts` (7 tests) and one test added to `agent-api.test.ts`. They cover:
+- **Server:** `server/test/capabilities.test.ts` (10 tests; with `shortfall` returning null, 8 fail) and one test added to `agent-api.test.ts`. They cover:
   - the digest against every shared vector;
   - the rule for reported and unreported cabinets;
   - a refused command that queues nothing, and a stale report ignored after an upgrade;
@@ -61,6 +66,9 @@ is replaced, never appended, so it needs no pruning.
   - a package rollout that leaves out a cabinet without MSI support and refuses it as first cabinet;
   - a target whose new report drops the package type mid-rollout, skipped and sent nothing;
   - a fleet job's not-applicable skip;
+  - a replaced report not served while its successor is awaited, and an agent version differing only in case;
+  - a bulk command that is not queued and says why;
+  - the firewall bulk preview and apply counting a left-out cabinet the same way;
   - over the agent API: asked until stored, a mismatched report not kept, asked again after an upgrade, and an
     operation outside the catalog refused by the contract.
 - **Browser:** `console-baselines-e2e` now reads the Windows line before and after a report.

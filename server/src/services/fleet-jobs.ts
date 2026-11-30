@@ -289,7 +289,6 @@ async function issueBatch(pool: Pool, jobId: string, job: { operation: JobOperat
     const issuedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
     const expiresAt = new Date(issuedAt.getTime() + entry.expirySeconds * 1000);
     const issued: { cabinet_id: string; command_id: string; params: Record<string, unknown> }[] = [];
-    const unsupported = await shortfalls(c, next.map(t => t.cabinet_id), { operation: job.operation });
     for (const t of next) {
       const k = (await c.query<{ paused: boolean; read_only: boolean | null; status: string }>(
         `SELECT cl.write_paused AS paused, k.read_only, k.status FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id WHERE k.id = $1`,
@@ -299,14 +298,13 @@ async function issueBatch(pool: Pool, jobId: string, job: { operation: JobOperat
           [jobId, t.cabinet_id, "The cabinet stopped accepting changes before its turn (paused, read-only or removed)."]);
         continue;
       }
-      const gap = unsupported.get(t.cabinet_id.toLowerCase());
+      const commandId = randomUUID();
+      const gap = await queueBulkCommand(c, { commandId, cabinetId: t.cabinet_id, operation: job.operation, params: t.params, issuedBy: job.created_by, issuedAt, expiresAt, bulkId: jobId });
       if (gap) {
         await c.query("UPDATE fleet_job_targets SET state = 'skipped', detail = $3, updated_at = SYSUTCDATETIME() WHERE job_id = $1 AND cabinet_id = $2",
           [jobId, t.cabinet_id, `Not applicable: ${gap}.`]);
         continue;
       }
-      const commandId = randomUUID();
-      await queueBulkCommand(c, { commandId, cabinetId: t.cabinet_id, operation: job.operation, params: t.params, issuedBy: job.created_by, issuedAt, expiresAt, bulkId: jobId });
       await c.query("UPDATE fleet_job_targets SET state = 'issued', command_id = $3, detail = NULL, updated_at = SYSUTCDATETIME() WHERE job_id = $1 AND cabinet_id = $2",
         [jobId, t.cabinet_id, commandId]);
       issued.push({ cabinet_id: t.cabinet_id, command_id: commandId, params: t.params });

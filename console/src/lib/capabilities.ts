@@ -20,3 +20,7 @@ export function capabilityLine(c: AgentCapabilities | null | undefined): string 
   const packages = c.packageTypes.length ? `installs ${c.packageTypes.map(t => PACKAGE[t]).join(" and ")} packages` : "installs no packages";
   return `${c.operations.length} ${c.operations.length === 1 ? "operation" : "operations"}; ${packages}`;
 }
+
+export function notApplicableText(count: number): string {
+  return `${count} ${count === 1 ? "cabinet is" : "cabinets are"} left out: ${count === 1 ? "its agent cannot" : "their agents cannot"} run this.`;
+}

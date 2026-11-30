@@ -17,7 +17,7 @@ About 70 PRs remain in all, one feature each.
 - An agent that sends no digest is held to the operations every agent had before reports began, so nothing changes
   for the fleet as it is.
 - A command the cabinet's report does not cover is refused (`operation_unsupported`) before it is queued, on every
-  path: a single command, a bulk command, a fleet job (skipped as not applicable), the firewall bulk apply and a
+  path: a single command, a bulk command, a fleet job (skipped as not applicable), the firewall bulk preview and apply, and a
   package rollout (left out and counted; a first cabinet that cannot install it is refused).
 - The cabinet page shows the Windows version and what the agent can run.
 

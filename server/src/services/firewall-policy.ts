@@ -137,6 +137,12 @@ export async function bulkCandidates(db: Queryable, scope: "site" | "client", id
       ORDER BY k.name`, [fleet, id, Math.round(OFFLINE_AFTER_MS / 1000)])).rows.map(r => ({ id: r.id, name: r.name, policy: r.firewall_policy }));
 }
 
+export async function bulkTargets(db: Queryable, scope: "site" | "client", id: string) {
+  const candidates = await bulkCandidates(db, scope, id);
+  const unsupported = await shortfalls(db, candidates.map(t => t.id), { operation: "firewall.applyPolicy" });
+  return { cabinets: candidates.filter(t => !unsupported.has(t.id.toLowerCase())), notApplicable: unsupported.size };
+}
+
 /**
  * Applies each cabinet's policy to every cabinet of a site or client that differs from it (Tier 1 and up). Confirmed with
  * the password: the token is bound to bulk.firewall_policy on that site or client and to {scope, id}. At most 200
@@ -148,9 +154,8 @@ export async function bulkApply(pool: Pool, userId: string, scope: "site" | "cli
     await lock(c, `writes:${userId}`);
     if ((await fleetPause(c)).paused) throw new Refused("writes_paused", 409, "writes are paused fleet-wide");
     await assertUnderWriteLimit(c, userId);
-    const candidates = await bulkCandidates(c, scope, id);
-    const unsupported = await shortfalls(c, candidates.map(t => t.id), { operation: "firewall.applyPolicy" });
-    const targets = candidates.filter(t => !unsupported.has(t.id.toLowerCase()));
+    const { cabinets: targets, notApplicable: leftOut } = await bulkTargets(c, scope, id);
+    let notApplicable = leftOut;
     if (targets.length > BULK_LIMIT) throw new Refused("too_many_cabinets", 409, `${targets.length} cabinets differ; a bulk change covers at most ${BULK_LIMIT}`);
     const bulkId = randomUUID();
     const entry = catalog.get("firewall.applyPolicy")!;
@@ -160,13 +165,13 @@ export async function bulkApply(pool: Pool, userId: string, scope: "site" | "cli
     for (const t of targets) {
       const commandId = randomUUID();
       const params = { profiles: switchesFor(t.policy) };
-      await queueBulkCommand(c, { commandId, cabinetId: t.id, operation: "firewall.applyPolicy", params, issuedBy: userId, issuedAt, expiresAt, bulkId });
+      if (await queueBulkCommand(c, { commandId, cabinetId: t.id, operation: "firewall.applyPolicy", params, issuedBy: userId, issuedAt, expiresAt, bulkId })) { notApplicable++; continue; }
       await audit(c, { actorKind: "user", actorId: userId, action: "command.write", targetKind: "cabinet", targetId: t.id, outcome: "succeeded",
         details: { commandId, operation: "firewall.applyPolicy", params, bulkId } });
       commands.push({ commandId, cabinetId: t.id, cabinet: t.name });
     }
     await audit(c, { actorKind: "user", actorId: userId, action: "bulk.firewall_policy", targetKind: scope, targetId: id, outcome: "succeeded",
-      details: { bulkId, cabinets: commands.length, commandIds: commands.map(x => x.commandId), notApplicable: unsupported.size } });
-    return { bulkId, expiresAt: expiresAt.toISOString(), issuedAt: issuedAt.toISOString(), commands };
+      details: { bulkId, cabinets: commands.length, commandIds: commands.map(x => x.commandId), notApplicable } });
+    return { bulkId, expiresAt: expiresAt.toISOString(), issuedAt: issuedAt.toISOString(), commands, notApplicable };
   }));
 }

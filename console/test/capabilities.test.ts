@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { capabilityLine, NOT_REPORTED, windowsLine, type AgentCapabilities } from "../src/lib/capabilities.ts";
+import { capabilityLine, NOT_REPORTED, notApplicableText, windowsLine, type AgentCapabilities } from "../src/lib/capabilities.ts";
 
 const report: AgentCapabilities = { operations: ["system.info", "package.install"], packageTypes: ["driver", "msi"],
   os: { product: "windows11", build: 22631, revision: 4460 }, architecture: "windows-x64" };
@@ -17,4 +17,9 @@ test("a cabinet whose agent sent no report says so and guesses nothing", () => {
     assert.equal(windowsLine(missing), NOT_REPORTED);
     assert.equal(capabilityLine(missing), NOT_REPORTED);
   }
+});
+
+test("the cabinets a bulk change leaves out are counted in words", () => {
+  assert.equal(notApplicableText(1), "1 cabinet is left out: its agent cannot run this.");
+  assert.equal(notApplicableText(3), "3 cabinets are left out: their agents cannot run this.");
 });

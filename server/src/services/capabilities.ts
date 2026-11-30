@@ -47,18 +47,19 @@ export function shortfall(report: AgentCapabilities | null, need: Requirement): 
 export async function noteCapabilities(db: Queryable, cabinetId: string, agentVersion: string, digest: string | undefined,
   report: AgentCapabilities | undefined): Promise<boolean> {
   if (digest === undefined) return false;
-  if (report !== undefined) {
-    if (capabilityDigest(report) !== digest) return true;
+  if (report !== undefined && capabilityDigest(report) === digest) {
     await db.query(
       `MERGE cabinet_capabilities WITH (HOLDLOCK) AS t
        USING (SELECT CAST($1 AS uniqueidentifier) AS cabinet_id) AS s ON t.cabinet_id = s.cabinet_id
-       WHEN MATCHED THEN UPDATE SET digest = $2, capabilities = $3, agent_version = $4, reported_at = SYSUTCDATETIME()
-       WHEN NOT MATCHED THEN INSERT (cabinet_id, digest, capabilities, agent_version) VALUES ($1, $2, $3, $4);`,
+       WHEN MATCHED THEN UPDATE SET digest = $2, capabilities = $3, agent_version = $4, announced_digest = $2, announced_version = $4, reported_at = SYSUTCDATETIME()
+       WHEN NOT MATCHED THEN INSERT (cabinet_id, digest, capabilities, agent_version, announced_digest, announced_version) VALUES ($1, $2, $3, $4, $2, $4);`,
       [cabinetId, digest, JSON.stringify(report), agentVersion]);
     return false;
   }
-  const stored = (await db.query<{ digest: string; agent_version: string }>(
-    "SELECT digest, agent_version FROM cabinet_capabilities WHERE cabinet_id = $1", [cabinetId])).rows[0];
+  const stored = (await db.query<{ digest: string; agent_version: string; announced_digest: string | null; announced_version: string | null }>(
+    "SELECT digest, agent_version, announced_digest, announced_version FROM cabinet_capabilities WHERE cabinet_id = $1", [cabinetId])).rows[0];
+  if (stored && (stored.announced_digest !== digest || stored.announced_version !== agentVersion))
+    await db.query("UPDATE cabinet_capabilities SET announced_digest = $2, announced_version = $3 WHERE cabinet_id = $1", [cabinetId, digest, agentVersion]);
   return !(stored && stored.digest === digest && stored.agent_version === agentVersion);
 }
 
@@ -67,8 +68,11 @@ export async function capabilitiesOf(db: Queryable, cabinetIds: readonly string[
   if (cabinetIds.length === 0) return out;
   const rows = (await db.query<{ cabinet_id: string; capabilities: AgentCapabilities }>(
     `SELECT LOWER(CONVERT(nvarchar(36), x.cabinet_id)) AS cabinet_id, x.capabilities
-       FROM cabinet_capabilities x JOIN cabinets k ON k.id = x.cabinet_id AND k.agent_version = x.agent_version
-      WHERE x.cabinet_id IN (SELECT CAST([value] AS uniqueidentifier) FROM OPENJSON($1))`, [cabinetIds])).rows;
+       FROM cabinet_capabilities x JOIN cabinets k ON k.id = x.cabinet_id
+      WHERE x.digest = x.announced_digest
+        AND x.agent_version COLLATE Latin1_General_100_BIN2 = x.announced_version COLLATE Latin1_General_100_BIN2
+        AND x.agent_version COLLATE Latin1_General_100_BIN2 = k.agent_version COLLATE Latin1_General_100_BIN2
+        AND x.cabinet_id IN (SELECT CAST([value] AS uniqueidentifier) FROM OPENJSON($1))`, [cabinetIds])).rows;
   for (const r of rows) out.set(r.cabinet_id, r.capabilities);
   return out;
 }
@@ -82,8 +86,12 @@ export async function shortfalls(db: Queryable, cabinetIds: readonly string[], n
   return out;
 }
 
-export async function refuseUnsupported(db: Queryable, cabinetId: string, operation: string, params: unknown): Promise<void> {
+export async function unsupportedReason(db: Queryable, cabinetId: string, operation: string, params: unknown): Promise<string | null> {
   const report = (await capabilitiesOf(db, [cabinetId])).get(cabinetId.toLowerCase()) ?? null;
-  const reason = shortfall(report, requirementOf(operation, params));
+  return shortfall(report, requirementOf(operation, params));
+}
+
+export async function refuseUnsupported(db: Queryable, cabinetId: string, operation: string, params: unknown): Promise<void> {
+  const reason = await unsupportedReason(db, cabinetId, operation, params);
   if (reason) throw new Refused("operation_unsupported", 409, `this cabinet cannot run it: ${reason}`);
 }
