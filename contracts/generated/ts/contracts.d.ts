@@ -602,11 +602,11 @@ export interface ActionDecide {
 }
 
 /**
- * An Admin builds a named action from the agent's fixed operations (plan section 2.1, decision-log D173): ordered steps, each one catalog operation with parameters that are fixed values or taken from the action's typed parameters. There is no free text to run and no risk to declare: the server derives the risk from the steps and checks every step against its operation's own schema. Nothing runs until a second Admin signs it. With replaces, it is a new version of a signed action, which stays in force until this one is signed.
+ * An Admin builds a named action from the agent's fixed operations (plan section 2.1, decision-log D173): ordered steps, each one catalog operation with parameters that are fixed values or taken from the action's typed parameters. There is no free text to run and no risk to declare: the server derives the risk from the steps and checks every step against its operation's own schema. Nothing runs until a second Admin signs it. With replaces, it is a new version of a signed or retired action, which stays in force until this one is signed.
  */
 export interface ActionPropose {
   /**
-   * A signed action this is a new version of.
+   * A signed or retired action this is a new version of.
    */
   replaces?: string;
   name: string;

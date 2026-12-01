@@ -23,7 +23,7 @@ branch just after it merged: a stopped rollout's change still in flight keeps it
   - a service, adapter or package field takes only that kind of parameter, and an adapter is never fixed;
   - each step fits its operation's own schema with every possible value of each parameter;
   - a fixed package is an approved library package.
-  Each refusal names the step and the value (`invalid_action`).
+  Each refusal says which parameter or step is at fault (`invalid_action`).
 - **Risk is derived:** high where the single-cabinet path asks for a code (`needsCode`), a change where it asks for a click,
   otherwise read only. The action takes its highest step's. A body that declares a risk is refused by the contract.
 - **Signing:** a second Admin signs or rejects with a reason and a code bound to that decision (`action.decide`). A new version
@@ -44,7 +44,7 @@ branch just after it merged: a stopped rollout's change still in flight keeps it
 - **No pruning:** Admins write a handful of rows, and each version must stay readable for the runs that will name it.
 
 **Proof:**
-- `server/test/actions.test.ts`, five tests. Each was shown red with one piece reverted:
+- `server/test/actions.test.ts`, seven tests. Each was shown red with one piece reverted:
   - the risk derivation;
   - checking every parameter value;
   - the no-self-signing check;
@@ -52,9 +52,12 @@ branch just after it merged: a stopped rollout's change still in flight keeps it
   - the name check;
   - the fixed-adapter refusal;
   - the allowed-operation list;
-  - the Admin-only routes.
+  - the Admin-only routes;
+  - the newest-version check;
+  - a retired action taking a new version;
+  - the reason on an invalid step's refusal.
 - `console/test/actions.test.ts`, four tests of the builder's body, fitting parameters, preview and round trip.
-- `server/test/console-actions-e2e.test.ts`: one Admin builds an action by clicking (parameters, steps, binding, reordering), and
+- `server/test/console-action-builder-e2e.test.ts`: one Admin builds an action by clicking (parameters, steps, binding, reordering), and
   a second Admin signs it in the browser with a reason and a code.
 
 ---

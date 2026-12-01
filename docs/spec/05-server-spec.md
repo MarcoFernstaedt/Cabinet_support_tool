@@ -162,7 +162,7 @@ a script or free text to run.
   adapter or a library package picked from the cabinet or the library. A step's value is fixed or taken from one parameter of the
   matching kind. An adapter is always a parameter, since its index differs from cabinet to cabinet.
 - **Checked when it is built:** every step is checked against its operation's own schema with every possible value of each
-  parameter (each choice, a number's minimum and maximum). A refusal names the step and the value.
+  parameter (each choice, a number's minimum and maximum). A refusal says which parameter or step is at fault.
 - **Risk is derived, never declared:** a step is high risk where the single-cabinet path asks for an authenticator code, a change
   where it asks for a click, and read only otherwise. The action's risk is its highest step's. Only a read-only action may target
   the whole fleet (the owner's decision 1).
