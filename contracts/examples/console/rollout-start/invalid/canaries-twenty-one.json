@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "architecture": "windows-x64",
+  "pilotCabinetIds": [
+    "3fa85f64-5717-4562-b3fc-2c963f66a000",
+    "3fa85f64-5717-4562-b3fc-2c963f66a001",
+    "3fa85f64-5717-4562-b3fc-2c963f66a002",
+    "3fa85f64-5717-4562-b3fc-2c963f66a003",
+    "3fa85f64-5717-4562-b3fc-2c963f66a004",
+    "3fa85f64-5717-4562-b3fc-2c963f66a005",
+    "3fa85f64-5717-4562-b3fc-2c963f66a006",
+    "3fa85f64-5717-4562-b3fc-2c963f66a007",
+    "3fa85f64-5717-4562-b3fc-2c963f66a008",
+    "3fa85f64-5717-4562-b3fc-2c963f66a009",
+    "3fa85f64-5717-4562-b3fc-2c963f66a010",
+    "3fa85f64-5717-4562-b3fc-2c963f66a011",
+    "3fa85f64-5717-4562-b3fc-2c963f66a012",
+    "3fa85f64-5717-4562-b3fc-2c963f66a013",
+    "3fa85f64-5717-4562-b3fc-2c963f66a014",
+    "3fa85f64-5717-4562-b3fc-2c963f66a015",
+    "3fa85f64-5717-4562-b3fc-2c963f66a016",
+    "3fa85f64-5717-4562-b3fc-2c963f66a017",
+    "3fa85f64-5717-4562-b3fc-2c963f66a018",
+    "3fa85f64-5717-4562-b3fc-2c963f66a019",
+    "3fa85f64-5717-4562-b3fc-2c963f66a020"
+  ],
+  "successRatePercent": 95,
+  "failureLimitPercent": 5,
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

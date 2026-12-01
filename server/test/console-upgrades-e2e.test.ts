@@ -104,7 +104,11 @@ test("upgrades in the console: add a signed release, start a staged rollout, see
     await page.getByText("Front desk is now an in-office cabinet.").waitFor();
 
     // Start the rollout with the pilot cabinet as batch 1.
-    await page.getByLabel("First cabinet (batch 1)").selectOption({ label: "Pilot cabinet · Acme Health / North · 0.1.0" });
+    await page.getByLabel("Add a canary (batch 1)").selectOption({ label: "Pilot cabinet · Acme Health / North · 0.1.0" });
+    await page.getByRole("list", { name: "Canaries" }).getByText("Pilot cabinet · Acme Health / North").waitFor();
+    await page.getByLabel("Add a canary (batch 1)").selectOption({ label: "Front desk · Acme Health / North · 0.1.0 · in office" });
+    await page.getByRole("button", { name: "Remove Front desk" }).click();
+    assert.deepEqual(await page.getByRole("list", { name: "Canaries" }).getByRole("listitem").allInnerTexts(), ["Pilot cabinet · Acme Health / North Remove"]);
     await page.getByRole("button", { name: "Start rollout" }).click();
     await confirm(/Roll out agent 0\.2\.0 for 64-bit Windows, first to Pilot cabinet/);
     await page.getByText("Rollout of 0.2.0 for 64-bit Windows started with Pilot cabinet.").waitFor();
@@ -139,7 +143,7 @@ test("upgrades in the console: add a signed release, start a staged rollout, see
                           VALUES ($1, $2, $3, 'standalone', 'active', '0.1.0', SYSUTCDATETIME())`, [cab[name], site, name]);
     }
     const scoped = await startRollout(db.app, adaId, {
-      version: "0.2.0", architecture: "windows-x64", pilotCabinetId: cab["Back office"]!,
+      version: "0.2.0", architecture: "windows-x64", pilotCabinetIds: [cab["Back office"]!],
       successRatePercent: 95, failureLimitPercent: 5, target: { kind: "site", id: site },
       batches: [{ cabinets: 1 }, { percent: 25 }, { cabinets: 1 }],
     }, null);

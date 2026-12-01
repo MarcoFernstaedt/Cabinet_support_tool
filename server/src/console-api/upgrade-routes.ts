@@ -15,7 +15,7 @@ import { consoleBodies } from "../contracts.js";
 import { Refused } from "../services/errors.js";
 import { isArchitecture, type Architecture } from "../services/package-architecture.js";
 import { addRelease, isVersion, listReleases, receiveReleasePackage } from "../services/releases.js";
-import { changeRollout, rolloutsInScope, rolloutTargets, setInOffice, startPackageRollout, startRollout, upgradeCandidates, type RolloutTarget } from "../services/rollouts.js";
+import { changeRollout, listRollouts, rolloutTargets, setInOffice, startPackageRollout, startRollout, upgradeCandidates, type RolloutTarget } from "../services/rollouts.js";
 import { abilitiesOf, grantedClients } from "../services/grants.js";
 import { needsApproval, requestApproval } from "../services/approvals.js";
 import { id } from "./fleet-routes.js";
@@ -68,10 +68,10 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     return grantedClients(o.pool, { userId: u.userId, role: u.role }, "runRollouts");
   };
 
-  app.get("/api/admin/rollouts", async request => rolloutsInScope(o.pool, await rolloutScope(request)));
+  app.get("/api/admin/rollouts", async request => listRollouts(o.pool, await rolloutScope(request)));
 
   app.get("/api/admin/rollouts/:id", async request => {
-    const rollout = (await rolloutsInScope(o.pool, await rolloutScope(request))).find(r => r.id === id(request));
+    const [rollout] = await listRollouts(o.pool, await rolloutScope(request), id(request));
     if (!rollout) throw new Refused("not_found", 404, "no such rollout");
     return { ...rollout, targets: await rolloutTargets(o.pool, rollout.id) };
   });
@@ -79,7 +79,7 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
   app.post("/api/admin/rollouts", async (request, reply) => {
     const u = await asRolloutRunner(request);
     const b = consoleBodies.rolloutStart.parse(request.body);
-    const req = { version: b.version, architecture: b.architecture, pilotCabinetId: b.pilotCabinetId.toLowerCase(),
+    const req = { version: b.version, architecture: b.architecture, pilotCabinetIds: b.pilotCabinetIds.map(x => x.toLowerCase()),
       successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches };
     const person = { userId: u.userId, role: u.role };
     if (await needsApproval(o.pool, person, "change", req.target))
@@ -90,7 +90,7 @@ export async function upgradeRoutes(app: FastifyInstance, o: ConsoleApiOptions &
   app.post("/api/admin/package-rollouts", async (request, reply) => {
     const u = await asRolloutRunner(request);
     const b = consoleBodies.packageRolloutStart.parse(request.body);
-    const req = { packageId: b.packageId.toLowerCase(), pilotCabinetId: b.pilotCabinetId.toLowerCase(),
+    const req = { packageId: b.packageId.toLowerCase(), pilotCabinetIds: b.pilotCabinetIds.map(x => x.toLowerCase()),
       successRatePercent: b.successRatePercent, failureLimitPercent: b.failureLimitPercent, target: b.target as RolloutTarget | undefined, batches: b.batches };
     const person = { userId: u.userId, role: u.role };
     if (await needsApproval(o.pool, person, "change", req.target))

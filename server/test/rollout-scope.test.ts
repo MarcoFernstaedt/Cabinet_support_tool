@@ -56,7 +56,7 @@ async function fleet(clients: number[][]): Promise<{ clients: string[]; sites: s
   return out;
 }
 const start = (version: string, pilot: string, over: Partial<RolloutRequest> = {}) =>
-  startRollout(db.app, admin, { version, architecture: X64, pilotCabinetId: pilot, successRatePercent: 100, failureLimitPercent: 0, ...over }, null);
+  startRollout(db.app, admin, { version, architecture: X64, pilotCabinetIds: [pilot], successRatePercent: 100, failureLimitPercent: 0, ...over }, null);
 const succeed = async (cabinet: string, version: string) => { await offerFor(db.app, cabinet, "0.1.0"); await recordUpgradeStatus(db.app, cabinet, { version, fromVersion: "0.1.0", outcome: "succeeded", message: "ok" }); };
 const rollout = async (id: string) => (await listRollouts(db.app)).find(r => r.id === id)!;
 const stop = (id: string) => changeRollout(db.app, admin, id, "stop", null);
@@ -142,7 +142,7 @@ test("what a rollout is refused for: a canary outside its target, a client, site
   await assert.rejects(start("0.9.0", inA!, { batches: Array.from({ length: 9 }, () => ({ cabinets: 1 })) }), refusedWith("invalid_request"));
   assert.equal((await db.app.query("SELECT 1 FROM rollouts WHERE state IN ('running', 'paused')")).rowCount, 0, "nothing was started by any of them");
 
-  const body = { version: "0.9.0", architecture: X64, pilotCabinetId: inA!, successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) };
+  const body = { version: "0.9.0", architecture: X64, pilotCabinetIds: [inA!], successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) };
   assert.equal(consoleBodies.rolloutStart.is({ ...body, target: { kind: "site", id: f.sites[0]![0]! }, batches: [{ percent: 25 }] }), true);
   for (const bad of [
     { target: { kind: "region", id: f.sites[0]![0]! } }, { target: { kind: "site" } }, { target: { kind: "fleet", id: f.sites[0]![0]! } },

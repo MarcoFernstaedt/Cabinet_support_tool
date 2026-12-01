@@ -219,7 +219,7 @@ async function main(argv: string[]): Promise<void> {
         return;
       case "rollout start": {
         if (!rest[0] || !values.pilot) throw new Refused("usage", 2, USAGE);
-        const id = await startRollout(pool, await authorize(values.as, "admin", values.code), { version: rest[0], architecture: architecture(), pilotCabinetId: values.pilot.toLowerCase(),
+        const id = await startRollout(pool, await authorize(values.as, "admin", values.code), { version: rest[0], architecture: architecture(), pilotCabinetIds: [values.pilot.toLowerCase()],
           successRatePercent: Number(values.success ?? "95"), failureLimitPercent: Number(values.failure ?? "5") }, null);
         console.log(id);
         return;

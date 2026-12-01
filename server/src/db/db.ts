@@ -323,6 +323,12 @@ export async function lock(db: Queryable, name: string): Promise<void> {
   }
 }
 
+export async function tryLock(db: Queryable, name: string): Promise<boolean> {
+  const r = await db.query<{ r: number }>(`DECLARE @r int; EXEC @r = sp_getapplock @Resource = $1, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
+                                           SELECT @r AS r;`, [name]);
+  return (r.rows[0]?.r ?? -1) >= 0;
+}
+
 export interface AuditEntry {
   actorKind: "user" | "agent" | "system";
   actorId: string;

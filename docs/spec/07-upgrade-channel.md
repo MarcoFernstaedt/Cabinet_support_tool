@@ -93,12 +93,13 @@ Agents refuse older versions by default. A rollback is published as a new signed
 
 ## Staged rollout
 
-- Batch 1: one cabinet
+- Batch 1: the canaries, one to twenty cabinets the person names (decision-log D166). Every one must succeed before batch 2 starts;
+  a failure, a refusal or a skip pauses the rollout, naming the cabinet, and an offline canary is waited for, never skipped.
 - Batch 2: the in-office cabinets
 - Batch 3: a small slice of the field, around 5 percent
 - Batch 4: everyone else
 - **A target and set batches** (decision-log D161, built for agent releases):
-  - a rollout can be for a client, a site or chosen cabinets, and the first cabinet must be one of them;
+  - a rollout can be for a client, a site or chosen cabinets, and every canary must be one of them;
   - its batches after the first can be set as a number of cabinets or a share of the rest, in-office cabinets first, with what is
     left as one more batch, up to ten in all. Without them the four batches above apply, to the target only.
 - **Software-library packages** (decision-log D164): an approved package rolls out the same way, with the same target, canary,
@@ -108,7 +109,14 @@ Agents refuse older versions by default. A rollback is published as a new signed
   - a rollout gets a target (one cabinet, chosen cabinets, a site or a client), a canary first batch, and later batches the person
     sets, and library packages roll out the same way;
   - starting one becomes a permission an Admin can grant. The rules below stay.
-- Each batch must reach a set success rate before the next starts. Any failure above the limit pauses the rollout automatically.
+- **Sync cabinets first** (decision-log D172): a sync cabinet is never in a later batch than its satellites, and a satellite is sent
+  nothing until its sync cabinet in the same rollout has succeeded and is in contact again. A satellite whose sync cabinet failed is
+  skipped, saying why. A satellite canary whose sync cabinet is in the rollout needs that sync cabinet as a canary too. A sync cabinet
+  outside the rollout holds nothing.
+- **One change per sync group** (D172): a cabinet is not sent a change while another rollout has one in flight to its sync cabinet or
+  one of that sync cabinet's satellites.
+- Each batch must reach a set success rate before the next starts. Any failure above the limit pauses the rollout automatically, and
+  so does a batch that has nothing left to hear from and ended below its rate.
 - A rollout completes once its last batch reaches the rate and no offer in any batch is still open. Cabinets still waiting then are closed as skipped, so none is left pending ([open decisions](09-open-decisions.md), "Thresholds").
 
 ## Changing the signing key

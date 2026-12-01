@@ -577,7 +577,7 @@ test("a Tier 1 granted Run rollouts who starts a package rollout gets an approva
   await db.app.query(`INSERT INTO packages (id, name, version, vendor, type, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
                       VALUES ($1, $2, '1.0.0', 'Vendor', 'driver', 'approved', $3, 1000, 'CN=Vendor', $4, $5, SYSUTCDATETIME())`,
     [packageId, `Reader ${packageId.slice(0, 6)}`, "cd".repeat(32), uploader.id, boss.id]);
-  const body = { packageId, pilotCabinetId: cabinetId, successRatePercent: 100, failureLimitPercent: 0, target: { kind: "site", id: siteId }, reason: "ICU reader drops" };
+  const body = { packageId, pilotCabinetIds: [cabinetId], successRatePercent: 100, failureLimitPercent: 0, target: { kind: "site", id: siteId }, reason: "ICU reader drops" };
   const started = await call("POST", "/api/admin/package-rollouts", { ...body, stepUpToken: await stepUp(t1, cookie, "rollout.start", "fleet", body) }, cookie);
   assert.equal(started.status, 202, JSON.stringify(started.body));
   const approvalId = started.body.approvalId as string;

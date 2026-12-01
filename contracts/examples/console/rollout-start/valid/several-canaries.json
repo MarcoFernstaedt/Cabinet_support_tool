@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "architecture": "windows-x64",
+  "pilotCabinetIds": [
+    "3fa85f64-5717-4562-b3fc-2c963f66a000",
+    "3fa85f64-5717-4562-b3fc-2c963f66a001",
+    "3fa85f64-5717-4562-b3fc-2c963f66a002"
+  ],
+  "successRatePercent": 95,
+  "failureLimitPercent": 5,
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "target": {
+    "kind": "site",
+    "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+  }
+}

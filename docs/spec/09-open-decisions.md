@@ -1112,3 +1112,12 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
   who targets a whole client or the fleet waits too.
 - **An Admin's own work does not wait:** a one-Admin deployment would otherwise deadlock, and it already takes a
   code, a canary and the automatic pause.
+
+## The batch engine's first part (plan section 3, 2026-12-01, decided)
+
+Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D172.
+- **A satellite canary whose sync cabinet is outside the rollout** is allowed. The plan refused it, but that would make a one-cabinet
+  job on a satellite impossible, and a sync cabinet outside the rollout is not being changed.
+- **"Back" after a sync cabinet's change** means in contact again, until plan section 5 reports which services must be running.
+- **A batch that ends below its rate** with a new failure pauses, and a resume accepts it, instead of waiting for good.
+- **Sync first** applies to agent upgrades and library packages; fleet jobs keep sync last until the owner moves them.

@@ -1,0 +1,13 @@
+{
+  "packageId": "3f2504e0-4f89-41d3-9a0c-0305e82c3310",
+  "pilotCabinetIds": [],
+  "successRatePercent": 95,
+  "failureLimitPercent": 5,
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "target": {
+    "kind": "cabinets",
+    "cabinetIds": [
+      "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+    ]
+  }
+}
