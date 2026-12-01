@@ -6,6 +6,59 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D173. Actions: an Admin builds a support task from fixed operations, and a second Admin signs it (2026-12-01)
+
+Plan section 2.1. Running actions (2.2) is the next PR. This PR also carries the review fix for #366 (D172), which reached that
+branch just after it merged: a stopped rollout's change still in flight keeps its sync group busy, and `--pilot` can be repeated.
+
+**What is built:**
+- **Admin › Actions** lists every action with its version, derived risk, state and who built and signed it.
+- **The builder:** a name, a description, up to eight typed parameters and up to ten steps.
+  - Each step picks an operation, grouped into reads and changes with each change's risk shown.
+  - Each field is fixed or taken from a parameter; only parameters of a fitting kind are offered.
+  - Steps move up and down, and the page shows the risk the steps will have.
+- **The server checks everything** (`services/actions.ts`):
+  - the operation is one an action may use;
+  - every bound parameter exists and every declared one is used;
+  - a service, adapter or package field takes only that kind of parameter, and an adapter is never fixed;
+  - each step fits its operation's own schema with every possible value of each parameter;
+  - a fixed package is an approved library package.
+  Each refusal names the step and the value (`invalid_action`).
+- **Risk is derived:** high where the single-cabinet path asks for a code (`needsCode`), a change where it asks for a click,
+  otherwise read only. The action takes its highest step's. A body that declares a risk is refused by the contract.
+- **Signing:** a second Admin signs or rejects with a reason and a code bound to that decision (`action.decide`). A new version
+  takes over only once signed; the old one is then superseded. Retiring takes a code (`action.retire`). Names are unique among
+  signed actions, whatever the letter case, held by a filtered unique index as well as the check.
+- **The builder's fields come from the contracts.** The server reads each operation's parameter schema and serves the field list
+  (`/api/admin/actions/catalog`), so the console holds no copy of the catalog.
+- Migration `0049_actions`: one row per version, grouped by series; at most one signed version per series.
+
+**Different from the plan, and why:**
+- **No per-step fleet-wide declaration.** Decision 1 already stops every change at one client, so fleet-wide simply means read only.
+- **Not offered yet:** a fixed IP address, ending a process, a structured firewall rule, firewall restore, and uninstalling an
+  update or a driver. They need a value one cabinet has or a structure the builder does not edit, and stay on the cabinet's pages.
+- **Only Admins see actions** until 2.2 adds the runners' view.
+- **Values are tried one parameter at a time**, not in every combination, so the check stays linear. A combination that is wrong
+  only together is refused when the action runs, where the real values are checked against the operation's schema, and again
+  by the agent.
+- **No pruning:** Admins write a handful of rows, and each version must stay readable for the runs that will name it.
+
+**Proof:**
+- `server/test/actions.test.ts`, five tests. Each was shown red with one piece reverted:
+  - the risk derivation;
+  - checking every parameter value;
+  - the no-self-signing check;
+  - superseding the old version;
+  - the name check;
+  - the fixed-adapter refusal;
+  - the allowed-operation list;
+  - the Admin-only routes.
+- `console/test/actions.test.ts`, four tests of the builder's body, fitting parameters, preview and round trip.
+- `server/test/console-actions-e2e.test.ts`: one Admin builds an action by clicking (parameters, steps, binding, reordering), and
+  a second Admin signs it in the browser with a reason and a code.
+
+---
+
 ## D172. One batch engine: several canaries that must all succeed, sync cabinets first, one change per sync group (2026-12-01)
 
 Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), which is closed unmerged (the owner's choice, 2026-12-01).

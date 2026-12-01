@@ -14,6 +14,7 @@
 export type Placement = "platform" | "directory" | "client";
 
 export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
+  actions: "platform",
   agent_releases: "platform",
   alerts: "client",
   approval_requests: "platform",

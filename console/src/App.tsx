@@ -23,6 +23,7 @@ import { FleetDifferenceGroup, FleetDifferences } from "./pages/FleetDifferences
 import { Account } from "./pages/Account";
 import { FixQueue } from "./pages/Fixes";
 import { ApprovalDetail, ApprovalQueue } from "./pages/Approvals";
+import { ActionDetail, Actions } from "./pages/admin/Actions";
 import { AlertsPage } from "./pages/alerts/Alerts";
 import { IssuesPage } from "./pages/alerts/Issues";
 import { TriagePage } from "./pages/Triage";
@@ -107,6 +108,8 @@ function Pages({ onTour }: { onTour: () => void }) {
   if (match("/admin/approved-apps", path)) return <ApprovedApps />;
   if (match("/admin/audit", path)) return <AuditLog />;
   if (match("/admin/software", path)) return <SoftwareLibrary />;
+  if (match("/admin/actions", path)) return <Actions />;
+  if ((m = match("/admin/actions/:id", path))) return <ActionDetail key={m.id} id={m.id!} />;
   if (match("/admin/upgrades", path)) return <Upgrades />;
   if ((m = match("/admin/upgrades/:id", path))) return <RolloutDetail id={m.id!} />;
   if (match("/admin/users", path)) return <Users />;

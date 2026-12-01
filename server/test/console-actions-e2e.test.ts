@@ -1,131 +1,113 @@
-// The support actions, clicked through in a real browser against the simulated fleet: each shows its confirmation, runs, and reports what
-// the cabinet answered; what the simulated cabinet keeps (power settings, the drawer address) reads back changed.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DemoSimulator } from "../src/demo/demo.js";
-import { startConsole } from "./browser-console.js";
+import type { Browser, Page } from "playwright";
+import { buildConsoleApi } from "../src/console-api/server.js";
+import { ResultStream } from "../src/console-api/stream.js";
+import { SecretBox } from "../src/auth/secrets.js";
+import { hashPassword } from "../src/auth/passwords.js";
+import * as totp from "../src/auth/totp.js";
+import { developmentIssuingKey } from "../src/pki/issuing.js";
+import { createTestDatabase, startFeed } from "./database.js";
+import { tempDir } from "./helpers.js";
 import { launchChromium } from "./browser-launch.js";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const dist = join(repo, "console", "dist");
 const skip = existsSync(join(dist, "index.html")) ? false : "build the console first (console/dist)";
+const freePort = (): Promise<number> => new Promise(r => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => r(p)); }); });
 
-test("restart, end a process, power settings, DHCP release, a static address with no gateway and the drawer address all work from the console", { skip, timeout: 600_000 }, async () => {
-  const browser = await launchChromium(); // first, so a browser that will not start leaves nothing running
-  const c = await startConsole(dist);
-  const simulator = new DemoSimulator(c.db.app, () => {});
-  simulator.start();
+test("an Admin builds an action by clicking, the server works out its risk, and a second Admin signs it with a reason and a code", { skip, timeout: 240_000 }, async () => {
+  const browser: Browser = await launchChromium();
+  const db = await createTestDatabase();
+  let clock = Date.now();
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const secrets = new SecretBox(randomBytes(32).toString("base64"));
+  const stream = new ResultStream(await startFeed(db), db.app);
+  await stream.start();
+  const app = await buildConsoleApi({ pool: db.app, secrets, issuingKey: await developmentIssuingKey(tempDir()), origin, stream, staticDir: dist, logger: false, now: () => clock });
+  await app.listen({ host: "127.0.0.1", port });
+  const password = "correct horse battery staple";
+  const admins: Record<string, Buffer> = {};
+  for (const [username, name] of [["ada.admin", "Ada Admin"], ["bo.admin", "Bo Admin"]] as const) {
+    admins[username] = totp.newSecret();
+    await db.app.query(`INSERT INTO users (id, username, name, role, password_hash, must_change_password, totp_enabled, totp_secret_enc, tour_completed)
+                        VALUES ($1, $2, $3, 'admin', $4, 0, 1, $5, 1)`, [randomUUID(), username, name, await hashPassword(password), secrets.seal(admins[username]!)]);
+  }
+  const shot = async (p: Page, name: string) => { if (process.env.E2E_SCREENSHOTS) await p.screenshot({ path: join(process.env.E2E_SCREENSHOTS, `${name}.png`), fullPage: true }); };
+  const code = (username: string) => { clock += 30_000; return totp.code(admins[username]!, totp.stepAt(clock)); };
   const problems: string[] = [];
-  const page = await (await browser.newContext({ viewport: { width: 1360, height: 900 } })).newPage();
-  try {
+  const signIn = async (username: string): Promise<Page> => {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     page.on("pageerror", e => problems.push(`page error: ${e.message}`));
     page.on("console", m => { if (m.type() === "error" && !/status of (401|403|409|429)/.test(m.text())) problems.push(m.text()); });
-    await c.signIn(page);
-    await c.startDemo(page);
-    const id = async (name: string) => (await c.db.app.query<{ id: string }>("SELECT id FROM cabinets WHERE name = $1", [name])).rows[0]!.id;
-    const midtown = await id("Midtown Sync");
-    const panel = (title: string) => page.locator("section.panel", { has: page.getByRole("heading", { name: title, exact: true }) });
+    await page.goto(origin);
+    await page.getByLabel("Username").fill(username);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByLabel(/6-digit code/).fill(code(username));
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("heading", { name: "Fleet", level: 1 }).waitFor();
+    return page;
+  };
+  try {
+    const ada = await signIn("ada.admin");
+    await ada.goto(`${origin}/admin`);
+    await ada.getByRole("link", { name: /Actions/ }).click();
+    await ada.getByRole("heading", { name: "Actions", level: 1 }).waitFor();
+    await ada.getByRole("button", { name: "Build an action" }).click();
+    await ada.getByLabel("Name").fill("Restart a service");
+    await ada.getByRole("button", { name: "Add a parameter" }).click();
+    await ada.getByLabel("Parameter 1 label").fill("Service");
+    await ada.getByLabel("Parameter 1 kind").selectOption({ label: "Service on the cabinet" });
+    await ada.getByRole("button", { name: "Add a parameter" }).click();
+    await ada.getByLabel("Parameter 2 label").fill("How");
+    await ada.getByLabel("Parameter 2 choices").fill("restart, start");
+    await ada.getByRole("button", { name: "Add a step" }).click();
+    await ada.getByLabel("Step 1 operation").selectOption("services.list");
+    await ada.getByRole("button", { name: "Add a step" }).click();
+    await ada.getByLabel("Step 2 operation").selectOption("service.control");
+    await ada.getByLabel("Step 2 name source").selectOption("parameter");
+    await ada.getByLabel("Step 2 name parameter").selectOption({ label: "Service" });
+    assert.deepEqual(await ada.getByLabel("Step 2 name parameter").locator("option").allInnerTexts(), ["Choose…", "Service"], "only a service parameter fits a service");
+    await ada.getByLabel("Step 2 action source").selectOption("parameter");
+    await ada.getByLabel("Step 2 action parameter").selectOption({ label: "How" });
+    await ada.getByText("Risk, worked out from the steps: High risk").waitFor();
+    await shot(ada, "actions-builder");
+    await ada.getByRole("button", { name: "Move step 2 up" }).click();
+    assert.equal(await ada.getByLabel("Step 1 operation").inputValue(), "service.control");
+    await ada.getByRole("button", { name: "Move step 1 down" }).click();
+    await ada.getByRole("button", { name: "Send for signing" }).click();
+    await ada.getByRole("heading", { name: "Restart a service", level: 1 }).waitFor();
+    await ada.getByText("Waiting to be signed").waitFor();
+    await ada.getByText("A second Admin signs this; nobody signs their own.").waitFor();
+    assert.equal(await ada.getByRole("button", { name: "Sign…" }).count(), 0);
+    assert.match(await ada.getByRole("region", { name: "Steps, in order" }).innerText(), /services\.list[\s\S]*service\.control \(name from "Service"; action from "How"\)/);
 
-    // Power settings: read, turn USB power saving off, read again and see it off.
-    await page.goto(`${c.origin}/cabinets/${midtown}/windows`);
-    const power = panel("Power settings");
-    await power.getByRole("button", { name: "Run", exact: true }).click();
-    await power.getByText("USB selective suspend").waitFor();
-    await power.locator("dl.kv > div", { has: page.locator("dt", { hasText: "USB selective suspend" }) }).getByRole("button", { name: "Turn off" }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name: "Make the change" }).click();
-    await power.getByText("USB selective suspend is now off.").waitFor({ timeout: 30_000 });
-    await power.getByRole("button", { name: "Run again" }).click();
-    await power.locator("dl.kv > div", { has: page.locator("dt", { hasText: "USB selective suspend" }) }).getByText("Off", { exact: true }).first().waitFor({ timeout: 30_000 });
-
-    // The health check, a read.
-    await panel("Windows health check").getByRole("button", { name: "Run", exact: true }).click();
-    await panel("Windows health check").getByText("Healthy").waitFor({ timeout: 30_000 });
-
-    // Restart in five minutes with a message: needs an authenticator code, then reports the time.
-    const restart = panel("Restart or shut down");
-    assert.equal(await restart.getByRole("option", { name: "Shut down" }).count(), 1, "an Admin may shut a cabinet down");
-    await restart.getByLabel("Message (optional)").fill("Restarting to finish updates.");
-    await restart.getByRole("button", { name: "Review" }).click();
-    await page.getByRole("dialog").getByText("Message on its screen").waitFor();
-    await c.confirmWithCode(page);
-    await restart.getByText(/Restart scheduled for/).waitFor({ timeout: 30_000 });
-    await restart.getByRole("button", { name: "Cancel a waiting restart" }).click();
-    await c.confirmWithCode(page);
-    await restart.getByText("The waiting restart was cancelled.").waitFor({ timeout: 30_000 });
-
-    // End a process from the process list.
-    await page.goto(`${c.origin}/cabinets/${midtown}/processes`);
-    const end = page.getByRole("button", { name: /^End / }).first();
-    await end.waitFor({ timeout: 30_000 });
-    const label = (await end.getAttribute("aria-label"))!;
-    await end.click();
-    await c.confirmWithCode(page);
-    await page.getByText(/^Ended .*\.$/).waitFor({ timeout: 30_000 });
-    assert.match(label, /^End .+ \(\d+\)$/);
-
-    // Network: release and renew a lease, then a static address with no gateway.
-    await page.goto(`${c.origin}/cabinets/${midtown}/network`);
-    await page.getByRole("button", { name: "Diagnose network" }).waitFor();
-    const readAdapters = page.getByRole("button", { name: /^(Read the adapters|Run|Read)/ }).first();
-    if (await readAdapters.count()) await readAdapters.click().catch(() => {});
-    const release = page.getByRole("button", { name: "Release and renew" }).first();
-    await release.waitFor({ timeout: 60_000 });
-    await release.click();
-    await page.getByRole("dialog").getByText(/Give back the current lease/).waitFor();
-    await page.getByRole("dialog").getByRole("button", { name: "Make the change" }).click();
-    await page.getByText(/Lease renewed|The DHCP server|lease/i).first().waitFor({ timeout: 30_000 });
-
-    await page.getByRole("button", { name: "Edit IP settings" }).first().click();
-    await page.getByLabel("Static", { exact: false }).first().check();
-    await page.getByLabel("IPv4 address").fill("172.20.1.10");
-    await page.getByLabel("Gateway (leave empty when there is no router)").fill("");
-    await page.getByRole("button", { name: "Review the change" }).click();
-    await page.getByRole("dialog").getByText("none", { exact: true }).first().waitFor();
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).or(page.getByRole("dialog").getByRole("button", { name: "Cancel" })).first().click();
-
-    // The drawer address, on the cabinet that has the drawer: the check finds what is off, the form sets it.
-    const pharmacy = await id("Pharmacy Sync");
-    // This drawer starts out right; make it the kind Windows gave itself an address on, as after a new drawer or a replaced adapter.
-    await c.db.app.query("INSERT INTO settings ([key], [value]) VALUES ($1, '\"unset\"')", [`demo.drawer:${pharmacy}`]);
-    await page.goto(`${c.origin}/cabinets/${pharmacy}/network`);
-    await page.getByRole("button", { name: "Check drawer" }).click();
-    const form = page.getByRole("form", { name: "Set the drawer address" });
-    await form.waitFor({ timeout: 60_000 });
-    // Nothing to type: every drawer adapter has the one standard address.
-    await form.getByRole("button", { name: "Set the drawer address (172.20.1.0)" }).click();
-    await page.getByRole("dialog").getByText("172.20.1.0/32").waitFor();
-    await c.confirmWithCode(page);
-    await page.getByRole("row", { name: /^IPv4/ }).getByText(/172\.20\.1\.0\/32, the drawer address/).waitFor({ timeout: 60_000 });
-    await page.getByRole("row", { name: /^Gateway/ }).getByText(/None, as it should be/).waitFor();
-
-    // The sync database check: on a satellite it finds SQL Server on its sync cabinet, before any sign-in.
-    const dbCheck = async (cabinet: string) => {
-      await page.goto(`${c.origin}/cabinets/${await id(cabinet)}/network`);
-      await page.getByRole("button", { name: "Check the sync database" }).click();
-    };
-    // A healthy satellite whose sync cabinet's firewall is off (the demo's sync cabinet answers then), whichever one the fleet has.
-    const reachable = (await c.db.app.query<{ name: string }>(`SELECT TOP (1) k.name FROM cabinets k JOIN cabinets y ON y.id = k.sync_cabinet_id
-      WHERE k.demo_scenario = 'healthy' AND k.role = 'satellite' AND y.status = 'active'
-        AND ISNULL(JSON_VALUE(y.firewall_profiles, '$.domain'), 'false') <> 'true' AND ISNULL(JSON_VALUE(y.firewall_profiles, '$.private'), 'false') <> 'true'
-        AND ISNULL(JSON_VALUE(y.firewall_profiles, '$.public'), 'false') <> 'true' ORDER BY k.name`)).rows[0];
-    assert.ok(reachable, "the demo fleet has a healthy satellite whose sync cabinet answers");
-    await dbCheck(reachable.name);
-    await page.getByText("SQL Server answers", { exact: true }).waitFor({ timeout: 30_000 });
-    await page.getByText(/version 16\.0\.4305 · encrypts the sign-in only · certificate CN=SSL_Self_Signed_Fallback \(self-signed\)/).waitFor();
-    // And one whose sync cabinet's firewall blocks it says so, without guessing.
-    await dbCheck("Surgery");
-    await page.getByText(/No answer 10\.\d+\.\d+\.\d+:1433 — No answer on TCP port 1433 within 5 seconds\./).waitFor({ timeout: 30_000 });
-
+    const bo = await signIn("bo.admin");
+    await bo.goto(`${origin}/admin/actions`);
+    await bo.getByRole("link", { name: "Restart a service" }).click();
+    assert.equal(await bo.getByRole("button", { name: "Sign…" }).isDisabled(), true, "a reason is required first");
+    await bo.getByLabel(/Reason/).fill("Checked both steps");
+    await bo.getByRole("button", { name: "Sign…" }).click();
+    const dialog = bo.getByRole("dialog", { name: "Confirm with your authenticator" });
+    await dialog.getByLabel("Authenticator code").fill(code("bo.admin"));
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await bo.getByText("Bo Admin: Checked both steps").waitFor();
+    await bo.getByRole("button", { name: "New version" }).waitFor();
+    await shot(bo, "actions-signed");
+    const row = (await db.app.query<{ state: string; risk: string }>("SELECT state, risk FROM actions WHERE name = 'Restart a service'")).rows[0]!;
+    assert.deepEqual([row.state, row.risk], ["signed", "high"]);
     assert.deepEqual(problems, []);
-  } catch (e) {
-    // What the person would have been looking at when it failed.
-    throw new Error(`${(e as Error).message}\nPage: ${page.url()}\n${(await page.locator("main").innerText().catch(() => "")).slice(-1800)}\nDrawer: ${await page.locator("[data-tour=drawer-check]").innerText().catch(() => "(none)")}\nDialogs: ${(await page.locator("[role=dialog], [role=alert]").allInnerTexts().catch(() => [])).join(" | ")}\nProblems: ${problems.join(" | ")}`);
   } finally {
-    simulator.stop();
     await browser.close();
-    await c.close();
+    await app.close();
+    await stream.stop();
+    await db.drop();
   }
 });

@@ -1121,3 +1121,16 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
 - **"Back" after a sync cabinet's change** means in contact again, until plan section 5 reports which services must be running.
 - **A batch that ends below its rate** with a new failure pauses, and a resume accepts it, instead of waiting for good.
 - **Sync first** applies to agent upgrades and library packages; fleet jobs keep sync last until the owner moves them.
+
+## Building and signing actions (plan section 2.1, 2026-12-01, decided)
+
+Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D173.
+- **Risk follows the single-cabinet confirmation:** high where a code is asked, a change where a click is asked. A step's bound
+  arguments can only raise it; none of today's operations needs more than that.
+- **Fleet-wide means read only.** The plan has each destructive step declare whether it may run fleet-wide, but the owner's
+  decision 1 already stops every change at one client, so no per-step declaration is kept.
+- **Not offered in an action yet:** a fixed IP address, ending a process, a structured firewall rule, firewall restore, and
+  uninstalling an update or a driver. Each needs a value one cabinet has or a structure the builder does not edit; they stay
+  on the cabinet's own pages.
+- **Only Admins build and see actions** until running them (plan section 2.2) adds the runners' view.
+

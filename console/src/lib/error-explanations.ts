@@ -711,6 +711,16 @@ const codeExplanations: Record<string, Explanation> = {
     detail: "One of the canaries is not one of the cabinets this rollout is for (its client, site or chosen cabinets). The message names it.",
     fix: "Pick canaries inside the target, or widen the target to include them.",
   },
+  invalid_action: {
+    title: "A step does not fit",
+    detail: "A step of the action does not fit its operation, uses a parameter that does not fit, or uses an operation an action may not use. The message names the step and the value.",
+    fix: "Change that step or parameter and send it again.",
+  },
+  not_signed: {
+    title: "The action is not signed",
+    detail: "Only a signed action can be given a new version or be retired. It may have been replaced or retired meanwhile.",
+    fix: "Reload the action and use its newest signed version.",
+  },
   canary_behind_sync: {
     title: "A satellite canary needs its sync cabinet",
     detail: "A satellite goes only after its sync cabinet, and this satellite's sync cabinet is in the rollout but not among the canaries.",

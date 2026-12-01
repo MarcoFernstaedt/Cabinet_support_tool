@@ -1,0 +1,9 @@
+{
+  "name": "Flush DNS",
+  "steps": [
+    {
+      "operation": "network.flushDns",
+      "params": {}
+    }
+  ]
+}

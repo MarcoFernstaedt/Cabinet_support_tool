@@ -1,0 +1,13 @@
+{
+  "name": "x",
+  "steps": [
+    {
+      "operation": "firewall.setRule",
+      "params": {
+        "rule": {
+          "name": "a"
+        }
+      }
+    }
+  ]
+}
