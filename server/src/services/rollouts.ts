@@ -304,7 +304,12 @@ const MAY_SEND = `NOT EXISTS (SELECT 1 FROM rollout_targets st JOIN cabinets ks 
                     WHERE st.rollout_id = t.rollout_id AND k.role = 'satellite' AND ks.id = k.sync_cabinet_id AND ks.role = 'sync'
                       AND NOT (st.state = 'succeeded' AND ks.last_heartbeat_at >= DATEADD(second, -${OFFLINE_AFTER_MS / 1000}, SYSUTCDATETIME())))
               AND NOT EXISTS (SELECT 1 FROM rollout_targets ot JOIN rollouts orr ON orr.id = ot.rollout_id JOIN cabinets ko ON ko.id = ot.cabinet_id
-                    WHERE orr.id <> t.rollout_id AND orr.state IN ('running', 'paused') AND ot.state = 'offered' AND ${groupOf("ko")} = ${groupOf("k")})`;
+                    WHERE orr.id <> t.rollout_id AND ot.state = 'offered' AND ${groupOf("ko")} = ${groupOf("k")}
+                      AND (orr.state IN ('running', 'paused')
+                        OR EXISTS (SELECT 1 FROM commands cm WHERE cm.id = ot.command_id
+                                     AND ((cm.status = 'queued' AND cm.expires_at > SYSUTCDATETIME())
+                                       OR (cm.status = 'delivered' AND cm.expires_at > DATEADD(minute, -${OUTCOME_TIMEOUT_MINUTES}, SYSUTCDATETIME()))))
+                        OR (orr.kind = 'agent' AND ot.offered_at > DATEADD(minute, -${OUTCOME_TIMEOUT_MINUTES}, SYSUTCDATETIME()))))`;
 
 async function claimGroup(db: Queryable, rolloutId: string, cabinetId: string, wait: boolean): Promise<boolean> {
   const group = (await db.query<{ g: string }>(`SELECT LOWER(CONVERT(nvarchar(36), ${groupOf("k")})) AS g FROM cabinets k WHERE k.id = $1`, [cabinetId])).rows[0]?.g;

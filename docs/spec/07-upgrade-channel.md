@@ -114,7 +114,7 @@ Agents refuse older versions by default. A rollback is published as a new signed
   skipped, saying why. A satellite canary whose sync cabinet is in the rollout needs that sync cabinet as a canary too. A sync cabinet
   outside the rollout holds nothing.
 - **One change per sync group** (D172): a cabinet is not sent a change while another rollout has one in flight to its sync cabinet or
-  one of that sync cabinet's satellites.
+  one of that sync cabinet's satellites, including a stopped rollout's install that can still run.
 - Each batch must reach a set success rate before the next starts. Any failure above the limit pauses the rollout automatically, and
   so does a batch that has nothing left to hear from and ended below its rate.
 - A rollout completes once its last batch reaches the rate and no offer in any batch is still open. Cabinets still waiting then are closed as skipped, so none is left pending ([open decisions](09-open-decisions.md), "Thresholds").

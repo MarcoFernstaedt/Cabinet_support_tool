@@ -12,7 +12,7 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
 
 **What is built:**
 - **Canaries** (D166): `pilotCabinetIds`, one to twenty, replaces `pilotCabinetId` in both start bodies, the console and the command
-  line. A repeat in another letter case is refused (`duplicate_row`). Each refusal names the cabinet.
+  line (`--pilot` repeated). A repeat in another letter case is refused (`duplicate_row`). Each refusal names the cabinet.
 - **A canary is never released by being skipped.** Batch 1 advances only when every canary has succeeded. A failure, a refusal or a
   skip in batch 1 pauses the rollout at once, naming the canary, whatever the failure limit. An offline canary is not skipped after
   the offline day; the rollout waits for it. A resume accepts what paused it, as before. `package-rollouts.test.ts` proved the
@@ -26,7 +26,9 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
 - **One change per sync group at a time.** A sync group is a sync cabinet and its linked satellites; any other cabinet is a group of
   its own. A cabinet is not sent a change while another rollout has one in flight in its group. An application lock per group,
   taken before the change is sent, covers two servers deciding at the same moment. A heartbeat never waits for that lock: if the
-  minute's check holds it, the cabinet is offered nothing that time and asks again at its next heartbeat.
+  minute's check holds it, the cabinet is offered nothing that time and asks again at its next heartbeat. "In flight" is the work
+  itself, not the rollout's state: a stopped rollout's install still queued and unexpired, or delivered and not yet answered, and a
+  stopped agent rollout's offer within its 30-minute outcome window, keep the group busy (the owner's review of #366).
 - **A batch that ends below its rate pauses.** With nothing left to hear from and a new failure inside the limit, the batch would
   otherwise wait for good. It now pauses, naming the batch and its count, and a resume accepts it.
 - **The scoped rollout list is one query.** The client scope is applied in SQL before the newest 100 are taken, so a person scoped to
@@ -45,7 +47,7 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
   are already stored, so the column would only repeat them.
 - **Maintenance windows and Windows 10/11 applicability** stay for the plan items that build them (restart windows and the library).
 
-**Proof** (`server/test/batch-engine.test.ts`, twelve tests; each listed red with the named code reverted):
+**Proof** (`server/test/batch-engine.test.ts`, fourteen tests; each listed red with the named code reverted):
 - several canaries: batch 2 waits for both, one failing pauses by name, a resume releases batch 2 (red without the batch 1 rule);
 - the canary list's refusals, each naming the cabinet;
 - an offline agent canary is not skipped after the offline day (red with the offline skip applied to batch 1 again);
@@ -55,6 +57,8 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
 - satellites behind a failed sync cabinet are skipped and the batch pauses below its rate (red without either);
 - an agent rollout and a package rollout never change one sync group at once, in either order (red without the group check);
 - a heartbeat does not wait on a group lock another transaction holds (red when it waits);
+- a stopped rollout's live install, and a stopped agent rollout's recent offer, still hold the group (red keyed on the rollout's state);
+- the command line takes several canaries with a repeated `--pilot` (red with the single-value option);
 - a paused rollout sends nothing; the rate and limit at exact equality, and no batch after an automatic pause;
 - a scoped person sees an older rollout behind 120 newer fleet rollouts (red with the old filter after the newest 100).
 
