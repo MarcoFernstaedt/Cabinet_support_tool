@@ -4,8 +4,9 @@ Approved by the owner on 2026-11-30 (decision-log D167), after an adversarial re
 checking the other's findings against the repository; the refuted claims are recorded at the end) and the owner's
 decisions, which are folded in below and listed under "Decided by the owner".
 
-Status: #355, #356 and #359 are merged (#359 as `773bf59a`). Several canaries in batch 1 (D166, migration `0045`)
-is draft PR #360, taken as it is (decision 2). Item 0, capability reporting, is built (D167, migration `0046`).
+Status: #355, #356 and #359 are merged (#359 as `773bf59a`). Item 0, capability reporting, is built (D167, migration `0046`),
+and so are section 1 for rollouts (D168 to D171) and the first part of section 3 (D172): several canaries (D166, rebuilt from draft #360,
+which is closed unmerged, with no migration), canaries that must succeed, sync cabinets first and one change per sync group.
 About 70 PRs remain in all, one feature each.
 
 ## 0. Capability reporting and the preflight (built, D167)
@@ -249,6 +250,10 @@ Tests:
 - an action with a step the target's agent cannot perform is refused before the first write.
 
 ## 3. One batch engine for actions, packages and agent upgrades
+
+Built so far (D172): several canaries that must all succeed, an offline canary waited for, sync cabinets first for agent upgrades and
+packages, one change per sync group between rollouts, and the scoped rollout list in SQL. Still to build here: the maintenance
+window, applicability by Windows version, and the "kept services running" check (section 5).
 
 **Target and batches:**
 - The target is a cabinet, chosen cabinets, a site, a client or the fleet. **Only agent upgrades, library packages,

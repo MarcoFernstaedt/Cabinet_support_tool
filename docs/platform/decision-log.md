@@ -6,6 +6,60 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D172. One batch engine: several canaries that must all succeed, sync cabinets first, one change per sync group (2026-12-01)
+
+Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), which is closed unmerged (the owner's choice, 2026-12-01).
+
+**What is built:**
+- **Canaries** (D166): `pilotCabinetIds`, one to twenty, replaces `pilotCabinetId` in both start bodies, the console and the command
+  line. A repeat in another letter case is refused (`duplicate_row`). Each refusal names the cabinet.
+- **A canary is never released by being skipped.** Batch 1 advances only when every canary has succeeded. A failure, a refusal or a
+  skip in batch 1 pauses the rollout at once, naming the canary, whatever the failure limit. An offline canary is not skipped after
+  the offline day; the rollout waits for it. A resume accepts what paused it, as before. `package-rollouts.test.ts` proved the
+  opposite (an offline canary released batch 2), so that test now proves this.
+- **Sync cabinets first** (owner decision 3), for agent upgrades and library packages:
+  - the plan puts each sync cabinet in a batch no later than its satellites, for set batches and the default four alike;
+  - a satellite is sent nothing until its sync cabinet in the same rollout has succeeded and is in contact again;
+  - a satellite whose sync cabinet failed or was skipped is skipped, saying why;
+  - a satellite canary whose sync cabinet is in the rollout but not a canary is refused at the start (`canary_behind_sync`).
+  Fleet jobs keep their sync-last rule and its test, as the plan says.
+- **One change per sync group at a time.** A sync group is a sync cabinet and its linked satellites; any other cabinet is a group of
+  its own. A cabinet is not sent a change while another rollout has one in flight in its group. An application lock per group,
+  taken before the change is sent, covers two servers deciding at the same moment. A heartbeat never waits for that lock: if the
+  minute's check holds it, the cabinet is offered nothing that time and asks again at its next heartbeat.
+- **A batch that ends below its rate pauses.** With nothing left to hear from and a new failure inside the limit, the batch would
+  otherwise wait for good. It now pauses, naming the batch and its count, and a resume accepts it.
+- **The scoped rollout list is one query.** The client scope is applied in SQL before the newest 100 are taken, so a person scoped to
+  one client sees that client's rollouts however many newer ones exist. A rollout's page is fetched by its ID with the same filter.
+- **The console** picks canaries one by one into a list, and says "waiting for approval" when the server answers 202 instead of
+  calling it started (the owner's note on `Upgrades.tsx:216`).
+
+**Different from the plan, and why:**
+- **A sync cabinet outside the rollout creates no dependency.** The plan refuses a satellite canary whose sync cabinet is "in a later
+  batch, or outside the target". Refusing the second would make a one-cabinet job on a satellite impossible, which the plan's own
+  test list requires to complete alone. A sync cabinet outside the rollout is not being changed, so nothing waits for it.
+- **"With its kept services running"** waits for the service list (plan section 5). Until then "back" means in contact again.
+- **Serialization is per sync group, between rollouts.** Fleet jobs and actions join it when section 2 builds them.
+- **No separate canary list in the rollout's detail.** #360 returned one, but each target already carries its batch, so it repeated them.
+- **No migration.** #360 added column `pilot_cabinet_ids` (migration 0045). The canaries are the rollout's batch 1 targets, which
+  are already stored, so the column would only repeat them.
+- **Maintenance windows and Windows 10/11 applicability** stay for the plan items that build them (restart windows and the library).
+
+**Proof** (`server/test/batch-engine.test.ts`, twelve tests; each listed red with the named code reverted):
+- several canaries: batch 2 waits for both, one failing pauses by name, a resume releases batch 2 (red without the batch 1 rule);
+- the canary list's refusals, each naming the cabinet;
+- an offline agent canary is not skipped after the offline day (red with the offline skip applied to batch 1 again);
+- a sync cabinet is never planned after its satellites, with an in-office satellite (red with the ordering removed);
+- satellites wait until their sync cabinet succeeded and is back (red without the hold);
+- a satellite canary needs its sync cabinet as a canary, and alone it completes (red without the start check);
+- satellites behind a failed sync cabinet are skipped and the batch pauses below its rate (red without either);
+- an agent rollout and a package rollout never change one sync group at once, in either order (red without the group check);
+- a heartbeat does not wait on a group lock another transaction holds (red when it waits);
+- a paused rollout sends nothing; the rate and limit at exact equality, and no batch after an automatic pause;
+- a scoped person sees an older rollout behind 120 newer fleet rollouts (red with the old filter after the newest 100).
+
+---
+
 ## D171. The rollout pages show a person only the clients they may run rollouts for (2026-11-30)
 
 **What was wrong** (the review of #364): since D168 the rollout list, a rollout's page and the upgrade candidates took
@@ -201,7 +255,7 @@ before and after in one entry.
 
 ## D167. The approved plan, and capability reporting as its first item (2026-11-30)
 
-D166 is draft PR #360 (several canaries), so this entry takes the next number.
+D166 was draft PR #360 (several canaries), so this entry takes the next number; #360 was rebuilt in D172.
 
 **The plan:** the owner approved the revised plan to completion on 2026-11-30 with eleven decisions: fleet-wide targets
 only for upgrades, packages, Windows updates and read-only actions; several canaries (#360); sync first for anything
@@ -271,6 +325,16 @@ is replaced, never appended, so it needs no pruning.
   digest on every heartbeat, the report only after it is asked for, nothing from an agent given no report.
 - **Not built here:** the agent's tests run on Windows CI only. This container's NuGet cannot check package
   revocation, and that check is not relaxed.
+
+---
+
+## D166. Batch 1 can name several canary cabinets (2026-11-30, built 2026-12-01 in D172)
+
+The owner's draft #360, rebuilt in the batch engine PR (D172) and closed unmerged. Agent and package rollouts take one to twenty
+distinct canary cabinet IDs, each one of the cabinets the rollout is for. Batch 1 is exactly those cabinets, and every one must
+succeed before batch 2 starts. A failure or refusal in batch 1 pauses the rollout at once, naming the cabinet. An offline canary
+must return and succeed before the rollout advances; it is never skipped. Later batches use the success rate and failure limit set.
+The list is not stored on its own: it is the rollout's batch 1, so #360's migration 0045 is not needed.
 
 ---
 

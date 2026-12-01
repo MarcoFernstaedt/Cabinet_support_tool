@@ -94,7 +94,7 @@ test("a package rollout leaves out the cabinets that cannot install its type, co
   const pkg = randomUUID();
   await db.app.query(`INSERT INTO packages (id, name, version, vendor, type, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
                       VALUES ($1, 'Reader MSI', '2.0.0', 'Vendor', 'msi', 'approved', $2, 1000, 'CN=Vendor', $3, $4, SYSUTCDATETIME())`, [pkg, "cd".repeat(32), uploader, admin]);
-  const start = (first: string) => startPackageRollout(db.app, admin, { packageId: pkg, pilotCabinetId: first, successRatePercent: 100, failureLimitPercent: 0,
+  const start = (first: string) => startPackageRollout(db.app, admin, { packageId: pkg, pilotCabinetIds: [first], successRatePercent: 100, failureLimitPercent: 0,
     target: { kind: "site", id: siteId } }, null);
   await assert.rejects(start(noMsi!), refusedWith("operation_unsupported"));
   const id = await start(pilot!);
@@ -108,7 +108,7 @@ test("a cabinet whose new report drops the package type during a rollout is skip
   const pkg = randomUUID();
   await db.app.query(`INSERT INTO packages (id, name, version, vendor, type, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
                       VALUES ($1, 'Scanner driver', '3.0.0', 'Vendor', 'driver', 'approved', $2, 1000, 'CN=Vendor', $3, $4, SYSUTCDATETIME())`, [pkg, "ef".repeat(32), uploader, admin]);
-  const id = await startPackageRollout(db.app, admin, { packageId: pkg, pilotCabinetId: pilot!, successRatePercent: 100, failureLimitPercent: 0,
+  const id = await startPackageRollout(db.app, admin, { packageId: pkg, pilotCabinetIds: [pilot!], successRatePercent: 100, failureLimitPercent: 0,
     target: { kind: "site", id: siteId } }, null);
   await reportFor(later!, report({ packageTypes: ["msi"] }));
   const [canary] = (await db.app.query<{ id: string }>("SELECT id FROM commands WHERE bulk_id = $1", [id])).rows;

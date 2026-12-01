@@ -671,7 +671,7 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
       // Compared with the site's time zone and the server's clock only when the zone changed or the clock is, or was, off.
       if (timeCheck) await evaluateTime(o.pool, { cabinetId });
       // A running rollout that has reached this cabinet's batch offers it the release (or notes that it already runs it).
-      const upgrade = (await anyRolloutRunning(o.pool)) ? await transaction(o.pool, c => offerFor(c, cabinetId, heartbeat.agentVersion)) : null;
+      const upgrade = (await anyRolloutRunning(o.pool)) ? await offerFor(o.pool, cabinetId, heartbeat.agentVersion) : null;
       // Server-directed pacing: under load a backlog of events is drained more slowly.
       const p = await pacing.get();
       const eventsPaceMs = overloaded() || o.pool.pending > 0 ? Math.min(60_000, Math.max(p.eventsPaceMs * 4, 10_000)) : p.eventsPaceMs;

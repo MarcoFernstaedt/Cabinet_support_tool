@@ -63,7 +63,7 @@ async function fleet(siteA: number, siteB: number, offline: number[] = []) {
   return { client, siteA: a, siteB: b, a: await make(a, siteA, "A"), b: await make(b, siteB, "B") };
 }
 const start = (packageId: string, pilot: string, over: Partial<PackageRolloutRequest> = {}) =>
-  startPackageRollout(db.app, admin, { packageId, pilotCabinetId: pilot, successRatePercent: 100, failureLimitPercent: 0, ...over }, null);
+  startPackageRollout(db.app, admin, { packageId, pilotCabinetIds: [pilot], successRatePercent: 100, failureLimitPercent: 0, ...over }, null);
 const installs = async (rolloutId: string) => (await db.app.query<{ id: string; cabinet_id: string; params: Record<string, unknown>; issued_by: string }>(
   "SELECT id, cabinet_id, params, issued_by FROM commands WHERE operation = 'package.install' AND bulk_id = $1", [rolloutId])).rows;
 /** What the cabinet's answer does to its command (storeResult's part, which this test does not need the agent for). */
@@ -100,7 +100,7 @@ test("a refusal by the cabinet's own checks pauses the rollout, recorded as refu
   await checkRollouts(db.app);
   const r = await rollout(id);
   assert.equal(r.state, "paused");
-  assert.match(r.pausedReason!, /batch 1 \(One cabinet\)/);
+  assert.match(r.pausedReason!, /canary A0 failed: refused: signature_invalid/);
   const t = (await rolloutTargets(db.app, id)).find(x => x.cabinetId.toLowerCase() === f.a[0]!.toLowerCase())!;
   assert.deepEqual([t.state, t.outcome], ["failed", "refused"]);
   assert.equal((await installs(id)).length, 1, "nothing more was sent");
@@ -109,7 +109,7 @@ test("a refusal by the cabinet's own checks pauses the rollout, recorded as refu
 test("one package rollout at a time, beside an agent rollout; only an approved package; the canary inside the target; and not while writes are paused", async () => {
   const f = await fleet(2, 1);
   const p = await pkg();
-  const agent = await startRollout(db.app, admin, { version: "0.4.0", architecture: "windows-x64", pilotCabinetId: f.b[0]!, successRatePercent: 100, failureLimitPercent: 0 }, null);
+  const agent = await startRollout(db.app, admin, { version: "0.4.0", architecture: "windows-x64", pilotCabinetIds: [f.b[0]!], successRatePercent: 100, failureLimitPercent: 0 }, null);
   const first = await start(p, f.a[0]!, { target: { kind: "site", id: f.siteA } });
   assert.deepEqual([(await rollout(agent)).state, (await rollout(first)).state], ["running", "running"], "a package rollout beside an agent rollout");
   await assert.rejects(start(await pkg(), f.b[0]!), refusedWith("rollout_active"));
@@ -137,7 +137,7 @@ test("a package retired during its rollout is sent no further, and the cabinets 
 });
 
 test("the contract takes a package and the rollout's target and batches, and refuses a release, a raw file or a path in their place", () => {
-  const body = { packageId: randomUUID(), pilotCabinetId: randomUUID(), successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) };
+  const body = { packageId: randomUUID(), pilotCabinetIds: [randomUUID()], successRatePercent: 95, failureLimitPercent: 5, stepUpToken: "A".repeat(43) };
   assert.equal(consoleBodies.packageRolloutStart.is({ ...body, target: { kind: "client", id: randomUUID() }, batches: [{ percent: 10 }] }), true);
   for (const bad of [{ version: "0.4.0" }, { file: "TVqQAAMAAAAE" }, { packageId: "..\\..\\evil.sys" }, { packageId: "'; DROP TABLE packages; --" },
     { target: { kind: "site" } }, { batches: [{ cabinets: 0 }] }, { stepUpToken: undefined }])
@@ -164,23 +164,28 @@ test("no install reaches a later batch when the only canary is skipped by policy
   assert.deepEqual((await installs(id)).map(c => c.cabinet_id.toLowerCase()), [f.a[0]]);
 });
 
-test("an out-of-contact canary still releases the next batch after the offline wait", async () => {
+test("an out-of-contact canary is waited for past the offline day, and the next batch goes only once it is back and has succeeded", async () => {
   const f = await fleet(2, 0, [0]);
   const id = await start(await pkg(), f.a[0]!, { batches: [{ cabinets: 1 }] });
   await db.app.query("UPDATE rollouts SET batch_started_at = DATEADD(hour, -25, SYSUTCDATETIME()) WHERE id = $1", [id]);
   await checkRollouts(db.app);
   const [canary] = await rolloutTargets(db.app, id);
-  assert.deepEqual([canary!.state, canary!.outcome, canary!.message], ["skipped", "offline", "Offline for the whole batch."]);
-  assert.deepEqual((await installs(id)).map(c => c.cabinet_id.toLowerCase()), [f.a[1]]);
+  assert.deepEqual([canary!.state, canary!.outcome], ["pending", null], "a canary is never skipped offline");
+  assert.deepEqual([(await rollout(id)).currentBatch, (await installs(id)).length], [1, 0], "and nothing reaches batch 2");
+  await db.app.query("UPDATE cabinets SET last_heartbeat_at = SYSUTCDATETIME() WHERE id = $1", [f.a[0]]);
+  await checkRollouts(db.app);
+  await answer((await installs(id))[0]!.id, "succeeded");
+  await checkRollouts(db.app);
+  assert.deepEqual((await installs(id)).map(c => c.cabinet_id.toLowerCase()).sort(), [f.a[0]!, f.a[1]!].map(x => x.toLowerCase()).sort());
 });
 
 test("package rollout start refuses a paused client, read-only cabinet, or inactive canary", async () => {
   const f = await fleet(2, 0);
   const p = await pkg();
   const cases = [
-    ["UPDATE clients SET write_paused = 1 WHERE id = $1", f.client, "writes_paused", "writes are paused for this client"],
-    ["UPDATE cabinets SET read_only = 1 WHERE id = $1", f.a[0]!, "read_only_cabinet", "this cabinet was installed read-only"],
-    ["UPDATE cabinets SET status = 'removed' WHERE id = $1", f.a[0]!, "pilot_not_eligible", "the first cabinet must be an active cabinet"],
+    ["UPDATE clients SET write_paused = 1 WHERE id = $1", f.client, "writes_paused", "writes are paused for the client of canary A0"],
+    ["UPDATE cabinets SET read_only = 1 WHERE id = $1", f.a[0]!, "read_only_cabinet", "canary A0 was installed read-only"],
+    ["UPDATE cabinets SET status = 'removed' WHERE id = $1", f.a[0]!, "pilot_not_eligible", "every canary must be an active cabinet"],
   ] as const;
   for (const [sql, id, code, message] of cases) {
     await db.app.query(sql, [id]);
@@ -231,7 +236,7 @@ test("cabinet policy is checked again after the fleet pause check and before que
 test("a start that races past the active package pre-check gets the usual 409 refusal, not a raw error", async t => {
   const f = await fleet(1, 0);
   const packageId = await pkg();
-  const req: PackageRolloutRequest = { packageId, pilotCabinetId: f.a[0]!, successRatePercent: 100, failureLimitPercent: 0 };
+  const req: PackageRolloutRequest = { packageId, pilotCabinetIds: [f.a[0]!], successRatePercent: 100, failureLimitPercent: 0 };
   const query = Tx.prototype.query;
   t.mock.method(Tx.prototype, "query", async function (this: Tx, ...args: Parameters<typeof query>) {
     if (args[0].includes("FROM rollouts WHERE kind = 'package'")) return { rows: [], rowCount: 0 } as never;

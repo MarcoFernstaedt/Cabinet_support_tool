@@ -44,7 +44,7 @@ async function site(cabinets = 2) {
   await db.app.query(`INSERT INTO packages (id, name, version, vendor, type, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
                       VALUES ($1, $2, '2.1.0', 'Vendor', 'driver', 'approved', $3, 1000, 'CN=Vendor', $4, $5, SYSUTCDATETIME())`,
     [pkg, `Scanner driver ${pkg.slice(0, 6)}`, "ab".repeat(32), uploader, admin]);
-  const req: PackageRolloutRequest = { packageId: pkg, pilotCabinetId: ids[0]!, successRatePercent: 100, failureLimitPercent: 0, target: { kind: "site", id: siteId } };
+  const req: PackageRolloutRequest = { packageId: pkg, pilotCabinetIds: [ids[0]!], successRatePercent: 100, failureLimitPercent: 0, target: { kind: "site", id: siteId } };
   return { clientId, siteId, ids, pkg, req };
 }
 async function cabinet(siteId: string, name: string): Promise<string> {

@@ -702,14 +702,19 @@ const codeExplanations: Record<string, Explanation> = {
     fix: "Wait for the current rollout to finish, or pause it first.",
   },
   pilot_not_eligible: {
-    title: "Cabinet cannot join the pilot",
-    detail: "It is offline, or on a version that cannot take part in a staged rollout.",
-    fix: "Bring it online and up to the required version, or pick a different cabinet.",
+    title: "A canary cannot take part",
+    detail: "One of the canaries is not active, or cannot take this release or package. The message names it.",
+    fix: "Pick a different canary, or bring that cabinet up to the required version.",
   },
   pilot_outside_target: {
-    title: "First cabinet is not in the rollout",
-    detail: "The cabinet chosen to go first is not one of the cabinets this rollout is for (its client, site or chosen cabinets).",
-    fix: "Pick a first cabinet inside the target, or widen the target to include it.",
+    title: "A canary is not in the rollout",
+    detail: "One of the canaries is not one of the cabinets this rollout is for (its client, site or chosen cabinets). The message names it.",
+    fix: "Pick canaries inside the target, or widen the target to include them.",
+  },
+  canary_behind_sync: {
+    title: "A satellite canary needs its sync cabinet",
+    detail: "A satellite goes only after its sync cabinet, and this satellite's sync cabinet is in the rollout but not among the canaries.",
+    fix: "Add the sync cabinet as a canary too, or pick a different canary.",
   },
   grant_listed_twice: {
     title: "An ability is listed twice for the same client",

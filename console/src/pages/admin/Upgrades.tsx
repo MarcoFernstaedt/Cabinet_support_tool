@@ -15,7 +15,7 @@ import { useLoad } from "../../lib/useLoad";
 import { Pager, usePaged } from "../../components/Pager";
 import { DEFAULT_INSTALL_ARCHITECTURE, INSTALL_ARCHITECTURES, architectureInfo, type InstallArchitecture } from "../../lib/install-command";
 import { architectureLabel, architectureLine } from "../../lib/architecture";
-import { TARGET_FILTERS, targetBadge, targetNote } from "../../lib/rollout-target";
+import { TARGET_FILTERS, startOutcome, targetBadge, targetNote } from "../../lib/rollout-target";
 
 interface Release { version: string; architecture: string | null; minimumVersion: string; sha256: string; sizeBytes: number; releasedAt: string; notes: string | null; state: string; refusal: string | null;
   keyId: string; addedBy: { id: string; name: string }; addedAt: string }
@@ -25,6 +25,8 @@ interface Rollout { id: string; version: string; architecture: string | null; st
 type RolloutScope = { kind: "fleet" } | { kind: "client" | "site"; id: string } | { kind: "cabinets"; cabinetIds: string[] };
 interface Target { cabinetId: string; cabinet: string; site: string; client: string; batch: number; state: string; fromVersion: string | null; agentVersion: string | null;
   offeredAt: string | null; finishedAt: string | null; outcome: string | null; check: string | null; message: string | null; inOffice: boolean }
+const MAX_CANARIES = 20;
+
 interface Candidate { id: string; name: string; site: string; client: string; architecture: string | null; agentVersion: string | null; inOffice: boolean; online: boolean }
 
 const batchLabel = (batch: number, label?: string) => label || `Batch ${batch}`;
@@ -182,7 +184,7 @@ function AddRelease({ ask, after }: { ask: Ask; after: (t: string, ok?: boolean)
 
 function StartRollout({ releases, candidates, blocked, ask, after }: { releases: Release[]; candidates: Candidate[]; blocked: Rollout | null; ask: Ask; after: (t: string) => void }) {
   const ready = releases.filter(r => r.state === "ready");
-  const [draft, setDraft] = useState({ pick: "", pilot: "", success: "95", failure: "5" });
+  const [draft, setDraft] = useState({ pick: "", pilots: [] as string[], success: "95", failure: "5" });
   const pairs = ready.map(r => ({ key: `${r.version}|${r.architecture ?? "none"}`, release: r }));
   const picked = draft.pick || pairs[0]?.key || "";
   const release = pairs.find(p => p.key === picked)?.release ?? null;
@@ -192,9 +194,11 @@ function StartRollout({ releases, candidates, blocked, ask, after }: { releases:
   // 64-bit agent: 64-bit is the only build that has ever shipped (docs/spec/18-built-designs.md §1).
   const windowsOf = (c: Candidate) => c.architecture ?? "windows-x64";
   const older = (c: Candidate) => c.agentVersion !== version && windowsOf(c) === architecture;
-  const pilots = candidates.filter(c => c.online && older(c));
+  const eligible = candidates.filter(c => c.online && older(c));
   const leftOut = candidates.filter(c => c.online && c.agentVersion !== version && !older(c)).length;
-  const pilot = candidates.find(c => c.id === draft.pilot);
+  const chosen = draft.pilots.flatMap(id => eligible.filter(c => c.id === id));
+  const addable = eligible.filter(c => !draft.pilots.includes(c.id));
+  const names = chosen.map(c => c.name).join(", ");
   if (blocked) return (
     <section className="panel" aria-labelledby="start">
       <h2 id="start">Start a rollout</h2>
@@ -208,26 +212,28 @@ function StartRollout({ releases, candidates, blocked, ask, after }: { releases:
       ) : (
         <form className="row gap wrap" onSubmit={e => {
           e.preventDefault();
-          const body = { version, architecture, pilotCabinetId: draft.pilot, successRatePercent: Number(draft.success), failureLimitPercent: Number(draft.failure) };
-          ask("rollout.start", "fleet", <><p>Roll out agent <strong>{version}</strong> for <strong>{architectureLabel(architecture)} Windows</strong>, first to <strong>{pilot?.name}</strong> ({pilot?.client} / {pilot?.site}),
-            then the in-office cabinets, then about 5% of the field, then everyone else.</p><p className="muted">Each batch must reach {draft.success}% upgraded before the next starts; failures above {draft.failure}% of a batch pause it on their own.
-            Cabinets of the other Windows are left out of every batch, and the audit records them as the wrong architecture.</p></>,
+          const body = { version, architecture, pilotCabinetIds: chosen.map(c => c.id), successRatePercent: Number(draft.success), failureLimitPercent: Number(draft.failure) };
+          ask("rollout.start", "fleet", <><p>Roll out agent <strong>{version}</strong> for <strong>{architectureLabel(architecture)} Windows</strong>, first to <strong>{names}</strong>,
+            then the in-office cabinets, then about 5% of the field, then everyone else.</p><p className="muted">Every canary must upgrade before batch 2 starts. Each later batch must reach {draft.success}% upgraded before the next starts; failures above {draft.failure}% of a batch pause it on their own.
+            A sync cabinet goes before its satellites. Cabinets of the other Windows are left out of every batch, and the audit records them as the wrong architecture.</p></>,
             async token => {
-              await api("POST", "/api/admin/rollouts", { ...body, stepUpToken: token });
-              after(`Rollout of ${version} for ${architectureLabel(architecture)} Windows started with ${pilot?.name}.`);
+              const sent = await api<{ rolloutId?: string; approvalId?: string }>("POST", "/api/admin/rollouts", { ...body, stepUpToken: token });
+              after(startOutcome(sent, `Rollout of ${version} for ${architectureLabel(architecture)} Windows`, names));
             }, body);
         }}>
           <label className="field inline"><span>Release</span><select value={picked} onChange={e => setDraft(d => ({ ...d, pick: e.target.value }))}>
             {pairs.map(p => <option key={p.key} value={p.key}>{p.release.version} · {architectureLabel(p.release.architecture) ?? "architecture not recorded"}</option>)}</select></label>
-          <label className="field inline"><span>First cabinet (batch 1)</span><select required value={draft.pilot} onChange={e => setDraft(d => ({ ...d, pilot: e.target.value }))}>
-            <option value="">Choose an online cabinet…</option>
-            {pilots.map(c => <option key={c.id} value={c.id}>{c.name} · {c.client} / {c.site} · {c.agentVersion ?? "unknown"}{c.inOffice ? " · in office" : ""}</option>)}</select></label>
+          <label className="field inline"><span>Add a canary (batch 1)</span><select value="" disabled={chosen.length >= MAX_CANARIES} onChange={e => { const id = e.target.value; if (id) setDraft(d => ({ ...d, pilots: [...d.pilots, id] })); }}>
+            <option value="">{chosen.length ? "Add another online cabinet…" : "Choose an online cabinet…"}</option>
+            {addable.map(c => <option key={c.id} value={c.id}>{c.name} · {c.client} / {c.site} · {c.agentVersion ?? "unknown"}{c.inOffice ? " · in office" : ""}</option>)}</select></label>
           <label className="field inline"><span>Success rate %</span><input inputMode="numeric" size={3} value={draft.success} onChange={e => setDraft(d => ({ ...d, success: e.target.value.replace(/\D/g, "") }))} /></label>
           <label className="field inline"><span>Failure limit %</span><input inputMode="numeric" size={3} value={draft.failure} onChange={e => setDraft(d => ({ ...d, failure: e.target.value.replace(/\D/g, "") }))} /></label>
-          <button className="btn primary" type="submit" disabled={!draft.pilot}>Start rollout</button>
+          <button className="btn primary" type="submit" disabled={chosen.length === 0}>Start rollout</button>
+          {chosen.length > 0 && <ul className="chips" aria-label="Canaries">{chosen.map(c => <li key={c.id} className="chip">{c.name} · {c.client} / {c.site}{" "}
+            <button type="button" className="btn small" aria-label={`Remove ${c.name}`} onClick={() => setDraft(d => ({ ...d, pilots: d.pilots.filter(x => x !== c.id) }))}>Remove</button></li>)}</ul>}
         </form>)}
-      {ready.length > 0 && architecture && pilots.length === 0 && <p className="notice warn">No online cabinet of that Windows can be upgraded to {version} yet, so batch 1 has nothing to offer.</p>}
-      {ready.length > 0 && architecture && pilots.length > 0 && leftOut > 0 && <p className="small muted">{leftOut} online {leftOut === 1 ? "cabinet is" : "cabinets are"} of the other Windows or already on {version}, so {leftOut === 1 ? "it is" : "they are"} not offered this release.</p>}
+      {ready.length > 0 && architecture && eligible.length === 0 && <p className="notice warn">No online cabinet of that Windows can be upgraded to {version} yet, so batch 1 has nothing to offer.</p>}
+      {ready.length > 0 && architecture && eligible.length > 0 && leftOut > 0 && <p className="small muted">{leftOut} online {leftOut === 1 ? "cabinet is" : "cabinets are"} of the other Windows or already on {version}, so {leftOut === 1 ? "it is" : "they are"} not offered this release.</p>}
     </section>
   );
 }

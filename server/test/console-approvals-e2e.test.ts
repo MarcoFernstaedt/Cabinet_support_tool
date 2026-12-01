@@ -51,7 +51,7 @@ test("a Tier 2 sees a waiting request in a pop-up that stays, opens it, and appr
                       VALUES ($1, 'Scanner driver', '2.1.0', 'Vendor', 'driver', 'approved', $2, 1000, 'CN=Vendor', $3, $4, SYSUTCDATETIME())`, [packageId, "ab".repeat(32), uploaderId, adaId]);
   await db.app.query("INSERT INTO user_grants (user_id, ability, client_id, granted_by) VALUES ($1, 'runRollouts', $2, $3)", [techId, clientId, adaId]);
   const approvalId = await requestApproval(db.app, { userId: techId, role: "tier1" }, "packageRollout",
-    { packageId, pilotCabinetId: cabinetIds[0]!, successRatePercent: 100, failureLimitPercent: 0, target: { kind: "site", id: siteId } }, "change", "Scanner drops on Ward 0",
+    { packageId, pilotCabinetIds: [cabinetIds[0]!], successRatePercent: 100, failureLimitPercent: 0, target: { kind: "site", id: siteId } }, "change", "Scanner drops on Ward 0",
     { token: await issueStepUpToken(db.app, techId, "rollout.start", "fleet"), params: undefined });
   const problems: string[] = [];
   try {

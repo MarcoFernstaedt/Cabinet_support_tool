@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TARGET_FILTERS, targetBadge, targetNote } from "../src/lib/rollout-target.ts";
+import { TARGET_FILTERS, startOutcome, targetBadge, targetNote } from "../src/lib/rollout-target.ts";
 
 const name = (c: string) => ({ check_in: "check-in within 5 minutes" } as Record<string, string>)[c] ?? c;
 
@@ -31,4 +31,9 @@ test("the other states read as before", () => {
 
 test("the filter offers every state once, and calls the skipped ones Skipped, not offline", () => {
   assert.deepEqual(TARGET_FILTERS, [["pending", "Waiting"], ["offered", "Offered"], ["succeeded", "Upgraded"], ["failed", "Failed"], ["skipped", "Skipped"]]);
+});
+
+test("a start that was sent for approval is not reported as started", () => {
+  assert.equal(startOutcome({ approvalId: "a" }, "Rollout of 1.0.0", "Pilot"), "Rollout of 1.0.0 is waiting for approval.");
+  assert.equal(startOutcome({ rolloutId: "r" }, "Rollout of 1.0.0", "Pilot, Desk"), "Rollout of 1.0.0 started with Pilot, Desk.");
 });
