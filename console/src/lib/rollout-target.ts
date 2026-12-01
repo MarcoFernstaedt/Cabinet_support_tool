@@ -24,3 +24,6 @@ export function targetNote(t: TargetView, checkName: (check: string) => string):
   if (t.state === "skipped" && t.message) return t.message;
   return null;
 }
+
+export const startOutcome = (sent: { rolloutId?: string; approvalId?: string }, what: string, canaries: string): string =>
+  sent.approvalId ? `${what} is waiting for approval.` : `${what} started with ${canaries}.`;

@@ -40,6 +40,7 @@ import { PacingCache } from "../services/settings.js";
 import { Presence } from "./presence.js";
 import { type SessionRelay } from "./session-relay.js";
 import { revocationEpoch } from "./revocations.js";
+import { noteCapabilities } from "../services/capabilities.js";
 
 /** Admission control and load shedding (all per server process). */
 export interface Admission {
@@ -696,12 +697,13 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
       // One round trip records it (and its load sample) and reads the scanner, watched-services and approved-applications settings the answer carries.
       const { wasOffline, firewallChanged, timeCheck, scannerIds, scannerUsed, watched, approved, approvedSigned } = await recordHeartbeat(o.pool, cabinetId, heartbeat);
       if (wasOffline) await resolveOfflineFor(o.pool, cabinetId);
+      const capabilitiesWanted = await noteCapabilities(o.pool, cabinetId, heartbeat.agentVersion, heartbeat.capabilityDigest, heartbeat.capabilities);
       // Compared with its firewall policy only when the profiles changed (or were first reported).
       if (firewallChanged) await evaluateDrift(o.pool, { cabinetId });
       // Compared with the site's time zone and the server's clock only when the zone changed or the clock is, or was, off.
       if (timeCheck) await evaluateTime(o.pool, { cabinetId });
       // A running rollout that has reached this cabinet's batch offers it the release (or notes that it already runs it).
-      const upgrade = (await anyRolloutRunning(o.pool)) ? await transaction(o.pool, c => offerFor(c, cabinetId, heartbeat.agentVersion)) : null;
+      const upgrade = (await anyRolloutRunning(o.pool)) ? await offerFor(o.pool, cabinetId, heartbeat.agentVersion) : null;
       // Server-directed pacing: under load a backlog of events is drained more slowly.
       const p = await pacing.get();
       const eventsPaceMs = overloaded() || o.pool.pending > 0 ? Math.min(60_000, Math.max(p.eventsPaceMs * 4, 10_000)) : p.eventsPaceMs;
@@ -714,7 +716,7 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
         // the whole answer, and with it every setting and upgrade offer it carries.
         approvedApps: { entries: approved, ...(approvedSigned && knowsSignedList(heartbeat.agentVersion) ? { signed: approvedSigned } : {}) },
         intervals: { heartbeatSeconds: p.heartbeatSeconds, pollSeconds: reportedPollSeconds(await holdMs()), eventsPaceMs },
-        ...(upgrade ? { upgrade: { version: upgrade } } : {}) });
+        ...(upgrade ? { upgrade: { version: upgrade } } : {}), ...(capabilitiesWanted ? { capabilitiesWanted: true } : {}) });
     });
 
     scoped.post("/agent/v1/events", {

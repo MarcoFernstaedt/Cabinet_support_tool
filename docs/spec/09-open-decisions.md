@@ -1086,3 +1086,40 @@ and planned as items 2.15 to 2.17 and 4.17 of docs/platform/plan-to-completion.m
   - dead code and stale docs are removed;
   - every growing table has its pruning;
   - the new paths get a security review.
+
+## The approved plan and capability reporting (the owner, 2026-11-30, decided)
+
+The owner approved the revised plan to completion with eleven decisions, recorded in docs/platform/decision-log.md,
+D167, and in docs/platform/plan-to-completion.md, which replaces the earlier numbering: item numbers such as 2.15 or
+4.17 above refer to the plan before it.
+- **Capability reporting (item 0):** each agent reports what it can run and where. The server refuses work a report
+  does not cover, and an agent that sends no report is held to what agents had before reports began.
+- **Cases:** nothing is stored about them; they live in Salesforce.
+- **Email:** none.
+- **Packets:** connectivity checks replace packet capture.
+
+## Abilities an Admin grants (plan item 1.1, 2026-11-30, decided)
+
+Taken on the owner's approval of the plan, and recorded in docs/platform/decision-log.md, D168. An Admin grants a person
+of any role an ability for every client or for named clients. The server checks it for every client the work reaches,
+before it starts and again before each batch. A withdrawn ability pauses running work. Run rollouts is the first one
+enforced; the others are enforced by the plan items that build the work they allow.
+
+## Which work waits for an approval (plan item 1.2, 2026-11-30, decided)
+
+Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D169.
+- **Covered:** only the work the plan adds: rollouts, library packages, actions and SQL. Today's single cabinet
+  commands do not wait.
+- **When it waits:** a Tier 1 without the skip-approval ability for its risk waits for a Tier 2. Anyone below Admin
+  who targets a whole client or the fleet waits too.
+- **An Admin's own work does not wait:** a one-Admin deployment would otherwise deadlock, and it already takes a
+  code, a canary and the automatic pause.
+
+## The batch engine's first part (plan section 3, 2026-12-01, decided)
+
+Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D172.
+- **A satellite canary whose sync cabinet is outside the rollout** is allowed. The plan refused it, but that would make a one-cabinet
+  job on a satellite impossible, and a sync cabinet outside the rollout is not being changed.
+- **"Back" after a sync cabinet's change** means in contact again, until plan section 5 reports which services must be running.
+- **A batch that ends below its rate** with a new failure pauses, and a resume accepts it, instead of waiting for good.
+- **Sync first** applies to agent upgrades and library packages; fleet jobs keep sync last until the owner moves them.

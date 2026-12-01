@@ -106,6 +106,23 @@ public sealed record Heartbeat
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Architecture { get; init; }
     /// <summary>True only for a build that accepts agent upgrades whose programs are not code-signed; absent otherwise.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? UnsignedUpgrades { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? CapabilityDigest { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AgentCapabilities? Capabilities { get; init; }
+}
+
+public sealed record AgentCapabilities
+{
+    public required IReadOnlyList<string> Operations { get; init; }
+    public required IReadOnlyList<PackageType> PackageTypes { get; init; }
+    public required AgentOs Os { get; init; }
+    public required string Architecture { get; init; }
+}
+
+public sealed record AgentOs
+{
+    public required string Product { get; init; }
+    public required int Build { get; init; }
+    public required int Revision { get; init; }
 }
 
 public sealed record HealthSample
@@ -142,6 +159,7 @@ public sealed record HeartbeatResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HeartbeatApprovedApps? ApprovedApps { get; init; }
     /// <summary>Server-directed pacing (protocol 1.1); the agent clamps each value to its range and uses its defaults when absent.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ServerIntervals? Intervals { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? CapabilitiesWanted { get; init; }
 }
 
 /// <summary>Pacing the server asks for (protocol 1.1, docs/spec/03-protocol.md). Every field is optional.</summary>

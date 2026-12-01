@@ -1,0 +1,9 @@
+{
+  "grants": [
+    {
+      "ability": "runRollouts",
+      "clientId": "'; DROP TABLE users; --"
+    }
+  ],
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

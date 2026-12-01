@@ -39,6 +39,7 @@ public sealed class AgentConnectionOptions
     public Func<string?>? TimeZoneId { get; init; }
     /// <summary>A small load sample sent with each heartbeat, or null when none can be taken yet.</summary>
     public Func<HealthSample?>? Health { get; init; }
+    public Func<AgentCapabilities>? Capabilities { get; init; }
     /// <summary>Called with the sample after the server accepted the heartbeat that carried it.</summary>
     public Action<HealthSample>? HealthSent { get; init; }
     /// <summary>Tells the broker the server was reached after a safety-net change; null when this agent makes no changes.</summary>
@@ -93,6 +94,7 @@ public sealed class AgentConnection(AgentConnectionOptions o)
 
     private readonly Pacing _pacing = new(o.HeartbeatInterval, o.HeartbeatInterval11, o.MinHeartbeat, o.MaxHeartbeat);
     private readonly SemaphoreSlim _beatSoon = new(0, 1);
+    private volatile bool _capabilitiesWanted;
 
     /// <summary>
     /// Asks for the next heartbeat now instead of at the end of the interval (300 s once the server speaks 1.1), so state the
@@ -383,8 +385,12 @@ public sealed class AgentConnection(AgentConnectionOptions o)
                     while (_beatSoon.Wait(0)) { }
                     double? skew = s.Api.LastServerTime is { } t ? Math.Clamp(Math.Round((t.Local - t.Server).TotalSeconds, 1), -86_400, 86_400) : null;
                     HealthSample? health = o.Health?.Invoke();
+                    AgentCapabilities? capabilities = o.Capabilities?.Invoke();
+                    bool reportSent = capabilities is not null && _capabilitiesWanted;
                     HeartbeatResponse answer = await s.Api.HeartbeatAsync(new Heartbeat
                     {
+                        CapabilityDigest = capabilities is null ? null : CapabilityReport.Digest(capabilities),
+                        Capabilities = reportSent ? capabilities : null,
                         // Which architecture this cabinet runs, from the process's own bitness: the platform records it
                         // and offers only the releases that match. Optional in the contract, so an agent built before
                         // the second architecture — which sends nothing here — stays valid.
@@ -397,6 +403,8 @@ public sealed class AgentConnection(AgentConnectionOptions o)
                     s.Link.Reached();
                     local.Reset();
                     _pacing.Apply(answer.Intervals);
+                    _capabilitiesWanted = answer.CapabilitiesWanted == true;
+                    if (_capabilitiesWanted && !reportSent) HeartbeatSoon();
                     s.Api.GzipAllowed = _pacing.Server11;
                     if (health is not null) o.HealthSent?.Invoke(health);
                     o.Settings?.Apply(answer);

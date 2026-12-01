@@ -22,6 +22,7 @@ import { BaselineDetail, Baselines, VersionReview } from "./pages/admin/Baseline
 import { FleetDifferenceGroup, FleetDifferences } from "./pages/FleetDifferences";
 import { Account } from "./pages/Account";
 import { FixQueue } from "./pages/Fixes";
+import { ApprovalDetail, ApprovalQueue } from "./pages/Approvals";
 import { AlertsPage } from "./pages/alerts/Alerts";
 import { IssuesPage } from "./pages/alerts/Issues";
 import { TriagePage } from "./pages/Triage";
@@ -122,6 +123,8 @@ function Pages({ onTour }: { onTour: () => void }) {
   if ((m = match("/admin/baselines/:id", path))) return <BaselineDetail key={m.id} id={m.id!} />;
   if (match("/account", path)) return <Account onTour={onTour} />;
   if (match("/fixes", path)) return <FixQueue />;
+  if (match("/approvals", path)) return <ApprovalQueue />;
+  if ((m = match("/approvals/:id", path))) return <ApprovalDetail key={m.id} id={m.id!} />;
   if (match("/alerts", path)) return <AlertsPage />;
   if (match("/issues", path)) return <IssuesPage />;
   if (match("/triage", path)) return <TriagePage />;

@@ -6,6 +6,338 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D172. One batch engine: several canaries that must all succeed, sync cabinets first, one change per sync group (2026-12-01)
+
+Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), which is closed unmerged (the owner's choice, 2026-12-01).
+
+**What is built:**
+- **Canaries** (D166): `pilotCabinetIds`, one to twenty, replaces `pilotCabinetId` in both start bodies, the console and the command
+  line. A repeat in another letter case is refused (`duplicate_row`). Each refusal names the cabinet.
+- **A canary is never released by being skipped.** Batch 1 advances only when every canary has succeeded. A failure, a refusal or a
+  skip in batch 1 pauses the rollout at once, naming the canary, whatever the failure limit. An offline canary is not skipped after
+  the offline day; the rollout waits for it. A resume accepts what paused it, as before. `package-rollouts.test.ts` proved the
+  opposite (an offline canary released batch 2), so that test now proves this.
+- **Sync cabinets first** (owner decision 3), for agent upgrades and library packages:
+  - the plan puts each sync cabinet in a batch no later than its satellites, for set batches and the default four alike;
+  - a satellite is sent nothing until its sync cabinet in the same rollout has succeeded and is in contact again;
+  - a satellite whose sync cabinet failed or was skipped is skipped, saying why;
+  - a satellite canary whose sync cabinet is in the rollout but not a canary is refused at the start (`canary_behind_sync`).
+  Fleet jobs keep their sync-last rule and its test, as the plan says.
+- **One change per sync group at a time.** A sync group is a sync cabinet and its linked satellites; any other cabinet is a group of
+  its own. A cabinet is not sent a change while another rollout has one in flight in its group. An application lock per group,
+  taken before the change is sent, covers two servers deciding at the same moment. A heartbeat never waits for that lock: if the
+  minute's check holds it, the cabinet is offered nothing that time and asks again at its next heartbeat.
+- **A batch that ends below its rate pauses.** With nothing left to hear from and a new failure inside the limit, the batch would
+  otherwise wait for good. It now pauses, naming the batch and its count, and a resume accepts it.
+- **The scoped rollout list is one query.** The client scope is applied in SQL before the newest 100 are taken, so a person scoped to
+  one client sees that client's rollouts however many newer ones exist. A rollout's page is fetched by its ID with the same filter.
+- **The console** picks canaries one by one into a list, and says "waiting for approval" when the server answers 202 instead of
+  calling it started (the owner's note on `Upgrades.tsx:216`).
+
+**Different from the plan, and why:**
+- **A sync cabinet outside the rollout creates no dependency.** The plan refuses a satellite canary whose sync cabinet is "in a later
+  batch, or outside the target". Refusing the second would make a one-cabinet job on a satellite impossible, which the plan's own
+  test list requires to complete alone. A sync cabinet outside the rollout is not being changed, so nothing waits for it.
+- **"With its kept services running"** waits for the service list (plan section 5). Until then "back" means in contact again.
+- **Serialization is per sync group, between rollouts.** Fleet jobs and actions join it when section 2 builds them.
+- **No separate canary list in the rollout's detail.** #360 returned one, but each target already carries its batch, so it repeated them.
+- **No migration.** #360 added column `pilot_cabinet_ids` (migration 0045). The canaries are the rollout's batch 1 targets, which
+  are already stored, so the column would only repeat them.
+- **Maintenance windows and Windows 10/11 applicability** stay for the plan items that build them (restart windows and the library).
+
+**Proof** (`server/test/batch-engine.test.ts`, twelve tests; each listed red with the named code reverted):
+- several canaries: batch 2 waits for both, one failing pauses by name, a resume releases batch 2 (red without the batch 1 rule);
+- the canary list's refusals, each naming the cabinet;
+- an offline agent canary is not skipped after the offline day (red with the offline skip applied to batch 1 again);
+- a sync cabinet is never planned after its satellites, with an in-office satellite (red with the ordering removed);
+- satellites wait until their sync cabinet succeeded and is back (red without the hold);
+- a satellite canary needs its sync cabinet as a canary, and alone it completes (red without the start check);
+- satellites behind a failed sync cabinet are skipped and the batch pauses below its rate (red without either);
+- an agent rollout and a package rollout never change one sync group at once, in either order (red without the group check);
+- a heartbeat does not wait on a group lock another transaction holds (red when it waits);
+- a paused rollout sends nothing; the rate and limit at exact equality, and no batch after an automatic pause;
+- a scoped person sees an older rollout behind 120 newer fleet rollouts (red with the old filter after the newest 100).
+
+---
+
+## D171. The rollout pages show a person only the clients they may run rollouts for (2026-11-30)
+
+**What was wrong** (the review of #364): since D168 the rollout list, a rollout's page and the upgrade candidates took
+anyone holding Run rollouts for any client, and each returned every client's rows. A person granted one client could
+read every other client's rollouts and cabinets. The console hid those pages below Admin; the server did not.
+
+**What changed:**
+- **The scope:** `grantedClients` gives the clients a person holds an ability for: every client for an Admin or a
+  grant for every client, else the named ones.
+- **The rollout list and a rollout's page:** `rolloutsInScope` keeps only the rollouts whose target's clients are all
+  in that scope. A fleet rollout, or one reaching another client, is never shown; its page answers 404.
+- **The upgrade candidates:** filtered to the scope's clients in SQL. No grant shows nothing.
+- **An Admin** still sees everything, as before.
+
+**Proven:**
+- **`grants.test.ts`:** a Tier 1 granted one client sees that client's rollout, not another client's or the fleet's,
+  and only that client's cabinet as a candidate. An empty scope gives no cabinets, and an Admin's scope is every
+  client.
+- **`admin.test.ts`**, over HTTP: the candidates route gives the granted client's cabinet and never another
+  client's, while an Admin sees both.
+- **Without the scoping:** both tests fail (29 pass, 2 fail). Restored, the grants, admin, approvals and upgrades
+  files are 54 tests, 52 pass, 2 skipped (they need the agent build).
+
+---
+
+## D170. Approvals leave the top bar, and a request is checked against its target's clients when it is asked (2026-11-30)
+
+**What was wrong** (#363, merged):
+- **The top bar:** the console added an Approvals link to it. That widened the bar past 1280 px. Every page
+  then scrolled sideways, and three browser checks failed at ebc67f0: `console-crawl-e2e`, `console-screens-e2e` and
+  `console-widths-e2e`, at 86 px over.
+  - CI reported it at 86 px over at 1280 px; the same failure reproduces here (see Proven).
+- **Asking out of scope:** the rollout routes let anyone who held Run rollouts for any client file a request for any
+  other client. It failed only once approved, when the start checked the scope (the reviewer's note on #363). Nothing
+  out of scope ran, but the queue held requests nobody could carry out.
+
+**What changed:**
+- **The links:** the top bar no longer carries Approvals. Each waiting request's pop-up has Review and All requests,
+  and the Account page links to Approval requests for everyone.
+- **The scope check:** `requestApproval` checks the ability the work needs (Run rollouts for both rollout kinds) with
+  `holds` for every client the target reaches before it stores anything. A request out of scope is refused
+  `ability_required` and nothing is queued.
+
+**Proven:**
+- **`approvals.test.ts`:** a Tier 1 with Run rollouts for Alpha is refused for Bravo, with no request stored, and
+  still asks for Alpha. Without the check that test fails (8 pass, 1 fail); with it, `approvals` and `admin` are 34
+  of 34. The test asking for a client-wide denial now grants its Tier 2 Run rollouts first, as a real request needs.
+- **Browser:** at this head `console-widths-e2e` passes (1 of 1, 86 s) and `console-approvals-e2e` passes (1 of 1, 7 s).
+  Putting the top-bar Approvals link back and rebuilding the console reproduces the failure the change fixes: at 1280 px
+  every page measured 1366 px wide, 86 px over, the figure CI reported.
+
+---
+
+## D169. Approval requests: a Tier 2 decides, with a reason and a code, before a Tier 1's rollout starts (2026-11-30)
+
+**What needs approval** (plan item 1.2, the owner's standing instruction: the recommended choice):
+- It applies only to the kinds of work the plan adds: rollouts, library packages, actions and SQL. A single cabinet
+  command Tier 1 runs today is unchanged, so nobody's daily work changes.
+- It is needed when a Tier 1 starts such work without the skip-approval ability for its risk level, or when anyone
+  below Admin starts it for a whole client or the fleet.
+- An Admin's own work never waits. This is a deviation from the plan's "client-wide or fleet-wide always", recorded
+  here: a one-Admin deployment would otherwise deadlock, and an Admin's work already takes a code, a canary and
+  the automatic pause.
+- Rollouts are the first work it covers. The table is `approvalRequired` in `services/approvals.ts`.
+- A skip-approval ability counts only for the clients it was granted for. `needsApproval` checks it with `holds` for every
+  client the work reaches, as `runRollouts` is checked, so a skip for one client never lifts the approval at another.
+- The requester's and decider's reasons may run over several lines (tab, newline and carriage return are allowed;
+  markup and other control characters are not), matching the form's multi-line box.
+
+**What changed:**
+- **The request:** the rollout routes answer 202 with an `approvalId` instead of starting anything when approval is
+  needed.
+  - The requester's own code is still consumed at that moment.
+  - The request keeps its exact body, a digest of that body with every cabinet the target reaches and each one's
+    role, a summary, the cabinet and sync counts, the risk and the requester's optional reason (new `reason` field on
+    both rollout starts).
+  - Migration 0048 adds `approval_requests`.
+- **The decision:** `POST /api/approvals/:id/decide` (Tier 2 and up, contract `approval-decide`). It takes approve or
+  deny, a required reason, and the decider's own code bound to that exact decision.
+  - Nobody decides their own request, in the service and by a database check.
+  - In the first 5 minutes only a Tier 2 may decide; an Admin is refused `approval_not_yet` until the request has
+    gone to Admins.
+  - After 30 minutes it lapses.
+  - The decision locks the row, so two deciders at once start one rollout.
+- **Approving:**
+  - The digest is computed again first. A site that gained or lost a cabinet, or a role that changed, makes the
+    request `stale`, and nothing starts.
+  - Otherwise the rollout starts in the requester's name with the approval as its authority. Every check a direct
+    start makes runs again, the requester's ability among them.
+  - A refusal there ends the request `failed`, with the reason given to the requester.
+  - The audit shows each step: `approval.request`, then `approval.approved`, `approval.denied`, `approval.stale`,
+    `approval.executed`, `approval.failed` or `approval.expired`, and the rollout's own entry names the approval.
+- **The minute's sweep:** lapsed requests expire, and those 5 minutes old are passed to Admins. Closed requests are
+  pruned with the job retention.
+- **The live stream:** an `approval` event goes to every Tier 2 and Admin and to the person who asked. It carries only
+  the request's id, state and risk. Nobody else is told, and no parameter or target travels on the stream; the
+  pages read the request from the server.
+- **The console:**
+  - **The pop-up:** for every Tier 2 and Admin, it lists each waiting request (summary, who asked, what it reaches,
+    their reason) on every page until it is decided. It has no dismiss button, and its sound plays once per person
+    per request, across tabs (only the request id is kept in the browser).
+  - **The requester:** sees the decision and its reason as a notice.
+  - **Approvals:** a page lists open and recent requests. A request's page shows exactly what runs, and Approve or
+    Deny with a required reason and a code.
+  - Errors `approval_closed` and `approval_not_yet` have their explanations.
+- **From the #362 review:** a grant list naming one client twice is now refused `grant_listed_twice` with its own
+  explanation, not `duplicate_row`, whose words are the fleet import's. The over-HTTP duplicate test uses a client
+  id that always has a letter in it.
+
+**Proven:**
+- **`server/test/approvals.test.ts`** (8 tests):
+  - the decision table;
+  - a skip granted for one client lifts the approval there and not at another client, not for high-risk work, and
+    not for work reaching both;
+  - a Tier 1 request starts nothing until a Tier 2 approves, and then starts in the requester's name, linked to the
+    request; the requester sees their own request and another Tier 1 sees nothing;
+  - a denial carries its reason, and no self-decision;
+  - an Admin is refused before the 5 minutes and allowed after, and a code for another decision is refused;
+  - a site that gained a cabinet makes the request stale, and a lapsed request cannot be decided;
+  - two approvals at once start one rollout;
+  - a grant withdrawn meanwhile ends the request `failed`, with nothing started.
+- **`notifications.test.ts`:** the stream event reaches Tier 2, Admin and the requester with only its id, state and
+  risk, and no other Tier 1.
+- **`admin.test.ts`**, over HTTP: 202 with an approval, nothing started, a Tier 1 refused at the decision route, and a
+  decision without a reason refused.
+- **Browser:** `console-approvals-e2e` shows the pop-up staying across pages, then reviewing, approving with a reason
+  and a code, the rollout starting, and the pop-up clearing.
+- **Console:** `console/test/approvals.test.ts`.
+
+---
+
+## D168. Abilities an Admin grants, for every client or named ones, with Run rollouts as the first one checked (2026-11-30)
+
+**What changed** (plan item 1.1):
+- **The abilities:** eleven, in the contracts (`common.schema.json` `ability`):
+  - run rollouts; configure cabinets; change roles and hand over sync; send library packages;
+  - run read, change and high-risk actions;
+  - run SQL reads and changes;
+  - run changes, and high-risk work, without approval.
+
+  An Admin holds every one for every client. A grant is one ability for one client, or for every client.
+- **The store:** migration 0047 adds `user_grants`, keyed by person, ability and client, with "every client" as its own
+  key. `services/grants.ts` owns it.
+- **Setting them:** an Admin replaces a person's whole list at once (`PUT /api/admin/users/:id/grants`, contract
+  `user-grants-set`):
+  - confirmed with a code bound to that exact list;
+  - each client must exist, and a deleted account is refused;
+  - a list naming one ability for one client twice, in any letter case, is refused `grant_listed_twice` (400, D169);
+  - the before and after are audited.
+
+  Anyone signed in reads their own abilities (`GET /api/me/abilities`).
+- **Checking them:** `holds` is true for an Admin, for a grant for every client, or when every client the work reaches
+  is covered. An empty scope, a disabled account or another client's grant is not enough.
+- **Run rollouts**, the first ability enforced:
+  - the rollout routes take any signed-in person who holds it, no longer only Admins;
+  - starting, pausing, resuming and stopping a rollout each check it for the rollout's target clients: the client,
+    the site's client, the chosen cabinets' clients, or every client for the fleet;
+  - release upload and the in-office flag stay Admin only.
+- **Withdrawal reaches running work:** every place a rollout can advance checks that its starter still holds the
+  ability for its target. If not, the rollout pauses itself, saying why, before another batch is sent. Those places
+  are the batch evaluation (reached from each recorded outcome as well as from the minute's check) and the sending
+  of a package batch.
+- **The console:** a person's page (Admin › Users › name) has an Abilities table: per ability, not granted, every
+  client, or chosen clients, saved with a code. `ability_required` has its explanation.
+- **Also:** the approved-programs browser test read a request's response with no rejection handler, so a response
+  pending when the page closed failed the test on a loaded runner (#361's hosted run). It now ignores that rejection.
+
+**Why a grant per client and not per site:** a client is where the owner draws the line for SQL and change actions
+(D167 decision 1), and every target resolves to its clients. Per-site grants can be added as a key later.
+
+**Why replace the whole list:** the code confirms exactly what the person will hold, and the audit shows the
+before and after in one entry.
+
+**Proven:**
+- **`server/test/grants.test.ts`** (4 tests):
+  - the scope rule: client, every client, upper-case ids, an empty scope, another ability, a disabled account, and an
+    Admin holding everything;
+  - setting: a code for another list refused, an unknown client refused, a deleted account refused, a client named
+    twice in two letter cases refused, and replacement;
+    the contract refuses `admin` as an ability and a path as a client id;
+  - a Tier 1 granted one client starts and pauses a rollout there, but not at another client's site or the fleet, and
+    cannot resume it once withdrawn;
+  - a withdrawn grant pauses a running rollout before its second batch: only the canary's install was ever sent.
+- **`admin.test.ts`**, over HTTP:
+  - the routes refuse without the ability and allow with it;
+  - a person cannot grant themselves anything;
+  - an unknown ability is refused, and so is a code confirmed for another list;
+  - the grant and its withdrawal are audited.
+- **Browser:** `console-grants-e2e` grants Run rollouts for one client on the page with a code, and the grant is saved.
+- **Console:** `console/test/abilities.test.ts`.
+
+---
+
+## D167. The approved plan, and capability reporting as its first item (2026-11-30)
+
+D166 was draft PR #360 (several canaries), so this entry takes the next number; #360 was rebuilt in D172.
+
+**The plan:** the owner approved the revised plan to completion on 2026-11-30 with eleven decisions: fleet-wide targets
+only for upgrades, packages, Windows updates and read-only actions; several canaries (#360); sync first for anything
+that restarts a cabinet and sync last for link-changing configuration; nothing stored about cases (Salesforce holds
+them); data-only file packages plus a managed configuration file class; no email; connectivity checks in place of
+packet capture; TPM keys with a software fallback; emergency offline access deferred; Windows 10 and 11, 32-bit and
+64-bit applicability; automated tests in the repository. `docs/platform/plan-to-completion.md` is replaced by it, with
+the old plan's unscheduled sections carried at its end. CONTRIBUTING.md was dropped from `main` (`7c7046d`); the PR
+rule it held, one feature per PR, is in the plan.
+
+**What changed** (plan item 0):
+- **The report:** the agent builds one capability report at start-up: the catalog operations its network process has
+  a handler for, the package types it installs, its Windows product, build and revision (registry `CurrentBuild`,
+  `UBR`, `InstallationType`; build 22000 and later is Windows 11) and its architecture.
+- **The digest:** every heartbeat carries `capabilityDigest`. It is the configuration hash (D35's canonical JSON) of
+  the report written as items: architecture, os, and one item per operation and package type. Both sides reuse
+  the existing hash code, and `contracts/vectors/capability-digest-vectors.json` holds the shared vectors.
+- **The exchange:** the server answers `capabilitiesWanted: true` when it holds no report with that digest for that
+  agent version, and only to an agent that sent a digest. The agent sends the full report with its next heartbeat,
+  early. The server recomputes the digest and keeps the report (migration 0046, `cabinet_capabilities`, one row per
+  cabinet) only when it matches. A report is used only while the latest heartbeat still announces its digest, for
+  exactly its agent version (compared byte for byte, not by the database's case-insensitive collation). While a new
+  report is awaited the cabinet is held to the unreported rule.
+- **The preflight:** `capabilities.ts` holds the rule. A cabinet with a report is held to it; one without is held to
+  the operations and package types every agent had before reports began (`UNREPORTED_OPERATIONS`, the catalog as it
+  stood), so the fleet as deployed behaves exactly as before.
+  - A single or bulk command outside the report is refused `operation_unsupported` (409) before it is queued.
+  - A fleet job skips the cabinet as "Not applicable", with the reason, when it plans and again before each batch.
+  - The firewall bulk preview and apply both leave it out and count it the same way, so the 200-cabinet limit and
+    the confirmation count only the cabinets that will be changed.
+  - Every bulk path reads the report again as it queues each command. A cabinet that stopped supporting the work
+    since the plan was made is skipped with the reason; the queue never throws for it.
+  - A package rollout leaves out targets that cannot install the package's type, records how many in its plan and
+    list, and refuses a first cabinet that cannot. A target whose report changes during the rollout is skipped as not
+    applicable before its batch is sent.
+- **The console:** the cabinet page shows "Windows" (product, build, architecture) and "Agent can run" (operation
+  count and package types), or says the agent has not reported.
+
+**Why a digest and not the report every time:** at 10,000 cabinets a 3 KB report every 5 minutes is about 100 KB a
+second of JSON parsed and compared for nothing. A 64-character digest costs one indexed read. The report crosses the
+wire once per agent version or Windows update.
+
+**Why the frozen list and not "unknown means refuse":** every cabinet in the field runs an agent that sends no digest.
+Refusing them would stop the fleet; the list is exactly what they can do.
+
+**Size:** one row per cabinet, at most 16 KB by its check and about 3 KB in practice, so 30 MB at 10,000 cabinets. It
+is replaced, never appended, so it needs no pruning.
+
+**Proven:**
+- **Server:** `server/test/capabilities.test.ts` (10 tests; with `shortfall` returning null, 8 fail) and one test added to `agent-api.test.ts`. They cover:
+  - the digest against every shared vector;
+  - the rule for reported and unreported cabinets;
+  - a refused command that queues nothing, and a stale report ignored after an upgrade;
+  - the cabinet details;
+  - a package rollout that leaves out a cabinet without MSI support and refuses it as first cabinet;
+  - a target whose new report drops the package type mid-rollout, skipped and sent nothing;
+  - a fleet job's not-applicable skip;
+  - a replaced report not served while its successor is awaited, and an agent version differing only in case;
+  - a bulk command that is not queued and says why;
+  - the firewall bulk preview and apply counting a left-out cabinet the same way;
+  - over the agent API: asked until stored, a mismatched report not kept, asked again after an upgrade, and an
+    operation outside the catalog refused by the contract.
+- **Browser:** `console-baselines-e2e` now reads the Windows line before and after a report.
+- **Contracts:** 7 new hostile heartbeat examples.
+- **Console:** `console/test/capabilities.test.ts`.
+- **Agent:** `CapabilityReportTests` (the vectors, ordering, Windows 10 and 11 by build) and two loop tests: the
+  digest on every heartbeat, the report only after it is asked for, nothing from an agent given no report.
+- **Not built here:** the agent's tests run on Windows CI only. This container's NuGet cannot check package
+  revocation, and that check is not relaxed.
+
+---
+
+## D166. Batch 1 can name several canary cabinets (2026-11-30, built 2026-12-01 in D172)
+
+The owner's draft #360, rebuilt in the batch engine PR (D172) and closed unmerged. Agent and package rollouts take one to twenty
+distinct canary cabinet IDs, each one of the cabinets the rollout is for. Batch 1 is exactly those cabinets, and every one must
+succeed before batch 2 starts. A failure or refusal in batch 1 pauses the rollout at once, naming the cabinet. An offline canary
+must return and succeed before the rollout advances; it is never skipped. Later batches use the success rate and failure limit set.
+The list is not stored on its own: it is the rollout's batch 1, so #360's migration 0045 is not needed.
+
+---
+
 ## D165. A change watch across the fleet, the library beyond drivers, a prune pass, and one feature per PR (2026-11-26)
 
 This entry plans the work; nothing is built by it. It rides #356, which already changes the plan (one feature per PR, below).

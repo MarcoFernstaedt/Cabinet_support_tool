@@ -46,6 +46,8 @@
         "writes.resume",
         "user.create",
         "user.update",
+        "user.grants",
+        "approval.decide",
         "user.delete",
         "user.reactivate",
         "user.password.reset",

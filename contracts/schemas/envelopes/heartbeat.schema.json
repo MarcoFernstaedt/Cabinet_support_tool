@@ -71,11 +71,24 @@
     "unsignedUpgrades": {
       "description": "Present, and true, only when this agent was built to accept agent upgrades whose programs are not code-signed (a development build with no code-signing publisher compiled in). The console marks such a cabinet: whoever holds the release key alone decides what it runs. Absent from every production build.",
       "const": true
+    },
+    "capabilityDigest": {
+      "description": "The digest of the agent's capability report, sent with every heartbeat so the server notices a change. Absent from agents before capability reporting, which the server treats as supporting the operations that existed then.",
+      "$ref": "../common.schema.json#/$defs/capabilityDigest"
+    },
+    "capabilities": {
+      "description": "The full capability report, sent only after the server asked for it (heartbeat-response capabilitiesWanted). The server recomputes its digest and keeps it only when it matches capabilityDigest.",
+      "$ref": "../common.schema.json#/$defs/agentCapabilities"
     }
   },
   "required": [
     "agentVersion",
     "uptimeSeconds",
     "readOnlyMode"
-  ]
+  ],
+  "dependentRequired": {
+    "capabilities": [
+      "capabilityDigest"
+    ]
+  }
 }

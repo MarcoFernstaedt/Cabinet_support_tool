@@ -16,6 +16,7 @@ export type Placement = "platform" | "directory" | "client";
 export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   agent_releases: "platform",
   alerts: "client",
+  approval_requests: "platform",
   audit_chain_head: "platform",
   audit_checkpoint: "platform",
   audit_log: "platform",
@@ -23,6 +24,7 @@ export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   baselines: "platform",
   bootstrap_tokens: "platform",
   cabinet_boots: "client",
+  cabinet_capabilities: "client",
   cabinet_certificates: "platform",
   cabinet_drift: "client",
   cabinet_health: "client",
@@ -74,6 +76,7 @@ export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   trend_state: "platform",
   user_devices: "platform",
   user_networks: "platform",
+  user_grants: "platform",
   user_permissions: "platform",
   users: "platform",
 };

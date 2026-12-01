@@ -161,6 +161,15 @@ test("the approved-list vectors are documents and signatures of the right shape"
   }
 });
 
+test("the capability digest vectors are capability reports a heartbeat may carry", () => {
+  const { vectors } = JSON.parse(readFileSync(join(SCHEMA_DIR, "..", "vectors", "capability-digest-vectors.json"), "utf8"));
+  const heartbeat = ajv.getSchema(ref("envelopes/heartbeat.schema.json"));
+  assert.ok(vectors.length >= 4);
+  for (const v of vectors)
+    assert.equal(heartbeat({ agentVersion: "0.5.0", uptimeSeconds: 1, readOnlyMode: false, capabilityDigest: v.digest, capabilities: v.capabilities }), true, v.name);
+  assert.equal(vectors[0].digest, vectors[1].digest, "the order of a report never changes its digest");
+});
+
 test("the catalog, the operation name list and the operation files agree", () => {
   const common = JSON.parse(readFileSync(join(SCHEMA_DIR, "common.schema.json"), "utf8"));
   assert.deepEqual([...common.$defs.operationName.enum].sort(), [...opNames].sort());

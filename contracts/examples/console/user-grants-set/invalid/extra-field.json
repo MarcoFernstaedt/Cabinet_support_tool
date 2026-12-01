@@ -1,0 +1,10 @@
+{
+  "grants": [
+    {
+      "ability": "runRollouts",
+      "clientId": null,
+      "expires": "never"
+    }
+  ],
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

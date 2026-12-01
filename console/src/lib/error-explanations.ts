@@ -717,14 +717,44 @@ const codeExplanations: Record<string, Explanation> = {
     fix: "Wait for the current rollout to finish, or pause it first.",
   },
   pilot_not_eligible: {
-    title: "Cabinet cannot join the pilot",
-    detail: "It is offline, or on a version that cannot take part in a staged rollout.",
-    fix: "Bring it online and up to the required version, or pick a different cabinet.",
+    title: "A canary cannot take part",
+    detail: "One of the canaries is not active, or cannot take this release or package. The message names it.",
+    fix: "Pick a different canary, or bring that cabinet up to the required version.",
   },
   pilot_outside_target: {
-    title: "First cabinet is not in the rollout",
-    detail: "The cabinet chosen to go first is not one of the cabinets this rollout is for (its client, site or chosen cabinets).",
-    fix: "Pick a first cabinet inside the target, or widen the target to include it.",
+    title: "A canary is not in the rollout",
+    detail: "One of the canaries is not one of the cabinets this rollout is for (its client, site or chosen cabinets). The message names it.",
+    fix: "Pick canaries inside the target, or widen the target to include them.",
+  },
+  canary_behind_sync: {
+    title: "A satellite canary needs its sync cabinet",
+    detail: "A satellite goes only after its sync cabinet, and this satellite's sync cabinet is in the rollout but not among the canaries.",
+    fix: "Add the sync cabinet as a canary too, or pick a different canary.",
+  },
+  grant_listed_twice: {
+    title: "An ability is listed twice for the same client",
+    detail: "The list of abilities names the same ability for the same client more than once, so nothing was changed.",
+    fix: "Reload the person's page and save the abilities again.",
+  },
+  approval_closed: {
+    title: "This request is already decided",
+    detail: "Someone approved or denied it, it lapsed, or the cabinets it would reach changed, so it cannot be decided again.",
+    fix: "Open the request to see what happened. If the work is still wanted, the person asks again.",
+  },
+  approval_not_yet: {
+    title: "A Tier 2 decides this first",
+    detail: "An approval request goes to Admins only when no Tier 2 has decided it within 5 minutes.",
+    fix: "Leave it to a Tier 2 for now, or come back once it has been passed to Admins.",
+  },
+  ability_required: {
+    title: "This needs an ability you have not been granted",
+    detail: "Your role alone does not allow it, and an Admin has not granted you the ability for every client it reaches.",
+    fix: "Ask an Admin to grant the ability (Admin › Users › your name), for the clients you need.",
+  },
+  operation_unsupported: {
+    title: "This cabinet's agent cannot do that",
+    detail: "The agent on this cabinet reported what it can run, and this is not on its list, so nothing was sent.",
+    fix: "Upgrade the cabinet's agent, or leave this cabinet out.",
   },
   target_not_found: {
     title: "A chosen cabinet is not active",

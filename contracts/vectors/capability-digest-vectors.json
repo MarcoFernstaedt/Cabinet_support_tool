@@ -1,0 +1,75 @@
+{
+ "description": "Shared by the agent and the server: the digest of a capability report is the configuration hash (config-hash-vectors.json's canonical JSON, SHA-256) of these items: {key: \"architecture\", values: {value}}, {key: \"os\", values: {build, product, revision}}, one {key: \"operation:<name>\", values: {}} per operation and one {key: \"packageType:<type>\", values: {}} per package type.",
+ "vectors": [
+  {
+   "name": "windows 11, 64-bit, two operations, both package types",
+   "capabilities": {
+    "operations": [
+     "system.info",
+     "package.install"
+    ],
+    "packageTypes": [
+     "msi",
+     "driver"
+    ],
+    "os": {
+     "product": "windows11",
+     "build": 22631,
+     "revision": 4460
+    },
+    "architecture": "windows-x64"
+   },
+   "digest": "8c9a9012d018595467015bcd08c4f3d4b0955b19bda3b8d0b16d905684af5646"
+  },
+  {
+   "name": "the same report in another order has the same digest",
+   "capabilities": {
+    "operations": [
+     "package.install",
+     "system.info"
+    ],
+    "packageTypes": [
+     "driver",
+     "msi"
+    ],
+    "os": {
+     "revision": 4460,
+     "build": 22631,
+     "product": "windows11"
+    },
+    "architecture": "windows-x64"
+   },
+   "digest": "8c9a9012d018595467015bcd08c4f3d4b0955b19bda3b8d0b16d905684af5646"
+  },
+  {
+   "name": "windows 10, 32-bit, no package types",
+   "capabilities": {
+    "operations": [
+     "system.info"
+    ],
+    "packageTypes": [],
+    "os": {
+     "product": "windows10",
+     "build": 19045,
+     "revision": 5131
+    },
+    "architecture": "windows-x86"
+   },
+   "digest": "964fd750c2dcf1c5f1d6a36e7fedb60bdc22f1276ffce99c01881be357a542ac"
+  },
+  {
+   "name": "nothing reported but where it runs",
+   "capabilities": {
+    "operations": [],
+    "packageTypes": [],
+    "os": {
+     "product": "other",
+     "build": 0,
+     "revision": 0
+    },
+    "architecture": "windows-x64"
+   },
+   "digest": "792a8e484886d8e47cb017d25735c16465f5e1811cfabba64db70c525d332642"
+  }
+ ]
+}

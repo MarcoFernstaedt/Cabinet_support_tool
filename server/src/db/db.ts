@@ -323,11 +323,17 @@ export async function lock(db: Queryable, name: string): Promise<void> {
   }
 }
 
+export async function tryLock(db: Queryable, name: string): Promise<boolean> {
+  const r = await db.query<{ r: number }>(`DECLARE @r int; EXEC @r = sp_getapplock @Resource = $1, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
+                                           SELECT @r AS r;`, [name]);
+  return (r.rows[0]?.r ?? -1) >= 0;
+}
+
 export interface AuditEntry {
   actorKind: "user" | "agent" | "system";
   actorId: string;
   action: string;
-  targetKind?: "cabinet" | "site" | "client" | "user" | "enrollment" | "command" | "token" | "alert" | "rule" | "issue_type" | "package" | "security_alert" | "release" | "rollout" | "job" | "known_fix" | "runbook" | "case_note" | "diagnosis" | "baseline" | "incident" | "fleet_pattern";
+  targetKind?: "cabinet" | "site" | "client" | "user" | "enrollment" | "command" | "token" | "alert" | "rule" | "issue_type" | "package" | "security_alert" | "release" | "rollout" | "job" | "known_fix" | "runbook" | "case_note" | "diagnosis" | "baseline" | "incident" | "fleet_pattern" | "approval";
   targetId?: string;
   outcome: "succeeded" | "failed" | "refused";
   /** Request details with secrets removed. Callers never put tokens, keys or passwords here. */

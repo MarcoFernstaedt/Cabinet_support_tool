@@ -533,3 +533,74 @@ test("every Milestone 6 admin route refuses Tier 1 and Tier 2", async () => {
   }
   for (const [method, url, body] of routes) assert.equal((await call(method, url, body)).status, 401, `signed out ${method} ${url}`);
 });
+
+test("an Admin grants Run rollouts for one client and withdraws it; the routes follow the grant, and only an Admin sets grants", async () => {
+  const t1 = await account("tier1");
+  const cookie = await signIn(t1);
+  const rollouts = async () => (await call("GET", "/api/admin/rollouts", undefined, cookie)).status;
+  assert.equal(await rollouts(), 403);
+  assert.equal((await call("GET", "/api/admin/rollouts", undefined, cookie)).body.error, "ability_required");
+  assert.deepEqual((await call("GET", "/api/me/abilities", undefined, cookie)).body, { abilities: [] });
+  assert.equal((await call("PUT", `/api/admin/users/${t1.id}/grants`, { grants: [{ ability: "runRollouts", clientId: null }], stepUpToken: "A".repeat(43) }, cookie)).status, 403,
+    "a person cannot grant themselves anything");
+
+  const grants = [{ ability: "runRollouts", clientId }];
+  const set = (g: unknown[], token: string) => call("PUT", `/api/admin/users/${t1.id}/grants`, { grants: g, stepUpToken: token }, bossCookie);
+  assert.equal((await set([{ ability: "runShell", clientId: null }], "A".repeat(43))).status, 400);
+  const lettered = randomUUID().replace(/^./, "a");
+  await db.app.query("INSERT INTO clients (id, name) VALUES ($1, $2)", [lettered, `Lettered ${lettered.slice(0, 6)}`]);
+  const twice = [{ ability: "runRollouts", clientId: lettered.toLowerCase() }, { ability: "runRollouts", clientId: lettered.toUpperCase() }];
+  const duplicate = await set(twice, await stepUp(boss, bossCookie, "user.grants", t1.id, { grants: twice }));
+  assert.deepEqual([duplicate.status, duplicate.body.error], [400, "grant_listed_twice"], "a client named twice in two letter cases is refused, not a server error");
+  assert.equal((await set([{ ability: "runRollouts", clientId: null }], await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }))).body.error, "step_up_required",
+    "a code confirmed for one list does not set another");
+  assert.equal((await set(grants, await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }))).status, 200);
+  assert.deepEqual((await call("GET", "/api/me/abilities", undefined, cookie)).body, { abilities: ["runRollouts"] });
+  assert.equal(await rollouts(), 200);
+  const listed = (await call("GET", `/api/admin/users/${t1.id}/grants`, undefined, bossCookie)).body as { ability: string; clientId: string; clientName: string }[];
+  assert.deepEqual(listed.map(g => [g.ability, g.clientId, g.clientName]), [["runRollouts", clientId.toLowerCase(), "Acme Health"]]);
+  assert.equal((await call("GET", `/api/admin/users/${t1.id}/grants`, undefined, cookie)).status, 403);
+
+  assert.equal((await set([], await stepUp(boss, bossCookie, "user.grants", t1.id, { grants: [] }))).status, 200);
+  assert.equal(await rollouts(), 403, "withdrawn, the route refuses again");
+  const audited = (await db.app.query<{ details: string }>("SELECT details FROM audit_log WHERE action = 'user.grants' AND target_id = $1 ORDER BY seq", [t1.id])).rows;
+  assert.equal(audited.length, 2, "the grant and its withdrawal are both audited");
+});
+
+test("a Tier 1 granted Run rollouts who starts a package rollout gets an approval request back, not a rollout, and cannot decide it", async () => {
+  const t1 = await account("tier1");
+  const cookie = await signIn(t1);
+  const grants = [{ ability: "runRollouts", clientId }];
+  assert.equal((await call("PUT", `/api/admin/users/${t1.id}/grants`, { grants, stepUpToken: await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }) }, bossCookie)).status, 200);
+  const uploader = await account("admin");
+  const packageId = randomUUID();
+  await db.app.query(`INSERT INTO packages (id, name, version, vendor, type, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
+                      VALUES ($1, $2, '1.0.0', 'Vendor', 'driver', 'approved', $3, 1000, 'CN=Vendor', $4, $5, SYSUTCDATETIME())`,
+    [packageId, `Reader ${packageId.slice(0, 6)}`, "cd".repeat(32), uploader.id, boss.id]);
+  const body = { packageId, pilotCabinetIds: [cabinetId], successRatePercent: 100, failureLimitPercent: 0, target: { kind: "site", id: siteId }, reason: "ICU reader drops" };
+  const started = await call("POST", "/api/admin/package-rollouts", { ...body, stepUpToken: await stepUp(t1, cookie, "rollout.start", "fleet", body) }, cookie);
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const approvalId = started.body.approvalId as string;
+  assert.equal((await db.app.query("SELECT 1 FROM rollouts WHERE package_id = $1", [packageId])).rowCount, 0, "nothing started");
+  const mine = (await call("GET", "/api/approvals", undefined, cookie)).body as { id: string; state: string; reason: string }[];
+  assert.deepEqual(mine.filter(a => a.id === approvalId).map(a => [a.state, a.reason]), [["pending", "ICU reader drops"]]);
+  const decide = { decision: "approve", reason: "fine" };
+  assert.equal((await call("POST", `/api/approvals/${approvalId}/decide`, { ...decide, stepUpToken: "A".repeat(43) }, cookie)).status, 403, "a Tier 1 never decides");
+  assert.equal((await call("POST", `/api/approvals/${approvalId}/decide`, { decision: "approve", stepUpToken: "A".repeat(43) }, bossCookie)).status, 400, "a decision needs a reason");
+});
+
+test("the rollout pages give someone granted one client that client's rollouts and cabinets only", async () => {
+  const t1 = await account("tier1");
+  const cookie = await signIn(t1);
+  const otherClient = randomUUID(), otherSite = randomUUID(), otherCabinet = randomUUID();
+  await db.app.query("INSERT INTO clients (id, name) VALUES ($1, $2)", [otherClient, `Other ${otherClient.slice(0, 6)}`]);
+  await db.app.query("INSERT INTO sites (id, client_id, name) VALUES ($1, $2, 'Elsewhere')", [otherSite, otherClient]);
+  await db.app.query(`INSERT INTO cabinets (id, site_id, name, role, status, read_only) VALUES ($1, $2, 'Not yours', 'standalone', 'active', 0)`, [otherCabinet, otherSite]);
+  const grants = [{ ability: "runRollouts", clientId }];
+  assert.equal((await call("PUT", `/api/admin/users/${t1.id}/grants`, { grants, stepUpToken: await stepUp(boss, bossCookie, "user.grants", t1.id, { grants }) }, bossCookie)).status, 200);
+  const candidates = (await call("GET", "/api/admin/upgrade-candidates", undefined, cookie)).body as { id: string }[];
+  assert.ok(candidates.some(k => k.id.toLowerCase() === cabinetId.toLowerCase()), "its own client's cabinet");
+  assert.ok(!candidates.some(k => k.id.toLowerCase() === otherCabinet), "never another client's");
+  const everything = (await call("GET", "/api/admin/upgrade-candidates", undefined, bossCookie)).body as { id: string }[];
+  assert.ok(everything.some(k => k.id.toLowerCase() === otherCabinet), "an Admin still sees every client");
+});

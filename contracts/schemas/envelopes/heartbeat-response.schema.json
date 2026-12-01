@@ -127,6 +127,10 @@
           "maximum": 60000
         }
       }
+    },
+    "capabilitiesWanted": {
+      "description": "Present, and true, when the server has no capability report matching the digest this heartbeat carried: the agent sends the full report with its next heartbeat. Sent only to an agent that sent a digest.",
+      "const": true
     }
   }
 }
