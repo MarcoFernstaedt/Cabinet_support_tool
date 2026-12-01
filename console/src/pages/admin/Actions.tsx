@@ -86,10 +86,10 @@ export function ActionDetail({ id }: { id: string }) {
             </div>
           </section>)}
         {data.state === "proposed" && !canDecide(data, me) && <p className="notice">A second Admin signs this; nobody signs their own.</p>}
-        {data.state === "signed" && !building && (
+        {(data.state === "signed" || data.state === "retired") && !building && (
           <div className="row gap">
             <button className="btn" onClick={() => setBuilding(true)}>New version</button>
-            <button className="btn danger" onClick={retire}>Retire…</button>
+            {data.state === "signed" && <button className="btn danger" onClick={retire}>Retire…</button>}
           </div>)}
         {building && <ActionBuilder start={draftFrom(data)} onCancel={() => setBuilding(false)} />}
       </>}

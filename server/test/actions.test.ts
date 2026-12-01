@@ -149,3 +149,24 @@ test("the Actions routes are for Admins only, check every body against its contr
   assert.ok(!offered.some(o => o.operation === "network.setIp" || o.operation === "process.end" || o.operation === "firewall.setRule"));
   assert.deepEqual(offered.find(o => o.operation === "service.control")?.fields.map(f => [f.name, f.type]), [["name", "service"], ["action", "choice"]]);
 });
+
+test("the newest signed version wins: an older waiting version cannot be signed once a newer one is, and a retired action can be versioned again", async () => {
+  const v1 = await proposeAction(db.app, author, named({ name: "Sync time", steps: [{ operation: "time.sync", params: {} }] }, `Sync time ${randomBytes(3).toString("hex")}`));
+  const name = (await actionById(db.app, v1)).name;
+  await decide(signer, v1, "sign");
+  const v2 = await proposeAction(db.app, author, { name, replaces: v1, steps: [{ operation: "time.sync", params: {} }, { operation: "time.status", params: {} }] });
+  const v3 = await proposeAction(db.app, author, { name, replaces: v1, steps: [{ operation: "time.sync", params: {} }, { operation: "dns.cache", params: {} }] });
+  await decide(signer, v3, "sign");
+  await assert.rejects(decide(signer, v2, "sign"), refusedWith("not_newest"), "an older waiting version cannot displace a newer signed one");
+  assert.deepEqual([(await actionById(db.app, v3)).state, (await actionById(db.app, v1)).state], ["signed", "superseded"]);
+  await retire(author, v3);
+  const v4 = await proposeAction(db.app, author, { name, replaces: v3, steps: [{ operation: "time.sync", params: {} }] });
+  assert.equal((await actionById(db.app, v4)).version, 4, "a retired action takes a new version in the same series");
+  assert.equal((await decide(signer, v4, "sign")).state, "signed");
+});
+
+test("an invalid step's reason reaches the client, naming the step", async () => {
+  await assert.rejects(
+    proposeAction(db.app, author, named({ name: "Bad", steps: [{ operation: "time.setZone", params: { timeZoneId: "Mars Standard Time" } }] })),
+    (e) => { assert.ok(e instanceof Refused); assert.equal(e.code, "invalid_action"); assert.match(String((e.extra ?? {}).reason), /step 1: the parameters do not fit time.setZone/); return true; });
+});

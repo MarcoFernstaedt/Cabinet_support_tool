@@ -83,7 +83,7 @@ function bound(step: ActionStep, values: ReadonlyMap<string, Scalar>): Record<st
 
 /** Every step checked against its operation with each parameter's possible values; returns the derived risk. Throws a Refused naming the step. */
 export function checkAction(b: ActionPropose): ActionRisk {
-  const bad = (why: string): never => { throw new Refused("invalid_action", 400, why); };
+  const bad = (why: string): never => { throw new Refused("invalid_action", 400, why, { reason: why }); };
   const params = b.parameters ?? [];
   const byName = new Map<string, ActionParameter>();
   for (const p of params) {
@@ -171,8 +171,8 @@ export async function proposeAction(pool: Pool, adminId: string, b: ActionPropos
         throw new Refused("package_not_approved", 409, "a step installs a package that is not an approved library package");
     let series: string = randomUUID(), version = 1;
     if (b.replaces) {
-      const old = (await c.query<{ series_id: string }>("SELECT series_id FROM actions WHERE id = $1 AND state = 'signed'", [b.replaces])).rows[0];
-      if (!old) throw new Refused("not_signed", 409, "only a signed action can be given a new version");
+      const old = (await c.query<{ series_id: string }>("SELECT series_id FROM actions WHERE id = $1 AND state IN ('signed', 'retired')", [b.replaces])).rows[0];
+      if (!old) throw new Refused("not_signed", 409, "only a signed or retired action can be given a new version");
       series = old.series_id;
       version = Number((await c.query<{ v: number }>("SELECT MAX(version) AS v FROM actions WHERE series_id = $1", [series])).rows[0]!.v) + 1;
       if (Number((await c.query<{ n: number }>("SELECT COUNT(*) AS n FROM actions WHERE series_id = $1 AND state = 'proposed'", [series])).rows[0]!.n) >= MAX_PENDING_PER_SERIES)
@@ -192,12 +192,14 @@ export async function proposeAction(pool: Pool, adminId: string, b: ActionPropos
 export async function decideAction(pool: Pool, adminId: string, id: string, decision: "sign" | "reject", reason: string, stepUpToken: string): Promise<ActionView> {
   await transaction(pool, async c => {
     await consumeStepUpToken(c, stepUpToken, adminId, "action.decide", id, { decision, reason });
-    const r = (await c.query<{ series_id: string; name: string; proposed_by: string }>(
-      "SELECT series_id, name, proposed_by FROM actions WITH (UPDLOCK, ROWLOCK) WHERE id = $1 AND state = 'proposed'", [id])).rows[0];
+    const r = (await c.query<{ series_id: string; version: number; name: string; proposed_by: string }>(
+      "SELECT series_id, version, name, proposed_by FROM actions WITH (UPDLOCK, ROWLOCK) WHERE id = $1 AND state = 'proposed'", [id])).rows[0];
     if (!r) throw new Refused("not_pending", 409, "this action is not waiting to be signed (it may already have been decided)");
     if (r.proposed_by.toLowerCase() === adminId.toLowerCase()) throw new Refused("not_yourself", 403, "a second Admin signs an action; nobody decides their own");
     if (decision === "sign") {
       if ((await c.query("SELECT 1 FROM actions WHERE name = $1 AND state = 'signed' AND series_id <> $2", [r.name, r.series_id])).rows[0]) throw nameTaken();
+      const newerSigned = (await c.query<{ version: number }>("SELECT TOP (1) version FROM actions WHERE series_id = $1 AND state = 'signed' AND version > $2", [r.series_id, r.version])).rows[0];
+      if (newerSigned) throw new Refused("not_newest", 409, `version ${newerSigned.version} of this action is already signed, so this older version cannot take its place`);
       await c.query("UPDATE actions SET state = 'superseded' WHERE series_id = $1 AND state = 'signed'", [r.series_id]);
     }
     await c.query("UPDATE actions SET state = $2, decided_by = $3, decided_at = SYSUTCDATETIME(), decision_reason = $4 WHERE id = $1",

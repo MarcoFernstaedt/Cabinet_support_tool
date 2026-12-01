@@ -716,6 +716,11 @@ const codeExplanations: Record<string, Explanation> = {
     detail: "A step of the action does not fit its operation, uses a parameter that does not fit, or uses an operation an action may not use. The message names the step and the value.",
     fix: "Change that step or parameter and send it again.",
   },
+  not_newest: {
+    title: "A newer version is already signed",
+    detail: "Another version of this action, with a higher number, is already signed, so signing this older one would take its place.",
+    fix: "Sign the newest waiting version, or reject this one.",
+  },
   not_signed: {
     title: "The action is not signed",
     detail: "Only a signed action can be given a new version or be retired. It may have been replaced or retired meanwhile.",
