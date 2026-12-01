@@ -97,7 +97,9 @@
         "site.usb-policy",
         "cabinet.usb-policy",
         "site.apply_standards",
-        "fleet.import"
+        "fleet.import",
+        "action.decide",
+        "action.retire"
       ]
     },
     "target": {

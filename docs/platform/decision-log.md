@@ -6,13 +6,69 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D173. Actions: an Admin builds a support task from fixed operations, and a second Admin signs it (2026-12-01)
+
+Plan section 2.1. Running actions (2.2) is the next PR. This PR also carries the review fix for #366 (D172), which reached that
+branch just after it merged: a stopped rollout's change still in flight keeps its sync group busy, and `--pilot` can be repeated.
+
+**What is built:**
+- **Admin › Actions** lists every action with its version, derived risk, state and who built and signed it.
+- **The builder:** a name, a description, up to eight typed parameters and up to ten steps.
+  - Each step picks an operation, grouped into reads and changes with each change's risk shown.
+  - Each field is fixed or taken from a parameter; only parameters of a fitting kind are offered.
+  - Steps move up and down, and the page shows the risk the steps will have.
+- **The server checks everything** (`services/actions.ts`):
+  - the operation is one an action may use;
+  - every bound parameter exists and every declared one is used;
+  - a service, adapter or package field takes only that kind of parameter, and an adapter is never fixed;
+  - each step fits its operation's own schema with every possible value of each parameter;
+  - a fixed package is an approved library package.
+  Each refusal says which parameter or step is at fault (`invalid_action`).
+- **Risk is derived:** high where the single-cabinet path asks for a code (`needsCode`), a change where it asks for a click,
+  otherwise read only. The action takes its highest step's. A body that declares a risk is refused by the contract.
+- **Signing:** a second Admin signs or rejects with a reason and a code bound to that decision (`action.decide`). A new version
+  takes over only once signed; the old one is then superseded. Retiring takes a code (`action.retire`). Names are unique among
+  signed actions, whatever the letter case, held by a filtered unique index as well as the check.
+- **The builder's fields come from the contracts.** The server reads each operation's parameter schema and serves the field list
+  (`/api/admin/actions/catalog`), so the console holds no copy of the catalog.
+- Migration `0049_actions`: one row per version, grouped by series; at most one signed version per series.
+
+**Different from the plan, and why:**
+- **No per-step fleet-wide declaration.** Decision 1 already stops every change at one client, so fleet-wide simply means read only.
+- **Not offered yet:** a fixed IP address, ending a process, a structured firewall rule, firewall restore, and uninstalling an
+  update or a driver. They need a value one cabinet has or a structure the builder does not edit, and stay on the cabinet's pages.
+- **Only Admins see actions** until 2.2 adds the runners' view.
+- **Values are tried one parameter at a time**, not in every combination, so the check stays linear. A combination that is wrong
+  only together is refused when the action runs, where the real values are checked against the operation's schema, and again
+  by the agent.
+- **No pruning:** Admins write a handful of rows, and each version must stay readable for the runs that will name it.
+
+**Proof:**
+- `server/test/actions.test.ts`, seven tests. Each was shown red with one piece reverted:
+  - the risk derivation;
+  - checking every parameter value;
+  - the no-self-signing check;
+  - superseding the old version;
+  - the name check;
+  - the fixed-adapter refusal;
+  - the allowed-operation list;
+  - the Admin-only routes;
+  - the newest-version check;
+  - a retired action taking a new version;
+  - the reason on an invalid step's refusal.
+- `console/test/actions.test.ts`, four tests of the builder's body, fitting parameters, preview and round trip.
+- `server/test/console-action-builder-e2e.test.ts`: one Admin builds an action by clicking (parameters, steps, binding, reordering), and
+  a second Admin signs it in the browser with a reason and a code.
+
+---
+
 ## D172. One batch engine: several canaries that must all succeed, sync cabinets first, one change per sync group (2026-12-01)
 
 Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), which is closed unmerged (the owner's choice, 2026-12-01).
 
 **What is built:**
 - **Canaries** (D166): `pilotCabinetIds`, one to twenty, replaces `pilotCabinetId` in both start bodies, the console and the command
-  line. A repeat in another letter case is refused (`duplicate_row`). Each refusal names the cabinet.
+  line (`--pilot` repeated). A repeat in another letter case is refused (`duplicate_row`). Each refusal names the cabinet.
 - **A canary is never released by being skipped.** Batch 1 advances only when every canary has succeeded. A failure, a refusal or a
   skip in batch 1 pauses the rollout at once, naming the canary, whatever the failure limit. An offline canary is not skipped after
   the offline day; the rollout waits for it. A resume accepts what paused it, as before. `package-rollouts.test.ts` proved the
@@ -26,7 +82,9 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
 - **One change per sync group at a time.** A sync group is a sync cabinet and its linked satellites; any other cabinet is a group of
   its own. A cabinet is not sent a change while another rollout has one in flight in its group. An application lock per group,
   taken before the change is sent, covers two servers deciding at the same moment. A heartbeat never waits for that lock: if the
-  minute's check holds it, the cabinet is offered nothing that time and asks again at its next heartbeat.
+  minute's check holds it, the cabinet is offered nothing that time and asks again at its next heartbeat. "In flight" is the work
+  itself, not the rollout's state: a stopped rollout's install still queued and unexpired, or delivered and not yet answered, and a
+  stopped agent rollout's offer within its 30-minute outcome window, keep the group busy (the owner's review of #366).
 - **A batch that ends below its rate pauses.** With nothing left to hear from and a new failure inside the limit, the batch would
   otherwise wait for good. It now pauses, naming the batch and its count, and a resume accepts it.
 - **The scoped rollout list is one query.** The client scope is applied in SQL before the newest 100 are taken, so a person scoped to
@@ -45,7 +103,7 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
   are already stored, so the column would only repeat them.
 - **Maintenance windows and Windows 10/11 applicability** stay for the plan items that build them (restart windows and the library).
 
-**Proof** (`server/test/batch-engine.test.ts`, twelve tests; each listed red with the named code reverted):
+**Proof** (`server/test/batch-engine.test.ts`, fourteen tests; each listed red with the named code reverted):
 - several canaries: batch 2 waits for both, one failing pauses by name, a resume releases batch 2 (red without the batch 1 rule);
 - the canary list's refusals, each naming the cabinet;
 - an offline agent canary is not skipped after the offline day (red with the offline skip applied to batch 1 again);
@@ -55,6 +113,8 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
 - satellites behind a failed sync cabinet are skipped and the batch pauses below its rate (red without either);
 - an agent rollout and a package rollout never change one sync group at once, in either order (red without the group check);
 - a heartbeat does not wait on a group lock another transaction holds (red when it waits);
+- a stopped rollout's live install, and a stopped agent rollout's recent offer, still hold the group (red keyed on the rollout's state);
+- the command line takes several canaries with a repeated `--pilot` (red with the single-value option);
 - a paused rollout sends nothing; the rate and limit at exact equality, and no batch after an automatic pause;
 - a scoped person sees an older rollout behind 120 newer fleet rollouts (red with the old filter after the newest 100).
 

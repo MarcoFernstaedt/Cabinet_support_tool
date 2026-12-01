@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/action-decide.schema.json",
+  "title": "action-decide",
+  "description": "A second Admin signs or rejects a proposed action, or a new version of one (plan section 2.1, decision-log D173). Nobody decides their own. A reason is required either way and is shown with the action. Confirmed with the Admin's own step-up token, bound to this exact decision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision",
+    "reason",
+    "stepUpToken"
+  ],
+  "properties": {
+    "decision": {
+      "type": "string",
+      "enum": [
+        "sign",
+        "reject"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^[^<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+    },
+    "stepUpToken": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "x",
+  "steps": [
+    {
+      "operation": "service.control",
+      "params": {
+        "name": {
+          "fromParameter": "s",
+          "or": "Spooler"
+        }
+      }
+    }
+  ]
+}

@@ -42,5 +42,6 @@
   "0044_cabinet_read_only": "f49086b73f7250b5bf2bbf61a6b232aaab861615ef0a5ec2bbef417115c7a858",
   "0046_cabinet_capabilities": "9b2280487e87a06a1bf1cdb421585c402e619038d2311bbd961f78bdc3ee6217",
   "0047_user_grants": "17cdeef682513f091b24f814d30c47e7e978b1a57430e60452adacae584b9498",
-  "0048_approval_requests": "abd6f7cbf63cab79fba89f641fc028ec51b8e1a2b11fb573a21763aca53a6fb6"
+  "0048_approval_requests": "abd6f7cbf63cab79fba89f641fc028ec51b8e1a2b11fb573a21763aca53a6fb6",
+  "0049_actions": "267c083a0734618f84c00b4cb33a8e5c427f7557a198b1aaa87872ad89d54109"
 }

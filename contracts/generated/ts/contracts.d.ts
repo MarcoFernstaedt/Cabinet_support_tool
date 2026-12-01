@@ -593,6 +593,227 @@ export interface UpgradeSignature {
 }
 
 /**
+ * A second Admin signs or rejects a proposed action, or a new version of one (plan section 2.1, decision-log D173). Nobody decides their own. A reason is required either way and is shown with the action. Confirmed with the Admin's own step-up token, bound to this exact decision.
+ */
+export interface ActionDecide {
+  decision: "sign" | "reject";
+  reason: string;
+  stepUpToken: string;
+}
+
+/**
+ * An Admin builds a named action from the agent's fixed operations (plan section 2.1, decision-log D173): ordered steps, each one catalog operation with parameters that are fixed values or taken from the action's typed parameters. There is no free text to run and no risk to declare: the server derives the risk from the steps and checks every step against its operation's own schema. Nothing runs until a second Admin signs it. With replaces, it is a new version of a signed or retired action, which stays in force until this one is signed.
+ */
+export interface ActionPropose {
+  /**
+   * A signed or retired action this is a new version of.
+   */
+  replaces?: string;
+  name: string;
+  description?: string;
+  /**
+   * What the person fills in when they run it: a choice from a fixed list, a whole number in a range, or a service, network adapter or library package picked from the cabinet or the library. No free text.
+   *
+   * @maxItems 8
+   */
+  parameters?: (
+    | {
+        name: string;
+        label: string;
+        kind: "choice";
+        /**
+         * @minItems 2
+         * @maxItems 20
+         */
+        choices: [
+          {
+            value: string | number | boolean;
+            label: string;
+          },
+          {
+            value: string | number | boolean;
+            label: string;
+          },
+          ...{
+            value: string | number | boolean;
+            label: string;
+          }[]
+        ];
+      }
+    | {
+        name: string;
+        label: string;
+        kind: "number";
+        minimum: number;
+        maximum: number;
+      }
+    | {
+        name: string;
+        label: string;
+        kind: "service" | "adapter" | "package";
+      }
+  )[];
+  /**
+   * @minItems 1
+   * @maxItems 10
+   */
+  steps: [
+    {
+      label?: string;
+      /**
+       * Every operation in the agent catalog (contracts/schemas/operations/catalog.json).
+       */
+      operation:
+        | "system.info"
+        | "eventlog.channels"
+        | "eventlog.query"
+        | "boot.history"
+        | "crash.list"
+        | "storage.health"
+        | "eventlog.get"
+        | "devices.list"
+        | "usb.ports"
+        | "drivers.list"
+        | "peripheral.status"
+        | "updates.status"
+        | "disk.smart"
+        | "files.list"
+        | "network.config"
+        | "network.test"
+        | "network.trace"
+        | "database.connectivity"
+        | "system.performance"
+        | "network.listeners"
+        | "firewall.state"
+        | "network.setIp"
+        | "network.setDns"
+        | "firewall.setProfile"
+        | "firewall.applyPolicy"
+        | "firewall.setRule"
+        | "firewall.restore"
+        | "package.install"
+        | "driver.uninstall"
+        | "updates.uninstall"
+        | "services.list"
+        | "processes.list"
+        | "service.control"
+        | "service.setStartType"
+        | "time.status"
+        | "time.setZone"
+        | "time.sync"
+        | "network.renewLease"
+        | "network.flushDns"
+        | "system.security"
+        | "software.list"
+        | "startup.list"
+        | "sessions.list"
+        | "shares.list"
+        | "reliability.list"
+        | "disk.folders"
+        | "dns.cache"
+        | "power.status"
+        | "system.restart"
+        | "process.end"
+        | "system.checkHealth"
+        | "power.set"
+        | "system.hardware"
+        | "system.identity"
+        | "network.hosts"
+        | "config.snapshot";
+      params: {
+        [k: string]:
+          | (
+              | string
+              | number
+              | boolean
+              | string[]
+              | {
+                  fromParameter: string;
+                }
+            )
+          | undefined;
+      };
+    },
+    ...{
+      label?: string;
+      /**
+       * Every operation in the agent catalog (contracts/schemas/operations/catalog.json).
+       */
+      operation:
+        | "system.info"
+        | "eventlog.channels"
+        | "eventlog.query"
+        | "boot.history"
+        | "crash.list"
+        | "storage.health"
+        | "eventlog.get"
+        | "devices.list"
+        | "usb.ports"
+        | "drivers.list"
+        | "peripheral.status"
+        | "updates.status"
+        | "disk.smart"
+        | "files.list"
+        | "network.config"
+        | "network.test"
+        | "network.trace"
+        | "database.connectivity"
+        | "system.performance"
+        | "network.listeners"
+        | "firewall.state"
+        | "network.setIp"
+        | "network.setDns"
+        | "firewall.setProfile"
+        | "firewall.applyPolicy"
+        | "firewall.setRule"
+        | "firewall.restore"
+        | "package.install"
+        | "driver.uninstall"
+        | "updates.uninstall"
+        | "services.list"
+        | "processes.list"
+        | "service.control"
+        | "service.setStartType"
+        | "time.status"
+        | "time.setZone"
+        | "time.sync"
+        | "network.renewLease"
+        | "network.flushDns"
+        | "system.security"
+        | "software.list"
+        | "startup.list"
+        | "sessions.list"
+        | "shares.list"
+        | "reliability.list"
+        | "disk.folders"
+        | "dns.cache"
+        | "power.status"
+        | "system.restart"
+        | "process.end"
+        | "system.checkHealth"
+        | "power.set"
+        | "system.hardware"
+        | "system.identity"
+        | "network.hosts"
+        | "config.snapshot";
+      params: {
+        [k: string]:
+          | (
+              | string
+              | number
+              | boolean
+              | string[]
+              | {
+                  fromParameter: string;
+                }
+            )
+          | undefined;
+      };
+    }[]
+  ];
+}
+
+/**
  * What the signed-in person did, as case notes: optionally one cabinet, over the last few hours. Always the caller's own activity.
  */
 export interface ActivityReportQuery {
@@ -2437,7 +2658,9 @@ export interface StepUpRequest {
     | "site.usb-policy"
     | "cabinet.usb-policy"
     | "site.apply_standards"
-    | "fleet.import";
+    | "fleet.import"
+    | "action.decide"
+    | "action.retire";
   /**
    * The ID the action applies to, or 'fleet'.
    */

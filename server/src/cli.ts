@@ -63,7 +63,7 @@ const USAGE = `platform-admin <command> [options]
   release check --manifest m.json --signature s.json --package p.zip   the server's checks of a signed release (no database needed)
   release add --manifest m.json --signature s.json --package p.zip --architecture windows-x64|windows-x86 --as <admin>   put a signed release in the update store
   release list
-  rollout start <version> --architecture windows-x64|windows-x86 --pilot <cabinetId> [--success 95] [--failure 5] --as <admin>
+  rollout start <version> --architecture windows-x64|windows-x86 --pilot <cabinetId> [--pilot <cabinetId> ...] [--success 95] [--failure 5] --as <admin>
   rollout list                              rollouts, newest first, with per-batch counts
   rollout show <rolloutId>                  per-cabinet results
   rollout pause|resume|stop <rolloutId> --as <admin>
@@ -126,7 +126,7 @@ async function main(argv: string[]): Promise<void> {
     options: { as: { type: "string" }, code: { type: "string" }, password: { type: "string" }, cabinets: { type: "string" }, days: { type: "string" }, username: { type: "string" }, name: { type: "string" }, role: { type: "string" },
       client: { type: "string" }, site: { type: "string" }, cabinet: { type: "string" }, write: { type: "boolean" }, type: { type: "string" },
       version: { type: "string" }, vendor: { type: "string" }, "hardware-id": { type: "string", multiple: true }, reason: { type: "string" },
-      manifest: { type: "string" }, signature: { type: "string" }, package: { type: "string" }, pilot: { type: "string" }, success: { type: "string" }, failure: { type: "string" },
+      manifest: { type: "string" }, signature: { type: "string" }, package: { type: "string" }, pilot: { type: "string", multiple: true }, success: { type: "string" }, failure: { type: "string" },
       architecture: { type: "string" }, baseline: { type: "string" } },
   });
   const [command, ...rest] = positionals;
@@ -218,8 +218,8 @@ async function main(argv: string[]): Promise<void> {
         for (const r of await listReleases(pool)) console.log(`${r.version}  ${r.architecture}  ${r.state}  from ${r.minimumVersion}  ${r.sizeBytes} bytes  added ${r.addedAt} by ${r.addedBy.name}`);
         return;
       case "rollout start": {
-        if (!rest[0] || !values.pilot) throw new Refused("usage", 2, USAGE);
-        const id = await startRollout(pool, await authorize(values.as, "admin", values.code), { version: rest[0], architecture: architecture(), pilotCabinetIds: [values.pilot.toLowerCase()],
+        if (!rest[0] || !values.pilot?.length) throw new Refused("usage", 2, USAGE);
+        const id = await startRollout(pool, await authorize(values.as, "admin", values.code), { version: rest[0], architecture: architecture(), pilotCabinetIds: values.pilot.map(x => x.toLowerCase()),
           successRatePercent: Number(values.success ?? "95"), failureLimitPercent: Number(values.failure ?? "5") }, null);
         console.log(id);
         return;
