@@ -40,7 +40,7 @@ export class SshTransport {
   private readonly cabinets = new Map<string, Transport>();
   private stopping = false;
 
-  constructor(private readonly pool: Pool, private readonly reportError: (error: unknown) => void = console.error) {}
+  constructor(private readonly pool: Pool, private readonly reportError: (error: unknown) => void = console.error, readonly bypass = false) {}
 
   async open(operatorId: string, cabinetId: string, stepUpToken: string) {
     if (this.stopping || this.cabinets.size >= 8 || this.cabinets.has(cabinetId))
@@ -51,8 +51,10 @@ export class SshTransport {
     this.cabinets.set(cabinetId, session);
     try {
       const { endpoint, openedAt } = await transaction(this.pool, async tx => {
-        await requireCabinetPermission(tx, operatorId, cabinetId, sshTransportPermission);
-        await consumeStepUpToken(tx, stepUpToken, operatorId, sshTransportPermission, cabinetId);
+        if (!this.bypass) {
+          await requireCabinetPermission(tx, operatorId, cabinetId, sshTransportPermission);
+          await consumeStepUpToken(tx, stepUpToken, operatorId, sshTransportPermission, cabinetId);
+        }
         const cabinet = await tx.query("SELECT id FROM cabinets WHERE id = $1 AND read_only = 0 AND demo_scenario IS NULL", [cabinetId]);
         if (!cabinet.rows.length) throw new Refused("ssh_transport_unavailable", 403, "a writable real cabinet is required");
         await new Promise<void>((resolve, reject) => {
@@ -63,7 +65,7 @@ export class SshTransport {
         if (!address || typeof address === "string") throw new Error("SSH transport listener has no TCP address");
         const endpoint = { host, port: address.port };
         await audit(tx, { actorKind: "user", actorId: operatorId, action: "ssh.transport.open", targetKind: "cabinet",
-          targetId: cabinetId, outcome: "succeeded", details: { transportId: session.id, endpoint } });
+          targetId: cabinetId, outcome: "succeeded", details: { transportId: session.id, endpoint, ...(this.bypass ? { bypass: true } : {}) } });
         const { rows: [clock] } = await tx.query<{ opened_at: Date }>("SELECT SYSUTCDATETIME() AS opened_at");
         return { endpoint, openedAt: clock!.opened_at };
       });

@@ -71,7 +71,7 @@ let logError: (message: string) => void = message => console.error(message);
 let app: Awaited<ReturnType<typeof buildAgentApi>> | null = null;
 let notifier: CommandNotifier | null = null;
 let presence: Presence | null = null;
-const sshTransport = config.developmentSshTransport ? new SshTransport(consolePool!) : undefined;
+const sshTransport = config.developmentSshTransport ? new SshTransport(consolePool!, console.error, !!config.developmentSshOpen) : undefined;
 let sessionRelay: SessionRelay | undefined;
 if (servesAgents) {
   notifier = new CommandNotifier(feed!);

@@ -30,7 +30,10 @@ authentication while the endpoint is available, so use this capability on a trus
 Both sides default to off. The agent relay is compiled only with `-p:DevelopmentSshTransport=true`
 and activates with `developmentSshTransportEnabled: true` on a writable agent. The platform
 registers the routes only when `NODE_ENV=development` and `DEVELOPMENT_SSH_TRANSPORT=1`, with the
-agent and console APIs in the same process and one agent worker. Standard release builds omit
+agent and console APIs in the same process and one agent worker. `DEVELOPMENT_SSH_OPEN=1`, which is
+refused unless the transport is already on, additionally drops the per-cabinet `ssh.transport` grant
+and the step-up for opening a session, so a signed-in operator reaches any cabinet without a prior
+grant - for an unattended test estate. Opening is still audited, and marked as a bypass. Standard release builds omit
 the agent relay and production server configuration cannot enable the routes. The development
 console shell is retired. See the [server API and acceptance procedure](05-server-spec.md#development-ssh-transport).
 

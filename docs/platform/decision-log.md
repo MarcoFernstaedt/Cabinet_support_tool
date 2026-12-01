@@ -6414,6 +6414,22 @@ adds no cabinet listener and accepts no destination parameter.
 The typed operation has its own allowlist entry and records the requesting user, cabinet, and
 endpoint in audit rows on open and close.
 
+**Addendum, 2026-12-01 (dev open bypass).** On the owner's direction, for an unattended test estate where every new cabinet
+should be reachable with no approval step: `DEVELOPMENT_SSH_OPEN=1` drops the per-cabinet `ssh.transport` grant and the step-up
+for opening a session. It is refused unless `DEVELOPMENT_SSH_TRANSPORT=1` is already set, which a release build and a production
+configuration both refuse, so the bypass cannot exist off this branch. A signed-in operator (or an automated one, via
+`cabinet-ssh.mjs --open`) then opens a session to any cabinet; the open is still audited and marked `bypass: true`, and the
+one-live-per-cabinet, idle, length and fleet bounds still hold. The fleet-scoped grant remains the auditable default when the
+bypass is off. `server/test/ssh-transport-open.test.ts` proves the config is refused off the transport and in production, that a
+bypass open checks no grant and consumes no step-up, and that without the bypass a grant is still required first.
+
+**Addendum, 2026-12-01:** `scripts/remote/cabinet-ssh.mjs` makes the transport one command for a person or an automated
+operator: sign-in, the step-up, the transport, `ssh`, and closing both, with the remote command's output and exit status.
+An unattended account computes its codes from `CABINET_TOTP_SECRET`. Anyone holding that secret and the password passes the
+second factor for that account, so give such an account only a cabinet- or site-scoped `ssh.transport` grant and nothing else.
+`scripts/remote/cabinet-ssh.test.mjs` checks the codes against the server's own, the fixed loopback destination, and that a
+command that looks like an option stays part of the remote command.
+
 D135 supersedes D134. The repeated PowerShell child experiment lost output in 20 of 20 runs
 because of pseudoconsole output attribution. That result informed the decision to retire the
 console shell. The off-network harness reuses the enrollment proof and checks a real SSH command,

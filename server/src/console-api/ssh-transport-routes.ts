@@ -10,7 +10,7 @@ export function sshTransportRoutes(app: FastifyInstance, guards: Guards, transpo
   app.post(endpoint, async request => {
     const user = await guards.role(request, "tier1");
     const cabinetId = id(request);
-    const { stepUpToken } = consoleBodies.stepUpOnly.parse(request.body);
+    const stepUpToken = transport.bypass ? "" : consoleBodies.stepUpOnly.parse(request.body).stepUpToken;
     return transport.open(user.userId, cabinetId, stepUpToken);
   });
   app.delete<{ Params: { id: string; transportId: string } }>(endpoint + "/:transportId", async request => {

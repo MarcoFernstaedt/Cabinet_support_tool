@@ -249,6 +249,11 @@ host key. The endpoint accepts one client. The operator can close it with
 `DELETE /api/cabinets/:id/ssh-transport/:transportId`. Disconnect, lease expiry, the 30-minute
 session limit, and graceful server shutdown also close the transport.
 
+`scripts/remote/cabinet-ssh.mjs` does all of this in one command on the platform host: it signs in, asks for the two
+authenticator codes (or computes them from `CABINET_TOTP_SECRET` for an unattended account), opens the transport, runs
+`ssh` with a per-cabinet host key alias, and closes the transport and the console session when `ssh` ends. With a command
+after `--` it prints that command's output and exits with its status, which is how an automated operator runs one command.
+
 The off-network acceptance extends `scripts/acceptance/session-shell-cabinet.mjs`. Use its
 existing off-network enrollment setup with `SHELL_OFF_NETWORK=1`, `SHELL_PLATFORM_HOST`,
 `SHELL_PLATFORM_PORT=8443`, and the test SQL database. Set `SHELL_SSH_USER` to the same cabinet

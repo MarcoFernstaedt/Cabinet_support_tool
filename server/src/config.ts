@@ -8,6 +8,7 @@ export interface Config {
   /** What this process runs (SERVER_ROLES; F21.R3, decision-log D60): the agent API, the console API, the background jobs. Default: all three. */
   roles: ReadonlySet<ServerRole>;
   developmentSshTransport?: boolean;
+  developmentSshOpen?: boolean;
   /** sqlserver://user:password@host:1433/database?encrypt=true&trustServerCertificate=false (Microsoft SQL Server). */
   databaseUrl: string;
   /** longPollSeconds: how long a poll is held; unset, it follows the platform's pacing setting (default 25). */
@@ -128,6 +129,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (env.NODE_ENV !== "development" || config.agentApi.workers !== 1 || !config.roles.has("agent") || !config.roles.has("console") || !config.console)
       throw new Error("Development SSH transport requires NODE_ENV=development and one process serving both APIs.");
     config.developmentSshTransport = true;
+  }
+  if (env.DEVELOPMENT_SSH_OPEN === "1") {
+    // The open bypass drops the per-cabinet grant and the step-up for opening a session, so it is only ever allowed where the
+    // transport itself is (development, one process serving both APIs). A release build cannot turn the transport on, so it cannot
+    // turn this on either.
+    if (!config.developmentSshTransport)
+      throw new Error("DEVELOPMENT_SSH_OPEN requires DEVELOPMENT_SSH_TRANSPORT=1, which is development-only.");
+    config.developmentSshOpen = true;
   }
   return config;
 }
