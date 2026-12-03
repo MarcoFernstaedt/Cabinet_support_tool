@@ -5,17 +5,22 @@ import { fileURLToPath } from "node:url";
 
 const app = readFileSync(fileURLToPath(new URL("../src/App.tsx", import.meta.url)), "utf8");
 
-const lazyNames = app.match(/const (\w+) = lazy\(\(\) => import\(/g)?.map(m => m.replace(/const (\w+) .*/, "$1")) ?? [];
-const staticImports = [...app.matchAll(/^import \{([^}]*)\} from "(\.\/pages\/[^"]+)";/gm)].flatMap(m => m[1]!.split(",").map(s => s.trim().replace(/^type /, "")));
+const lazyNames = new Set((app.match(/const (\w+) = lazy\(\(\) => import\(/g) ?? []).map(m => m.replace(/const (\w+) .*/, "$1")));
+const pageStaticImports = new Set([...app.matchAll(/import\s*\{([^}]*)\}\s*from\s*"(\.\/pages[^"]*)"/g)].flatMap(m => m[1]!.split(",").map(s => s.trim().replace(/^type\s+/, "")).filter(Boolean)));
 
-test("the landing shell is eager and the other pages are lazy route chunks", () => {
-  assert.ok(staticImports.includes("FleetHome"), "FleetHome is the landing and stays in the entry chunk");
+const dispatch = app.slice(app.indexOf("function Pages("), app.indexOf("function NotFound("));
+const rendered = new Set([...dispatch.matchAll(/<([A-Z]\w+)/g)].map(m => m[1]!));
+const eager = new Set(["FleetHome", "NotFound", "Link"]);
 
-  const mustBeLazy = ["CabinetPage", "ClientPage", "SitePage", "AdminHome", "Baselines", "Upgrades", "Actions", "SoftwareLibrary", "SystemHealth", "Users", "AuditLog", "AlertsPage", "ApprovalQueue", "TriagePage", "IncidentsPage", "FleetOperations", "DemoGuide"];
-  for (const name of mustBeLazy) {
-    assert.ok(lazyNames.includes(name), `${name} must be a lazy() route chunk, not in the entry bundle`);
-    assert.ok(!staticImports.includes(name), `${name} must not be statically imported into the entry bundle`);
+test("every page in the route dispatch is a lazy chunk, except the eager landing", () => {
+  assert.ok(rendered.size > 30, `the route dispatch should render many pages (found ${rendered.size})`);
+  for (const name of rendered) {
+    if (eager.has(name)) continue;
+    assert.ok(lazyNames.has(name), `${name} is reached from the route table but is not a lazy() chunk, so it ships in the entry bundle`);
+    assert.ok(!pageStaticImports.has(name), `${name} is statically imported from a page module, so it ships in the entry bundle`);
   }
+  assert.ok(pageStaticImports.has("FleetHome"), "FleetHome is the landing and must be a static import");
+  assert.ok(!lazyNames.has("FleetHome"), "FleetHome must not be lazy: it is the first-paint landing");
 });
 
 test("FleetHome's module does not pull the heavy client and site editors into the entry chunk", () => {

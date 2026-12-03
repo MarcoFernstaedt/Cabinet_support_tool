@@ -14,9 +14,18 @@ module `console/src/pages/FleetHome.tsx`) are eager; every other page — client
 admin, alerts, approvals, baselines, actions, fleet-operations and demo pages — is a `lazy(() => import())` route chunk
 loaded on navigation. `FleetHome` was split out of `Fleet.tsx` so the landing no longer drags the client/site editors
 (firewall policy, sync, scanner, device settings, network diagnosis, the watched-services and time-zone editors) into the
-first paint; those now ship in the `Fleet` chunk that loads only when a client or site page is opened.
+first paint; those now ship in the `Fleet` chunk, which loads when a client or site page is opened — and also when an
+admin page or a cabinet tab is opened, since the `Admin` and `CabinetPage` chunks import `Fleet` for the shared editors.
+It stays out of the first paint, which is the point.
 
 **Why.** First paint downloaded, parsed and compiled every page whether or not it was ever visited.
+
+**Recovery.** With every route lazy, any page can now fail to load if its chunk request fails (a network blip, or a stale
+chunk name after a deploy). React caches a rejected `lazy()` import and throws it on every later render, so the error
+boundary's old soft reset re-rendered straight back into the same rejection. The boundary's "Try again" now reloads the
+page, which fetches a fresh `index.html` with current chunk names and a clean module graph. Before this change only four
+pages were lazy, so this failure mode was rare; now it is every page, which is why the recovery had to be fixed in the same
+change.
 
 **Measured** (production `vite build`, raw / gzip):
 - Entry chunk `index`: **703 KB → 317 KB** raw, **189 KB → 99 KB** gzip.
@@ -30,10 +39,13 @@ loading flash on the first view is a worse trade than the few KB saved. Splittin
 considered and left out: it does not reduce first-paint bytes (React still loads), only repeat-visit caching, and is a
 separate change.
 
-**Proof.** `console/test/code-split.test.ts`: the landing shell (`FleetHome`) is a static import while the heavy pages are
-`lazy()` route chunks and are not statically imported into the entry, and `FleetHome.tsx` imports none of the client/site
-editors. Reverting any of those pages to a static import turns the first assertion red; pulling a heavy editor back into
-`FleetHome` turns the second red.
+**Proof.** `console/test/code-split.test.ts` reads the component names out of the route dispatch itself (not a fixed list)
+and asserts every one is a `lazy()` chunk and not statically imported, except the eager landing `FleetHome`, which must be
+the reverse; and that `FleetHome.tsx` imports none of the client/site editors. Reverting any routed page to a static import
+turns the first assertion red; pulling a heavy editor back into `FleetHome` turns the second red.
+`server/test/console-code-split-e2e.test.ts` fails the Baselines chunk request in the browser, confirms the error page
+appears instead of the route, then — with the chunk served — clicks "Try again" and waits for the page to render, which
+fails against the old soft-reset boundary.
 
 ---
 
