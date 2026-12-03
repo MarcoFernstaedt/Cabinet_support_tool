@@ -6,6 +6,50 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D174. Running an action on one cabinet, with the two action races closed (2026-12-02)
+
+Plan section 2.2, the first slice: running a signed action on one cabinet. Running on a site, client or the fleet goes through the
+batch engine (section 3) and is the next slice. This PR also closes the two races the owner flagged on D173 (#367): a per-series
+application lock serializes signing and new-version numbering within a series, so an older waiting version cannot interleave past a
+newer signed one, and two proposals against one series cannot collide on the version index.
+
+**What is built:**
+- **The run** (`services/action-runs.ts`): the signed action is resolved (a proposed or retired one cannot run), its values are
+  checked against its declared parameters, every step is bound, and the cabinet is checked for every step's operation before the
+  first is sent. The steps are then issued one at a time; the next is sent when the last answers, and a failure, refusal or timeout
+  stops the run there, naming the step.
+- **Ability and approval:** running needs Run read / change / high-risk actions by the action's risk, scoped to the cabinet's
+  client. A change or high-risk action waits for a Tier 2 approval (a new `actionRun` approval kind) unless the person holds the
+  matching skip-approval ability; a read action never waits. The approval executes the run in the requester's name, re-checking
+  the ability at execution.
+- **The approved-programs list still guards service control:** `service.control` and `service.setStartType` steps reach only what
+  the cabinet's approved list names, the same guard a single command applies.
+- **Write rules:** the run counts as one write against the hourly limit (its step commands share the run id as their bulk id), and
+  the write pause, read-only cabinet and paused-client rules apply, checked once before the first step.
+- **Progression without a slow poll:** a step's result, once recorded, sends the next step (a hook in `storeResult` reached by a
+  dynamic import, so the module graph stays acyclic); a minute sweep (`checkActionRuns`) is the safety net and the timeout path.
+  Step commands are issued through `commands.ts` (`queueActionRunStep`), so the owning module writes the `commands` table.
+- **The console:** an Actions tab on the cabinet view lists the signed actions, runs one with its typed values confirmed by a
+  step-up code, says "waiting for approval" on a 202, and shows each run's steps as they answer (polling while one runs).
+- Migration `0050_action_runs`: `action_runs` (platform) and `action_run_targets` (client), mirroring rollouts/rollout_targets;
+  the `approval_requests` kind constraint gains `actionRun`. A retention prune removes finished runs with the jobs cutoff.
+
+**Different from the plan, and why:**
+- **One cabinet, not yet the site/client/fleet batch.** The cabinet and site views need the single-cabinet run first; the batch
+  run reuses section 3 and is the next slice. 2.2's own test list is single-cabinet-expressible and is covered here.
+- **No new abilities:** running reuses the Run read / change / high-risk actions and skip-approval abilities already granted
+  since D168, so an action's risk alone decides who may run it and whether it waits.
+
+**Proof:**
+- `server/test/action-runs.test.ts` (6): steps run in order; a refused step fails the run naming it; values are checked before
+  anything is sent; a retired or unsigned action cannot run and an unsupported step is refused before the first command; running
+  needs the ability for the risk; a Tier 1 without the skip ability waits for approval and the Tier 2's approval runs it in the
+  Tier 1's name.
+- `server/test/console-action-run-e2e.test.ts`: an Admin runs an action from the cabinet view and watches its steps answer.
+- The two race fixes each go red when reverted (the per-series lock removed, the signing interleaves; proved against the D173 tests).
+
+---
+
 ## D173. Actions: an Admin builds a support task from fixed operations, and a second Admin signs it (2026-12-01)
 
 Plan section 2.1. Running actions (2.2) is the next PR. This PR also carries the review fix for #366 (D172), which reached that

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/action-run.schema.json",
+  "title": "action-run",
+  "description": "Runs a signed action on one cabinet (plan section 2.2, decision-log D174). The action's steps run in order, each answered and checked before the next. The values fill the action's parameters: a choice from its list, a whole number in its range, or a service, network adapter or library package picked on the cabinet. Before the first step is sent, the cabinet is checked for every operation the action needs, and the person's ability for the action's risk is checked; a high-risk or change action may wait for a Tier 2 approval (section 1.2). Confirmed with a step-up token bound to this action and cabinet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actionId",
+    "cabinetId",
+    "stepUpToken"
+  ],
+  "properties": {
+    "actionId": {
+      "description": "A signed action.",
+      "$ref": "../common.schema.json#/$defs/uuid"
+    },
+    "cabinetId": {
+      "description": "The cabinet to run it on.",
+      "$ref": "../common.schema.json#/$defs/uuid"
+    },
+    "values": {
+      "description": "A value for each of the action's parameters, by name.",
+      "type": "object",
+      "maxProperties": 8,
+      "propertyNames": {
+        "pattern": "^[a-z][a-zA-Z0-9]{0,31}$"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+          },
+          {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 4294967295
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      }
+    },
+    "stepUpToken": {
+      "description": "A one-time step-up token bound to this exact action.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "reason": {
+      "description": "Why the person wants this, shown to whoever decides an approval request for it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^[^<>\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+    }
+  }
+}

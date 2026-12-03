@@ -7,8 +7,9 @@ import { Refused } from "./errors.js";
 import { holds, requireAbility, type Ability } from "./grants.js";
 import type { Role } from "./roles.js";
 import { startPackageRollout, startRollout, targetClients, targetRoster, type PackageRolloutRequest, type RolloutRequest, type RolloutTarget } from "./rollouts.js";
+import { runAction, ACTION_ABILITY } from "./action-runs.js";
 
-export type ApprovalKind = "rollout" | "packageRollout";
+export type ApprovalKind = "rollout" | "packageRollout" | "actionRun";
 export type Risk = "change" | "high";
 export type ApprovalState = "pending" | "approved" | "denied" | "expired" | "stale" | "executed" | "failed";
 export interface Person { userId: string; role: Role }
@@ -17,9 +18,10 @@ export const APPROVAL_CHANNEL = "approvals";
 export const ESCALATE_AFTER_MINUTES = 5;
 export const EXPIRE_AFTER_MINUTES = 30;
 const SKIP: Record<Risk, Ability> = { change: "skipApprovalChange", high: "skipApprovalHigh" };
-const NEEDS: Record<ApprovalKind, Ability> = { rollout: "runRollouts", packageRollout: "runRollouts" };
+const NEEDS: Record<"rollout" | "packageRollout", Ability> = { rollout: "runRollouts", packageRollout: "runRollouts" };
 
-type Body = (RolloutRequest | PackageRolloutRequest) & { target?: RolloutTarget | undefined };
+export interface ActionRunApprovalBody { actionId: string; cabinetId: string; values?: Record<string, unknown> | undefined; target: RolloutTarget }
+type Body = (RolloutRequest | PackageRolloutRequest | ActionRunApprovalBody) & { target?: RolloutTarget | undefined };
 
 export function approvalRequired(role: Role, skipHeld: boolean, wide: boolean): boolean {
   if (role === "admin") return false;
@@ -42,6 +44,12 @@ async function fingerprint(db: Queryable, kind: ApprovalKind, body: Body) {
 }
 
 async function describe(db: Queryable, kind: ApprovalKind, body: Body): Promise<string> {
+  if (kind === "actionRun") {
+    const b = body as ActionRunApprovalBody;
+    const name = (await db.query<{ name: string }>("SELECT name FROM actions WHERE id = $1", [b.actionId])).rows[0]?.name ?? "An action";
+    const cabinet = (await db.query<{ name: string }>("SELECT name FROM cabinets WHERE id = $1", [b.cabinetId])).rows[0]?.name ?? "a cabinet";
+    return `${name} on ${cabinet}`.slice(0, 400);
+  }
   const target = body.target ?? { kind: "fleet" };
   const where = target.kind === "fleet" ? "the whole fleet" : target.kind === "cabinets" ? `${target.cabinetIds.length} chosen cabinets`
     : (await db.query<{ name: string }>(`SELECT name FROM ${target.kind === "client" ? "clients" : "sites"} WHERE id = $1`, [target.id])).rows[0]?.name ?? `a ${target.kind}`;
@@ -54,8 +62,10 @@ async function describe(db: Queryable, kind: ApprovalKind, body: Body): Promise<
 export async function requestApproval(pool: Pool, requester: Person, kind: ApprovalKind, body: Body, risk: Risk, reason: string | null,
   stepUp: { token: string; params: unknown }): Promise<string> {
   return transaction(pool, async c => {
-    await consumeStepUpToken(c, stepUp.token, requester.userId, "rollout.start", "fleet", stepUp.params);
-    await requireAbility(c, requester, NEEDS[kind], await targetClients(c, body.target ?? { kind: "fleet" }));
+    if (kind === "actionRun") await consumeStepUpToken(c, stepUp.token, requester.userId, "action.run", (body as ActionRunApprovalBody).cabinetId);
+    else await consumeStepUpToken(c, stepUp.token, requester.userId, "rollout.start", "fleet", stepUp.params);
+    const ability: Ability = kind === "actionRun" ? ACTION_ABILITY[risk === "high" ? "high" : "change"] : NEEDS[kind];
+    await requireAbility(c, requester, ability, await targetClients(c, body.target ?? { kind: "fleet" }));
     const id = randomUUID();
     const { digest, cabinets, sync } = await fingerprint(c, kind, body);
     const summary = await describe(c, kind, body);
@@ -150,9 +160,10 @@ async function close(c: Queryable, id: string, state: ApprovalState, decidedBy: 
 async function execute(pool: Pool, r: Row): Promise<void> {
   const authority = { approvalId: r.id.toLowerCase() };
   try {
-    const resultId = r.kind === "rollout"
-      ? await startRollout(pool, r.requested_by, r.request_body as RolloutRequest, authority)
-      : await startPackageRollout(pool, r.requested_by, r.request_body as PackageRolloutRequest, authority);
+    const b = r.request_body;
+    const resultId = r.kind === "rollout" ? await startRollout(pool, r.requested_by, b as RolloutRequest, authority)
+      : r.kind === "packageRollout" ? await startPackageRollout(pool, r.requested_by, b as PackageRolloutRequest, authority)
+      : await runAction(pool, r.requested_by, { actionId: (b as ActionRunApprovalBody).actionId, cabinetId: (b as ActionRunApprovalBody).cabinetId, values: (b as ActionRunApprovalBody).values }, authority);
     await transaction(pool, async c => {
       await c.query("UPDATE approval_requests SET result_id = $2 WHERE id = $1", [r.id, resultId]);
       await close(c, r.id, "executed", null, null, "Started.");

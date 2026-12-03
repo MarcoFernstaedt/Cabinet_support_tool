@@ -39,6 +39,7 @@ import type { ReleaseStore } from "../services/releases.js";
 import type { ListSigningKeys } from "../services/approved-list-signing.js";
 import { upgradeRoutes } from "./upgrade-routes.js";
 import { actionRoutes } from "./action-routes.js";
+import { actionRunRoutes } from "./action-run-routes.js";
 import { ResultStream } from "./stream.js";
 import { manageRoutes } from "./manage-routes.js";
 import { noteError, noteResponse, routeOf } from "../services/ops-meter.js";
@@ -179,6 +180,7 @@ export async function buildConsoleApi(o: ConsoleApiOptions): Promise<FastifyInst
   await app.register(baselineRoutes, { ...o, guards });
   await app.register(upgradeRoutes, { ...o, guards });
   await app.register(actionRoutes, { ...o, guards });
+  await app.register(actionRunRoutes, { ...o, guards });
   app.get("/api/stream", async (request, reply) => {
     const user = await guards.role(request, "tier1");
     o.stream.attach(user, request, reply, async () => loadSession(o.pool, cookie(request), await policy(), false));

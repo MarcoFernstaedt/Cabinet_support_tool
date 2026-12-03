@@ -52,6 +52,8 @@ export const RUNTIME_TABLE_WRITES: Readonly<Record<string, readonly string[]>> =
 };
 
 export const TABLE_OWNERS: Readonly<Record<string, Ownership>> = {
+  action_run_targets: { owner: "services/action-runs.ts", also: [] },
+  action_runs: { owner: "services/action-runs.ts", also: [] },
   actions: { owner: "services/actions.ts", also: [] },
   agent_releases: { owner: "services/releases.ts", also: [] },
   alerts: { owner: "services/alerts.ts", also: [], accepted: ["demo/demo.ts", "demo/troubleshooting.ts", "services/usb-sql.ts"] },

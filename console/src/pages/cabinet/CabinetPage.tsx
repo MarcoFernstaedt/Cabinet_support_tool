@@ -24,6 +24,7 @@ import { CabinetNotes } from "../../components/CabinetNotes";
 import { CaseNotes } from "../../components/CaseNotes";
 import { LiveCheck } from "../../components/LiveCheck";
 import { Time } from "./Time";
+import { CabinetActions } from "./CabinetActions";
 import { DevicesDrivers, Firewall, Files, Network, Updates } from "./Sections";
 import { Scanner } from "./Scanner";
 import { Standards } from "./Standards";
@@ -131,6 +132,7 @@ function Section({ current, cabinet, reload }: { current: SectionId; cabinet: Ca
     case "compare": return <Compare cabinet={cabinet} />;
     case "baseline": return <Baseline cabinet={cabinet} />;
     case "troubleshoot": return <><DiagnoseCabinet cabinetId={cabinet.id} cabinetName={cabinet.name} /><Troubleshoot cabinetId={cabinet.id} cabinetName={cabinet.name} /></>;
+    case "actions": return <CabinetActions cabinetId={cabinet.id} cabinetName={cabinet.name} />;
     case "events": return <EventLogs cabinetId={cabinet.id} />;
     case "standards": return <Standards cabinet={cabinet} onChanged={reload} />;
     case "scanner": return <Scanner cabinet={cabinet} onSettingsChanged={reload} />;
