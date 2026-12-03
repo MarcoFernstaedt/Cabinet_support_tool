@@ -814,6 +814,34 @@ export interface ActionPropose {
 }
 
 /**
+ * Runs a signed action on one cabinet (plan section 2.2, decision-log D174). The action's steps run in order, each answered and checked before the next. The values fill the action's parameters: a choice from its list, a whole number in its range, or a service, network adapter or library package picked on the cabinet. Before the first step is sent, the cabinet is checked for every operation the action needs, and the person's ability for the action's risk is checked; a high-risk or change action may wait for a Tier 2 approval (section 1.2). Confirmed with a step-up token bound to this action and cabinet.
+ */
+export interface ActionRun {
+  /**
+   * A signed action.
+   */
+  actionId: string;
+  /**
+   * The cabinet to run it on.
+   */
+  cabinetId: string;
+  /**
+   * A value for each of the action's parameters, by name.
+   */
+  values?: {
+    [k: string]: (string | number | boolean) | undefined;
+  };
+  /**
+   * A one-time step-up token bound to this exact action.
+   */
+  stepUpToken: string;
+  /**
+   * Why the person wants this, shown to whoever decides an approval request for it.
+   */
+  reason?: string;
+}
+
+/**
  * What the signed-in person did, as case notes: optionally one cabinet, over the last few hours. Always the caller's own activity.
  */
 export interface ActivityReportQuery {
@@ -2660,7 +2688,8 @@ export interface StepUpRequest {
     | "site.apply_standards"
     | "fleet.import"
     | "action.decide"
-    | "action.retire";
+    | "action.retire"
+    | "action.run";
   /**
    * The ID the action applies to, or 'fleet'.
    */

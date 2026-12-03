@@ -3,5 +3,5 @@
 export const JSON_COLUMNS: ReadonlySet<string> = new Set([
   "actual", "after", "approved_apps", "before", "capabilities", "cabinet_ids", "commands", "compat", "content", "definition", "demo_net", "detail", "details", "device", "environment", "expected", "fields", "findings", "fingerprints",
   "firewall_policy", "firewall_profiles", "hardware_ids", "in_force", "match", "network_baseline", "origin", "params", "plan", "readings", "reasons", "request_body", "result", "scanner_hardware_ids",
-  "signature", "source", "sync_ports", "value", "versions", "watched_services",
+  "signature", "source", "steps", "sync_ports", "value", "versions", "watched_services",
 ]);

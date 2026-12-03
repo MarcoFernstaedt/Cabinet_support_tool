@@ -1134,3 +1134,15 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
   on the cabinet's own pages.
 - **Only Admins build and see actions** until running them (plan section 2.2) adds the runners' view.
 
+## Running an action (plan section 2.2, 2026-12-02, decided)
+
+Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D174.
+- **One cabinet first.** Running an action on a site, client or the fleet goes through the batch engine (section 3) and is the
+  next slice; this PR runs an action on one cabinet, which the cabinet and site views both need first.
+- **Risk picks the ability and the approval.** Running needs Run read / change / high-risk actions by the action's risk. A Tier 1
+  running a change or high-risk action waits for a Tier 2 unless they hold the skip ability for that risk; a Tier 2 (the approver)
+  and an Admin run it directly, exactly as a rollout decides (D169). A read action never waits, and runs even while writes are paused.
+- **The approved-programs list still guards service control**, exactly as a single command.
+- **Steps run one at a time**, the next sent when the last answers (by the recorded result, and a minute sweep as a safety net);
+  a step that fails, is refused or times out stops the run there.
+

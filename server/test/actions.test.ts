@@ -165,6 +165,20 @@ test("the newest signed version wins: an older waiting version cannot be signed 
   assert.equal((await decide(signer, v4, "sign")).state, "signed");
 });
 
+test("two Admins signing two waiting versions at the same moment leave the newest signed, never an older one", async () => {
+  const v1 = await proposeAction(db.app, author, named({ name: "Cache", steps: [{ operation: "dns.cache", params: {} }] }, `Cache ${randomBytes(3).toString("hex")}`));
+  const name = (await actionById(db.app, v1)).name;
+  await decide(signer, v1, "sign");
+  const v2 = await proposeAction(db.app, author, { name, replaces: v1, steps: [{ operation: "dns.cache", params: {} }, { operation: "time.status", params: {} }] });
+  const v3 = await proposeAction(db.app, author, { name, replaces: v1, steps: [{ operation: "dns.cache", params: {} }, { operation: "system.info", params: {} }] });
+  const results = await Promise.allSettled([decide(signer, v3, "sign"), decide(signer, v2, "sign")]);
+  assert.equal(results.filter(r => r.status === "fulfilled").length >= 1, true);
+  const states = await Promise.all([v1, v2, v3].map(id => actionById(db.app, id).then(a => a.state)));
+  assert.equal(states[2], "signed", "the newest version is the signed one");
+  assert.ok(states[1] !== "signed", "the older waiting version is never left signed");
+  assert.equal((await db.app.query("SELECT COUNT(*) AS n FROM actions WHERE name = $1 AND state = 'signed'", [name])).rows[0].n, 1, "exactly one signed version");
+});
+
 test("an invalid step's reason reaches the client, naming the step", async () => {
   await assert.rejects(
     proposeAction(db.app, author, named({ name: "Bad", steps: [{ operation: "time.setZone", params: { timeZoneId: "Mars Standard Time" } }] })),

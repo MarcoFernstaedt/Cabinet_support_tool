@@ -206,7 +206,8 @@ Tests:
 
 ## 2. Actions (support tasks built from the agent's operations; no scripts)
 
-Built so far (D173): 2.1, building and signing actions. Still to build: 2.2, running them.
+Built so far: 2.1, building and signing actions (D173); 2.2, running an action on one cabinet (D174). Still to build in 2.2:
+running an action on a site, client or the fleet through the batch engine (section 3).
 
 ### 2.1 The Admin › Actions area
 

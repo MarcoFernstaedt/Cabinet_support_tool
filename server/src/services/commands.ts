@@ -127,6 +127,23 @@ export async function queueBulkCommand(c: Queryable, cmd: BulkCommand): Promise<
   return null;
 }
 
+export async function queueActionRunStep(c: Queryable, step: { runId: string; cabinetId: string; operation: string; params: Record<string, unknown>; issuedBy: string }): Promise<string> {
+  if (!isOperationName(step.operation)) throw new Refused("unknown_operation", 400, "not a catalog operation");
+  const entry = catalog.get(step.operation)!;
+  if (!operations[step.operation].params.is(step.params)) throw new Refused("invalid_params", 400, `a step's parameters do not fit ${step.operation}`);
+  const gap = await unsupportedReason(c, step.cabinetId, step.operation, step.params);
+  if (gap) throw new Refused("operation_unsupported", 409, gap);
+  const commandId = randomUUID();
+  const issuedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const expiresAt = new Date(issuedAt.getTime() + entry.expirySeconds * 1000);
+  await c.query(`INSERT INTO commands (id, cabinet_id, operation, params, issued_by, issued_at, expires_at, status, bulk_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'queued', $8)`,
+    [commandId, step.cabinetId, step.operation, safeJson(step.params), step.issuedBy, issuedAt, expiresAt, step.runId]);
+  await audit(c, { actorKind: "user", actorId: step.issuedBy, action: entry.kind === "write" ? "command.write" : "command.issue", targetKind: "cabinet", targetId: step.cabinetId, outcome: "succeeded",
+    details: { commandId, operation: step.operation, params: step.params, actionRunId: step.runId } });
+  return commandId;
+}
+
 /** At most this many commands are withdrawn in one call: a fleet job covers at most 200 cabinets (fleet-job.schema.json). */
 export const WITHDRAW_LIMIT = 200;
 
@@ -250,8 +267,8 @@ export async function storeResult(pool: Pool, cabinetId: string, result: Result)
   let afterCommit: (() => Promise<unknown>) | null = null;
   await transaction(pool, async c => {
     afterCommit = null;
-    const command = (await c.query<{ operation: string; status: string; delivered: number }>(
-      "SELECT operation, status, CASE WHEN delivered_at IS NOT NULL THEN 1 ELSE 0 END AS delivered FROM commands WITH (UPDLOCK, ROWLOCK) WHERE id = $1 AND cabinet_id = $2", [result.commandId, cabinetId])).rows[0];
+    const command = (await c.query<{ operation: string; status: string; delivered: number; bulk_id: string | null }>(
+      "SELECT operation, status, CASE WHEN delivered_at IS NOT NULL THEN 1 ELSE 0 END AS delivered, LOWER(CONVERT(nvarchar(36), bulk_id)) AS bulk_id FROM commands WITH (UPDLOCK, ROWLOCK) WHERE id = $1 AND cabinet_id = $2", [result.commandId, cabinetId])).rows[0];
     if (!command) throw new Refused("unknown_command", 404, "no such command for this cabinet");
     // A command offered again after its lease (Protocol 1.1) may reach an agent that already had it; an agent without a stored result
     // for it refuses the repeat as replayed. That says only that the cabinet had it: it counts as the acknowledgement, never as the
@@ -314,6 +331,10 @@ export async function storeResult(pool: Pool, cabinetId: string, result: Result)
     }
     await audit(c, { actorKind: "agent", actorId: cabinetId, action: "command.result", targetKind: "command", targetId: result.commandId, outcome: "succeeded",
       details: { operation: command.operation, status: result.status, ...(result.error ? { error: result.error.code } : {}) } });
+    if (command.bulk_id && (await c.query("SELECT 1 FROM action_runs WHERE id = $1 AND state = 'running'", [command.bulk_id])).rows[0]) {
+      const runId = command.bulk_id, prev = afterCommit;
+      afterCommit = async () => { if (prev) await prev(); const { advanceActionRun } = await import("./action-runs.js"); await advanceActionRun(pool, runId).catch(() => undefined); };
+    }
   });
   if (afterCommit) await (afterCommit as () => Promise<unknown>)();
 }

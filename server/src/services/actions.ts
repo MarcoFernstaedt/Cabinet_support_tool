@@ -3,7 +3,7 @@ import { readSchemas } from "@mashura/cabinet-contracts/load";
 import type { ActionPropose } from "@mashura/cabinet-contracts/types";
 import { consumeStepUpToken } from "../auth/stepup.js";
 import { catalog, isOperationName, operations, type OperationName } from "../contracts.js";
-import { audit, isUniqueViolation, safeJson, transaction, type Pool, type Queryable } from "../db/db.js";
+import { audit, isUniqueViolation, lock, safeJson, transaction, type Pool, type Queryable } from "../db/db.js";
 import { needsCode } from "./commands.js";
 import { Refused } from "./errors.js";
 
@@ -154,6 +154,10 @@ export async function actionById(db: Queryable, id: string): Promise<ActionView>
   return view(r);
 }
 
+export async function signedActions(db: Queryable): Promise<ActionView[]> {
+  return (await db.query<Row>(`${SELECT} WHERE a.state = 'signed' ORDER BY a.name`)).rows.map(view);
+}
+
 export async function listActions(db: Queryable): Promise<ActionView[]> {
   return (await db.query<Row>(`${SELECT} ORDER BY CASE a.state WHEN 'proposed' THEN 0 WHEN 'signed' THEN 1 ELSE 2 END, a.name, a.version DESC
                                 OFFSET 0 ROWS FETCH NEXT 200 ROWS ONLY`)).rows.map(view);
@@ -174,6 +178,7 @@ export async function proposeAction(pool: Pool, adminId: string, b: ActionPropos
       const old = (await c.query<{ series_id: string }>("SELECT series_id FROM actions WHERE id = $1 AND state IN ('signed', 'retired')", [b.replaces])).rows[0];
       if (!old) throw new Refused("not_signed", 409, "only a signed or retired action can be given a new version");
       series = old.series_id;
+      await lock(c, `action-series:${series.toLowerCase()}`);
       version = Number((await c.query<{ v: number }>("SELECT MAX(version) AS v FROM actions WHERE series_id = $1", [series])).rows[0]!.v) + 1;
       if (Number((await c.query<{ n: number }>("SELECT COUNT(*) AS n FROM actions WHERE series_id = $1 AND state = 'proposed'", [series])).rows[0]!.n) >= MAX_PENDING_PER_SERIES)
         throw new Refused("too_many_proposals", 409, `${MAX_PENDING_PER_SERIES} new versions of this action are already waiting to be signed`);
@@ -197,6 +202,7 @@ export async function decideAction(pool: Pool, adminId: string, id: string, deci
     if (!r) throw new Refused("not_pending", 409, "this action is not waiting to be signed (it may already have been decided)");
     if (r.proposed_by.toLowerCase() === adminId.toLowerCase()) throw new Refused("not_yourself", 403, "a second Admin signs an action; nobody decides their own");
     if (decision === "sign") {
+      await lock(c, `action-series:${r.series_id.toLowerCase()}`);
       if ((await c.query("SELECT 1 FROM actions WHERE name = $1 AND state = 'signed' AND series_id <> $2", [r.name, r.series_id])).rows[0]) throw nameTaken();
       const newerSigned = (await c.query<{ version: number }>("SELECT TOP (1) version FROM actions WHERE series_id = $1 AND state = 'signed' AND version > $2", [r.series_id, r.version])).rows[0];
       if (newerSigned) throw new Refused("not_newest", 409, `version ${newerSigned.version} of this action is already signed, so this older version cannot take its place`);

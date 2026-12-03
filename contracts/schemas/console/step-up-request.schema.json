@@ -99,7 +99,8 @@
         "site.apply_standards",
         "fleet.import",
         "action.decide",
-        "action.retire"
+        "action.retire",
+        "action.run"
       ]
     },
     "target": {

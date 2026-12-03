@@ -716,6 +716,11 @@ const codeExplanations: Record<string, Explanation> = {
     detail: "A step of the action does not fit its operation, uses a parameter that does not fit, or uses an operation an action may not use. The message says which parameter or which step is at fault.",
     fix: "Change that step or parameter and send it again.",
   },
+  invalid_values: {
+    title: "A value does not fit",
+    detail: "One of the values filled in for the action does not match the parameter it is for. The message names the parameter.",
+    fix: "Correct that value and run it again.",
+  },
   not_newest: {
     title: "A newer version is already signed",
     detail: "Another version of this action, with a higher number, is already signed, so signing this older one would take its place.",
