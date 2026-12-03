@@ -6,6 +6,37 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D176. The console loads one landing shell, and every other page as its own route chunk (2026-12-03)
+
+**Decision.** `console/src/App.tsx` statically imported almost every page, so the entry bundle carried the whole console.
+Now only the shell (router, session, layout, sign-in) and the fleet landing (`FleetHome`, extracted into its own light
+module `console/src/pages/FleetHome.tsx`) are eager; every other page — client/site detail, the cabinet pages, and all the
+admin, alerts, approvals, baselines, actions, fleet-operations and demo pages — is a `lazy(() => import())` route chunk
+loaded on navigation. `FleetHome` was split out of `Fleet.tsx` so the landing no longer drags the client/site editors
+(firewall policy, sync, scanner, device settings, network diagnosis, the watched-services and time-zone editors) into the
+first paint; those now ship in the `Fleet` chunk that loads only when a client or site page is opened.
+
+**Why.** First paint downloaded, parsed and compiled every page whether or not it was ever visited.
+
+**Measured** (production `vite build`, raw / gzip):
+- Entry chunk `index`: **703 KB → 317 KB** raw, **189 KB → 99 KB** gzip.
+- First-paint JS (entry + the shared `ui` chunk the shell pulls in): **~189 KB → ~119 KB** gzip, about **1.6x fewer bytes**
+  and ~1.8x less to parse.
+- What used to be in the entry is now ~45 route chunks loaded on demand, among them `CabinetPage` (192 KB), `Fleet`
+  (65 KB), `Crashes` (39 KB) and `Admin` (37 KB).
+
+**Alternative.** Lazy-loading `FleetHome` too, for a smaller entry still. Rejected: it is the signed-in landing, so a
+loading flash on the first view is a worse trade than the few KB saved. Splitting React into its own vendor chunk was also
+considered and left out: it does not reduce first-paint bytes (React still loads), only repeat-visit caching, and is a
+separate change.
+
+**Proof.** `console/test/code-split.test.ts`: the landing shell (`FleetHome`) is a static import while the heavy pages are
+`lazy()` route chunks and are not statically imported into the entry, and `FleetHome.tsx` imports none of the client/site
+editors. Reverting any of those pages to a static import turns the first assertion red; pulling a heavy editor back into
+`FleetHome` turns the second red.
+
+---
+
 ## D175. Test databases are restored from a migrated template, not migrated one by one (2026-12-03)
 
 **Decision.** `server/test/database.ts` builds each test database by `RESTORE`ing a backup of a template database instead of
