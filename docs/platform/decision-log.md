@@ -6,6 +6,39 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D175. Test databases are restored from a migrated template, not migrated one by one (2026-12-03)
+
+**Decision.** `server/test/database.ts` builds each test database by `RESTORE`ing a backup of a template database instead of
+replaying every migration. The first process to need a database builds the template once (create, migrate, add the
+`cabinet_app_test` login and role, back it up to the instance data directory), serialised across processes by
+`sp_getapplock` on `test-template:<migration hash>`; everyone else finds it ready and restores from the backup. The template
+name and backup carry a 12-character hash of the migration set plus a build version, so a changed migration or a change to the
+build code builds a fresh template rather than reusing a stale one. `createTestDatabase({ fresh: true })` keeps the old replay
+path for the guard test below. Test concurrency stays at 2, unchanged.
+
+**Why.** Running all ~44 migrations per database dominated per-file setup. Restoring a backup does the schema work once.
+Measured against SQL Server on four shared cores: per-file setup 1.7-4.5s down to ~0.45s (one `RESTORE`), which is the inner
+dev loop a person actually hits iterating on a single file. On a 20-file DB-heavy batch at the committed `--test-concurrency=2`,
+wall time went 89s to 77s (~13%), the CI-realistic figure. Full-suite wall time is dominated by test execution against the
+shared SQL container, not by database setup, so the batch gain is modest; the single-file gain is the larger, cleaner win.
+
+**Alternative.** Raising `--test-concurrency` from 2 to 4 took the same batch to 64s locally, but GitHub-hosted runners are
+commonly two cores, where over-subscribing the SQL container risks deadlocks and lock timeouts. Rejected for the committed
+script: a local-only gain is not worth a CI flake. Concurrency is left at 2 and the template, which is portable across core
+counts, is the only change.
+
+**Residual risk.** The template could drift from a true migration run and hide the drift behind the speed-up. The guard test
+closes this: it fingerprints a restored database against one built by replaying every migration and fails on any difference.
+
+**Proof.** `server/test/test-template.test.ts`: a database restored from the template has a schema and seed-row fingerprint
+identical to one built by running every migration (columns, indexes with auto-named constraints canonicalised, foreign keys,
+checks, procedures/triggers/functions/views, and per-table row counts), and the `cabinet_app_test` login can read and write
+its tables on a restored database through the `cabinet_app` role.
+Proven by making the template build diverge: with `buildTemplate` applying only the first three migrations, the schema
+assertion goes red (the restored schema matches a full migration run); with it restored the file is green at 2 of 2. Reverting
+`database.ts` to the replay path proves nothing: the full revert does not compile (TS2554 at `test/test-template.test.ts:28`),
+and keeping the `fresh` seam makes both sides replay, which the run shows green.
+
 ## D174. Running an action on one cabinet, with the two action races closed (2026-12-02)
 
 Plan section 2.2, the first slice: running a signed action on one cabinet. Running on a site, client or the fleet goes through the
@@ -6390,35 +6423,3 @@ with its proof named.
 session cannot authorise a command for somebody else; the wrong password or the wrong code signs nobody in and leaves no file behind;
 `sign-out` ends the session on the server, so a copy of the file is worth nothing; an account with no authenticator set up, and one still
 holding a temporary password, cannot sign in. All six are red with `src/cli.ts` and `src/auth/cli-session.ts` reverted.
-
----
-
-## D11. Test databases are restored from a migrated template, not migrated one by one (2026-12-03)
-
-**Decision.** `server/test/database.ts` builds each test database by `RESTORE`ing a backup of a template database instead of
-replaying every migration. The first process to need a database builds the template once (create, migrate, add the
-`cabinet_app_test` login and role, back it up to the instance data directory), serialised across processes by
-`sp_getapplock` on `test-template:<migration hash>`; everyone else finds it ready and restores from the backup. The template
-name and backup carry a 12-character hash of the migration set, so a changed migration builds a fresh template rather than
-reusing a stale one. `createTestDatabase({ fresh: true })` keeps the old replay path for the guard test below. Test
-concurrency stays at 2, unchanged.
-
-**Why.** Running all ~44 migrations per database dominated per-file setup. Restoring a backup does the schema work once.
-Measured against SQL Server on four shared cores: per-file setup 1.7-4.5s down to ~0.45s (one `RESTORE`), which is the inner
-dev loop a person actually hits iterating on a single file. On a 20-file DB-heavy batch at the committed `--test-concurrency=2`,
-wall time went 89s to 77s (~13%), the CI-realistic figure. Full-suite wall time is dominated by test execution against the
-shared SQL container, not by database setup, so the batch gain is modest; the single-file gain is the larger, cleaner win.
-
-**Alternative.** Raising `--test-concurrency` from 2 to 4 took the same batch to 64s locally, but GitHub-hosted runners are
-commonly two cores, where over-subscribing the SQL container risks deadlocks and lock timeouts. Rejected for the committed
-script: a local-only gain is not worth a CI flake. Concurrency is left at 2 and the template, which is portable across core
-counts, is the only change.
-
-**Residual risk.** The template could drift from a true migration run and hide the drift behind the speed-up. The guard test
-closes this: it fingerprints a restored database against one built by replaying every migration and fails on any difference.
-
-**Proof.** `server/test/test-template.test.ts`: a database restored from the template has a schema and seed-row fingerprint
-identical to one built by running every migration (columns, indexes with auto-named constraints canonicalised, foreign keys,
-checks, procedures/triggers/functions/views, and per-table row counts), and the `cabinet_app_test` login can read and write
-its tables on a restored database through the `cabinet_app` role. Both are red when `database.ts` is reverted to the
-replay path.

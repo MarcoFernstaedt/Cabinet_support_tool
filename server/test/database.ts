@@ -27,7 +27,10 @@ function urlFor(base: string, database: string, user?: string, password?: string
   return u.toString();
 }
 
-const MIGRATION_HASH = createHash("sha256").update(JSON.stringify(readMigrations())).digest("hex").slice(0, 12);
+// Bump when the template build below changes: the name is keyed on the migrations alone, so a template left on disk by an
+// older build would otherwise be reused and hide the difference.
+const TEMPLATE_BUILD_VERSION = 1;
+const MIGRATION_HASH = createHash("sha256").update("v" + TEMPLATE_BUILD_VERSION + ":").update(JSON.stringify(readMigrations())).digest("hex").slice(0, 12);
 const TEMPLATE = `cabinet_test_tmpl_${MIGRATION_HASH}`;
 interface Template { backup: string; dataLogical: string; logLogical: string; dataDir: string }
 let templatePromise: Promise<Template> | null = null;
@@ -80,7 +83,12 @@ export async function createTestDatabase(opts: { fresh?: boolean } = {}): Promis
     await owner.request().query(`CREATE USER ${APP_USER} FOR LOGIN ${APP_USER}; ALTER ROLE cabinet_app ADD MEMBER ${APP_USER}`);
     await owner.close();
   } else {
-    const t = await (templatePromise ??= buildTemplate());
+    if (!templatePromise) {
+      templatePromise = buildTemplate();
+      // A failed build must not be remembered: one lock timeout would fail every database in this process.
+      templatePromise.catch(() => { templatePromise = null; });
+    }
+    const t = await templatePromise;
     const admin = await connectOwner(ADMIN_URL);
     try {
       await admin.request().input("bak", t.backup).input("mdf", `${t.dataDir}${name}.mdf`).input("ldf", `${t.dataDir}${name}_log.ldf`)
