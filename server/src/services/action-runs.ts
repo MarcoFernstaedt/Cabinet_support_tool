@@ -9,7 +9,7 @@ import { serverFilled } from "./console-commands.js";
 import { requireAbility, roleOf, type Ability, type ClientScope } from "./grants.js";
 import { ROLE_RANK } from "./roles.js";
 import { consumeStepUpToken } from "../auth/stepup.js";
-import { checkWriteAllowed, fleetPause, pauseOnWriteLimit } from "./writes.js";
+import { checkWriteAllowed, pauseOnWriteLimit } from "./writes.js";
 import { Refused } from "./errors.js";
 import type { ActionParameter, ActionRisk, ActionStep } from "./actions.js";
 

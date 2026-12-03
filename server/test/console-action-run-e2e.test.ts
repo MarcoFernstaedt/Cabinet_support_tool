@@ -89,6 +89,7 @@ test("an Admin runs a signed action from the cabinet view and watches its steps 
     await answerStep(run); // services.list -> power.set
     await answerStep(run); // power.set -> done
     await page.getByText("succeeded", { exact: true }).first().waitFor({ timeout: 10_000 });
+    await page.locator("section[aria-labelledby=run-history]").getByText("Steady the clock", { exact: true }).waitFor();
     if (SHOT) await page.screenshot({ path: join(SHOT, "cabinet-actions.png"), fullPage: true });
     assert.equal((await db.app.query<{ state: string }>("SELECT state FROM action_runs WHERE id = $1", [run])).rows[0]!.state, "succeeded");
     const sent = (await db.app.query<{ params: { setting: string; enabled: boolean } }>("SELECT params FROM commands WHERE bulk_id = $1 AND operation = 'power.set'", [run])).rows[0]!;

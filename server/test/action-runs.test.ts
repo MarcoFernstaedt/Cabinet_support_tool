@@ -62,6 +62,7 @@ test("an Admin runs a signed action: the steps go in order, each after the last 
   const runId = await runWith(admin, { actionId: id, cabinetId, values: { which: "usb_selective_suspend" } });
   let v = await actionRunById(db.app, runId);
   assert.deepEqual([v!.state, v!.steps.map(s => s.state)], ["running", ["offered", "pending"]], "only the first step is sent");
+  assert.equal(v!.action, (await db.app.query<{ name: string }>("SELECT name FROM actions WHERE id = $1", [id])).rows[0]!.name, "the run view carries the action name");
   assert.equal(await answer(runId, "succeeded"), "services.list");
   v = await actionRunById(db.app, runId);
   assert.deepEqual([v!.state, v!.steps.map(s => s.state)], ["running", ["succeeded", "offered"]], "the second step follows the first");
@@ -157,8 +158,9 @@ test("only an Admin can run an action that shuts a cabinet down", async () => {
   await db.app.query("INSERT INTO users (id, username, name, role) VALUES ($1, 'ar.shut', 'Sam', 'tier2')", [tech]);
   await grant(tech, [{ ability: "runHighActions", clientId }, { ability: "skipApprovalHigh", clientId }]);
   const id = await sign({ name: "Shut down", steps: [{ operation: "system.restart", params: { mode: "shutdown" } }] });
+  const restartsBefore = Number((await db.app.query<{ n: number }>("SELECT COUNT(*) AS n FROM commands WHERE operation = 'system.restart'")).rows[0]!.n);
   await assert.rejects(runWith(tech, { actionId: id, cabinetId, values: {} }), refusedWith("forbidden", /shut a cabinet down/));
-  assert.equal((await db.app.query("SELECT 1 FROM commands WHERE operation = 'system.restart'")).rowCount, 0, "nothing was sent");
+  assert.equal(Number((await db.app.query<{ n: number }>("SELECT COUNT(*) AS n FROM commands WHERE operation = 'system.restart'")).rows[0]!.n), restartsBefore, "nothing was sent");
   const runId = await runWith(admin, { actionId: id, cabinetId, values: {} });
   assert.equal((await actionRunById(db.app, runId))!.state, "running", "an Admin may");
 });
@@ -167,16 +169,30 @@ test("every step's parameters are checked against the operation before the first
   const id = await sign({ name: "Adapter",
     parameters: [{ name: "nic", label: "Adapter", kind: "adapter" }],
     steps: [{ operation: "system.info", params: {} }, { operation: "network.renewLease", params: { interfaceIndex: { fromParameter: "nic" } } }] });
+  const infoBefore = Number((await db.app.query<{ n: number }>("SELECT COUNT(*) AS n FROM commands WHERE operation = 'system.info'")).rows[0]!.n);
   await assert.rejects(runWith(admin, { actionId: id, cabinetId, values: { nic: 2147483648 } }), refusedWith("invalid_values", /step 2 \(network.renewLease\)/));
-  assert.equal((await db.app.query("SELECT 1 FROM commands WHERE operation = 'system.info'")).rowCount, 0, "not even the first step was sent");
+  assert.equal(Number((await db.app.query<{ n: number }>("SELECT COUNT(*) AS n FROM commands WHERE operation = 'system.info'")).rows[0]!.n), infoBefore, "not even the first step was sent");
 });
 
-test("a step whose operation has its own follow-up still advances the run through the real result path", async () => {
+test("a step whose result has follow-up work runs it and still advances the run", async () => {
   const id = await sign({ name: "List", steps: [{ operation: "processes.list", params: {} }, { operation: "system.info", params: {} }] });
+  const transitionsBefore = Number((await db.app.query<{ n: number }>("SELECT COUNT(*) AS n FROM health_transitions WHERE cabinet_id = $1", [cabinetId])).rows[0]!.n);
   const runId = await runWith(admin, { actionId: id, cabinetId, values: {} });
   const c = (await db.app.query<{ id: string }>("SELECT TOP (1) LOWER(CONVERT(nvarchar(36), id)) AS id FROM commands WHERE bulk_id = $1 AND operation = 'processes.list'", [runId])).rows[0]!;
   await db.app.query("UPDATE commands SET status = 'delivered', delivered_at = SYSUTCDATETIME() WHERE id = $1", [c.id]);
   await storeResult(db.app, cabinetId, { commandId: c.id, status: "succeeded", output: { processes: [], sampleMilliseconds: 10, truncated: false }, finishedAt: new Date().toISOString() } as never);
   const v = await actionRunById(db.app, runId);
   assert.deepEqual([v!.steps[0]!.state, v!.steps[1]!.state], ["succeeded", "offered"], "the run advanced after processes.list, whose follow-up also runs");
+  const transitionsAfter = Number((await db.app.query<{ n: number }>("SELECT COUNT(*) AS n FROM health_transitions WHERE cabinet_id = $1", [cabinetId])).rows[0]!.n);
+  assert.equal(transitionsAfter, transitionsBefore + 1, "the processes.list follow-up judged the cabinet before the run advanced");
+});
+
+test("a step the server fills takes its scanner IDs from the settings, not the action", async () => {
+  const report = { operations: ["peripheral.status"], packageTypes: ["driver", "msi"], os: { product: "windows11", build: 22631, revision: 4460 }, architecture: "windows-x64" };
+  await noteCapabilities(db.app, cabinetId, AGENT, capabilityDigest(report as never), report as never);
+  await db.app.query("UPDATE cabinets SET scanner_hardware_ids = N'[\"SCANNER-1\"]' WHERE id = $1", [cabinetId]);
+  const id = await sign({ name: "Fingerprint", steps: [{ operation: "peripheral.status", params: {} }] });
+  const runId = await runWith(admin, { actionId: id, cabinetId, values: {} });
+  const sent = (await db.app.query<{ params: { hardwareIds?: string[] } }>("SELECT params FROM commands WHERE bulk_id = $1 AND operation = 'peripheral.status'", [runId])).rows[0]!;
+  assert.deepEqual(sent.params.hardwareIds, ["SCANNER-1"], "the run fills the scanner IDs the console settings name");
 });

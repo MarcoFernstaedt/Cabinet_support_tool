@@ -49,9 +49,10 @@ export async function issueFromConsole(pool: Pool, user: { userId: string; role:
 }
 
 /**
- * The values the server fills in for an operation, whichever route issues it: a package's type and hash from the library, the
- * firewall profiles from the cabinet's policy, the scanner's hardware IDs, and the sync cabinet's address and ports for a
- * connectivity check. Anything the caller sent for these is replaced. The action runner uses it too, so the two paths cannot drift.
+ * The values the server fills in for an operation, whichever route issues it: a package type and hash from the library,
+ * the firewall profiles from the cabinet policy, the scanner hardware IDs when the caller named none, and the sync
+ * cabinet address and ports for a connectivity check. A value the server owns is written over whatever the caller sent.
+ * The action runner uses it too, so the two paths cannot drift.
  */
 export async function serverFilled(db: Queryable, cabinetId: string, operation: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
   const filled: Record<string, unknown> = { ...params };
