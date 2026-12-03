@@ -68,7 +68,7 @@ test("a cabinet without a report is held to what agents had before reporting, an
   assert.equal(shortfall(report(), { operation: "package.install", packageType: "driver" }), null);
 });
 
-test("a package's supported Windows versions leave out a reporting cabinet whose Windows is not one of them, never one that has not reported", () => {
+test("a package's supported Windows versions leave out a Windows 10 or 11 cabinet that is not listed, never a Server or unreported one", () => {
   const win11 = report({ os: { product: "windows11", build: 22631, revision: 4460 } });
   const win10 = report({ os: { product: "windows10", build: 19045, revision: 5131 } });
   const server = report({ os: { product: "windowsServer", build: 20348, revision: 1 } });

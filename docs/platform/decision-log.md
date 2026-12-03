@@ -44,8 +44,8 @@ version to rule it out and is still offered the package, the same as an unreport
 Server, which is why offering it rather than stranding it is the behaviour the end-to-end install path needs.)
 
 **Proof.** `server/test/capabilities.test.ts`: `shortfall` returns null for a matching or unreported cabinet and a reason for
-a `windows11` cabinet against a Windows-10-only package, a `windowsServer` cabinet, with the agent's own capability shortfall
-still taking precedence; a Windows-10-only package rollout leaves out the Windows 11 cabinet (counted as 1 not applicable),
+a `windows11` cabinet against a Windows-10-only package and nothing for a `windowsServer` or unreported one, with the agent's
+own capability shortfall still taking precedence; a Windows-10-only package rollout leaves out the Windows 11 cabinet (counted as 1 not applicable),
 keeps the Windows 10 and the unreported cabinets, and refuses a Windows 11 canary; a direct `package.install` onto a Windows
 11 cabinet is refused and nothing is queued; the store rejects a package that supports neither version. `server/test/writes.test.ts`
 and the `package-upload` contract examples reject an empty set and a `windowsServer` value. All server, console and contract

@@ -267,7 +267,8 @@ failed. Still to build here: the maintenance window and the "kept services runni
   (32-bit, 64-bit); the Windows-version declaration is on packages only, since an agent release runs on both Windows 10
   and 11 of its architecture (D177, owner's choice 2026-12-03). A target that cannot run it, by those or by its capability
   report (item 0), is listed as not applicable and never counted as a failure, so it never pauses a job. A cabinet that has
-  not reported its Windows is still offered a package (default, open in 09-open-decisions.md).
+  not reported its Windows, or reports `windowsServer` or `other`, is still offered a package (default, open in
+  09-open-decisions.md).
 - Batch 1 is the canary the person names — **one or several** (D166). A canary must be in the target.
 - Later batches are a cabinet count or a share.
 - A batch needs its success rate before the next starts, and failures above the limit pause the job. The success
