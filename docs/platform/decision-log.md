@@ -14,8 +14,8 @@ module `console/src/pages/FleetHome.tsx`) are eager; every other page — client
 admin, alerts, approvals, baselines, actions, fleet-operations and demo pages — is a `lazy(() => import())` route chunk
 loaded on navigation. `FleetHome` was split out of `Fleet.tsx` so the landing no longer drags the client/site editors
 (firewall policy, sync, scanner, device settings, network diagnosis, the watched-services and time-zone editors) into the
-first paint; those now ship in the `Fleet` chunk, which loads when a client or site page is opened — and also when an
-admin page or a cabinet tab is opened, since the `Admin` and `CabinetPage` chunks import `Fleet` for the shared editors.
+first paint; those now ship in the `Fleet` chunk, which loads when a client or site page is opened, and also with a cabinet
+tab or the admin home (its install-token, pending-cabinet and scanner pages), since those chunks import `Fleet` for the shared editors.
 It stays out of the first paint, which is the point.
 
 **Why.** First paint downloaded, parsed and compiled every page whether or not it was ever visited.
