@@ -297,7 +297,7 @@ test("writes through a real agent: kept when delivered, rolled back when the ser
     const SYS = pe("scanner driver");
     const good = zip([["scanner.inf", INF], ["x64/scanner.sys", SYS], ["scanner.cat", pki.catalog(vendor, [INF, SYS])]]);
     const goodFile = join(dir, "good.zip"); writeFileSync(goodFile, good);
-    const packageId = await startUpload(db.app, admin, { name: "Scanner driver", version: "1.0", vendor: "Scanner Vendor", packageType: "driver", hardwareIds: [] }, null);
+    const packageId = await startUpload(db.app, admin, { name: "Scanner driver", version: "1.0", vendor: "Scanner Vendor", packageType: "driver", supportedProducts: ["windows10", "windows11"], hardwareIds: [] }, null);
     const uploaded = await receiveUpload(db.app, store, admin, packageId, createReadStream(goodFile));
     await approvePackage(db.app, admin2, packageId, null);
     const install = await issueCommand(db.app, tier2, a.cabinetId, "package.install", { packageId, packageType: "driver", sha256: uploaded.sha256! }, "command.issue", { viaCli: true });

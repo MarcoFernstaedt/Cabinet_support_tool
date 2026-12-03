@@ -6,6 +6,57 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D177. A software-library package declares the Windows versions it is for; a cabinet on another Windows is left out of a rollout, never failed (2026-12-03)
+
+**Decision.** Every software-library package now carries a non-empty set of the Windows versions it supports — a subset of
+`windows10` and `windows11` — stored as two bit columns on `packages` (`supports_windows10`, `supports_windows11`, migration
+`0051`, with a check that at least one is set). When a package is rolled out, a cabinet whose last capability report names a
+Windows the package does not support is left out as **not applicable** — counted in the rollout's `notApplicable`, never a
+failure — exactly as a cabinet whose architecture or agent capabilities do not fit is already left out. A direct
+`package.install` (an action, or a one-off command) onto such a cabinet is refused the same way an unsupported operation is.
+The check rides in `shortfall()` (`server/src/services/capabilities.ts`): the requirement for a `package.install` carries the
+package's supported products, loaded by `packageProducts()` from the package the command names, and a reporting cabinet whose
+`os.product` is not in that set gets a reason (`its Windows (windows11) is not one this package supports (windows10)`).
+
+**Why.** A driver or MSI built for one Windows version can be wrong, or refused, on another; the plan (decision 10) calls for
+releases and packages to state the Windows versions they are for so a rollout never offers a package to a cabinet it is not
+meant for.
+
+**Packages only, not agent releases.** The declaration lives on packages, not on agent releases. An agent release is modelled
+as one version per architecture (D-earlier, `0008`) and the agent runs on both Windows 10 and 11 of its architecture; it is
+not built per Windows version, so a per-version field on a release would describe a distinction the software does not have.
+Library packages (drivers, MSIs) are the artifacts that genuinely differ by Windows version, so the field is theirs. (Owner
+chose "packages only" over "both releases and packages" on 2026-12-03.)
+
+**A declaration, not read from the bytes.** Unlike a release's architecture — which the server reads from the PE machine field
+of the programs inside the zip (`package-architecture.ts`) and so cannot be lied about — a Windows 10 and a Windows 11 build
+are identical to the loader. There is nothing in the bytes to read, so the supported-Windows set is the uploader's
+declaration, enforced only by the console form, the CLI (`--product`) and the contract. This is written into the
+`package-upload` schema's description so it is not mistaken for a verified fact.
+
+**A cabinet that has not reported its Windows is still offered the package.** When a cabinet has no capability report its
+Windows is unknown, so there is no product to rule it out and it stays applicable — it is never stranded. This mirrors how an
+unreported architecture is treated as `windows-x64`, and how operations a cabinet has not reported are held to the
+pre-report default set rather than refused. The default is flagged in `docs/spec/09-open-decisions.md` for the owner to
+override (e.g. to skip unknown-Windows cabinets instead) before the milestone ships. The check only tells Windows 10 and 11
+apart — the one distinction the declaration is about — so a cabinet that reports `windowsServer` or `other` has no client
+version to rule it out and is still offered the package, the same as an unreported one. (The CI cabinet runs on Windows
+Server, which is why offering it rather than stranding it is the behaviour the end-to-end install path needs.)
+
+**Proof.** `server/test/capabilities.test.ts`: `shortfall` returns null for a matching or unreported cabinet and a reason for
+a `windows11` cabinet against a Windows-10-only package and nothing for a `windowsServer` or unreported one, with the agent's
+own capability shortfall still taking precedence; a Windows-10-only package rollout leaves out the Windows 11 cabinet (counted as 1 not applicable),
+keeps the Windows 10 and the unreported cabinets, and refuses a Windows 11 canary; a direct `package.install` onto a Windows
+11 cabinet is refused and nothing is queued; the store rejects a package that supports neither version. `server/test/writes.test.ts`
+and the `package-upload` contract examples reject an empty set and a `windowsServer` value. All server, console and contract
+suites pass.
+
+**Alternative.** Putting the field on agent releases as well (the broader reading of plan decision 10), rejected above as
+describing a distinction agent releases do not have; and verifying the Windows version from the package bytes, impossible
+because Windows 10 and 11 binaries are the same.
+
+---
+
 ## D176. The console loads one landing shell, and every other page as its own route chunk (2026-12-03)
 
 **Decision.** `console/src/App.tsx` statically imported almost every page, so the entry bundle carried the whole console.

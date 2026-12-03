@@ -255,16 +255,20 @@ Tests:
 ## 3. One batch engine for actions, packages and agent upgrades
 
 Built so far (D172): several canaries that must all succeed, an offline canary waited for, sync cabinets first for agent upgrades and
-packages, one change per sync group between rollouts, and the scoped rollout list in SQL. Still to build here: the maintenance
-window, applicability by Windows version, and the "kept services running" check (section 5).
+packages, one change per sync group between rollouts, and the scoped rollout list in SQL. Applicability by Windows version is built for
+packages (D177): a package declares the Windows versions it is for, and a cabinet on another Windows is left out as not applicable, never
+failed. Still to build here: the maintenance window and the "kept services running" check (section 5).
 
 **Target and batches:**
 - The target is a cabinet, chosen cabinets, a site, a client or the fleet. **Only agent upgrades, library packages,
   Windows updates and read-only actions may target the fleet** (decision 1). Change actions, SQL of either kind,
   handovers, role changes and exceptions stop at a client. Every new entry point requires an explicit target.
-- **Applicability:** every release and package states the Windows versions (10, 11) and architectures (32-bit,
-  64-bit) it supports. A target that cannot run it, by those or by its capability report (item 0), is listed as
-  not applicable and never counted as a failure, so it never pauses a job.
+- **Applicability:** a package states the Windows versions (10, 11) it supports, and a release states its architecture
+  (32-bit, 64-bit); the Windows-version declaration is on packages only, since an agent release runs on both Windows 10
+  and 11 of its architecture (D177, owner's choice 2026-12-03). A target that cannot run it, by those or by its capability
+  report (item 0), is listed as not applicable and never counted as a failure, so it never pauses a job. A cabinet that has
+  not reported its Windows, or reports `windowsServer` or `other`, is still offered a package (default, open in
+  09-open-decisions.md).
 - Batch 1 is the canary the person names — **one or several** (D166). A canary must be in the target.
 - Later batches are a cabinet count or a share.
 - A batch needs its success rate before the next starts, and failures above the limit pause the job. The success

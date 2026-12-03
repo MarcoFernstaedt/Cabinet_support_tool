@@ -16,15 +16,17 @@ import { Refused } from "./errors.js";
 
 export interface PackageStore { dir: string; maxBytes: number; trust: TrustList; }
 
-export interface PackageMeta { name: string; version: string; vendor: string; packageType: "driver" | "msi"; hardwareIds: string[]; notes?: string; }
+export interface PackageMeta { name: string; version: string; vendor: string; packageType: "driver" | "msi"; supportedProducts: ("windows10" | "windows11")[]; hardwareIds: string[]; notes?: string; }
 
-const COLUMNS = `p.id, p.name, p.version, p.vendor, p.type, p.hardware_ids, p.notes, p.state, p.sha256, p.size_bytes, p.signer, p.detail, p.refusal,
+const COLUMNS = `p.id, p.name, p.version, p.vendor, p.type, p.supports_windows10, p.supports_windows11, p.hardware_ids, p.notes, p.state, p.sha256, p.size_bytes, p.signer, p.detail, p.refusal,
   p.uploaded_by, ub.name AS uploaded_by_name, p.uploaded_at, p.approved_by, ab.name AS approved_by_name, p.approved_at, p.retired_by, rb.name AS retired_by_name, p.retired_at`;
 const FROM = `FROM packages p JOIN users ub ON ub.id = p.uploaded_by LEFT JOIN users ab ON ab.id = p.approved_by LEFT JOIN users rb ON rb.id = p.retired_by`;
 
-type Row = Record<string, unknown> & { id: string; uploaded_at: Date; approved_at: Date | null; retired_at: Date | null };
+type Row = Record<string, unknown> & { id: string; supports_windows10: boolean; supports_windows11: boolean; uploaded_at: Date; approved_at: Date | null; retired_at: Date | null };
 const view = (r: Row) => ({
-  id: r.id, name: r.name, version: r.version, vendor: r.vendor, type: r.type, hardwareIds: r.hardware_ids, notes: r.notes, state: r.state,
+  id: r.id, name: r.name, version: r.version, vendor: r.vendor, type: r.type,
+  supportedProducts: [...(r.supports_windows10 ? ["windows10"] : []), ...(r.supports_windows11 ? ["windows11"] : [])],
+  hardwareIds: r.hardware_ids, notes: r.notes, state: r.state,
   sha256: r.sha256, sizeBytes: r.size_bytes === null ? null : Number(r.size_bytes), signer: r.signer, detail: r.detail, refusal: r.refusal,
   uploadedBy: { id: r.uploaded_by, name: r.uploaded_by_name }, uploadedAt: r.uploaded_at.toISOString(),
   approvedBy: r.approved_by ? { id: r.approved_by, name: r.approved_by_name } : null, approvedAt: r.approved_at?.toISOString() ?? null,
@@ -41,6 +43,22 @@ export async function packageById(db: Queryable, id: string) {
   return r ? view(r) : null;
 }
 
+/**
+ * The Windows versions a package declares it supports, or null when there is no such package. The applicability check
+ * reads this to leave a cabinet whose reported Windows is not one of these out of a package rollout - as not applicable,
+ * never a failure - and to refuse a direct install onto such a cabinet. A cabinet that has not reported its Windows has
+ * no product here to rule it out, so it is still offered the package.
+ */
+export async function packageProducts(db: Queryable, packageId: string): Promise<readonly ("windows10" | "windows11")[] | null> {
+  const r = (await db.query<{ w10: boolean; w11: boolean }>(
+    "SELECT supports_windows10 AS w10, supports_windows11 AS w11 FROM packages WHERE id = TRY_CAST($1 AS uniqueidentifier)", [packageId])).rows[0];
+  if (!r) return null;
+  const out: ("windows10" | "windows11")[] = [];
+  if (r.w10) out.push("windows10");
+  if (r.w11) out.push("windows11");
+  return out;
+}
+
 /** A step-up token from the console, or null for the operator CLI on the server host (recorded as such). */
 type Authority = string | null;
 const viaCli = (a: Authority) => (a === null ? { via: "cli" } : {});
@@ -52,8 +70,11 @@ export async function startUpload(pool: Pool, adminId: string, meta: PackageMeta
     const exists = (await c.query("SELECT 1 FROM packages WHERE name = $1 AND version = $2", [meta.name, meta.version])).rows[0];
     if (exists) throw new Refused("version_exists", 409, "that version already exists; changing a package means uploading a new version");
     const id = randomUUID();
-    await c.query(`INSERT INTO packages (id, name, version, vendor, type, hardware_ids, notes, state, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6, $7, 'uploading', $8)`,
-      [id, meta.name, meta.version, meta.vendor, meta.packageType, safeJson(meta.hardwareIds), meta.notes ?? null, adminId]);
+    await c.query(`INSERT INTO packages (id, name, version, vendor, type, supports_windows10, supports_windows11, hardware_ids, notes, state, uploaded_by)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'uploading', $10)`,
+      [id, meta.name, meta.version, meta.vendor, meta.packageType,
+        meta.supportedProducts.includes("windows10"), meta.supportedProducts.includes("windows11"),
+        safeJson(meta.hardwareIds), meta.notes ?? null, adminId]);
     await audit(c, { actorKind: "user", actorId: adminId, action: "package.upload.start", outcome: "succeeded", details: { packageId: id, ...meta, ...viaCli(stepUpToken) } });
     return id;
   });

@@ -581,7 +581,8 @@ export async function startPackageRollout(pool: Pool, userId: string, req: Packa
     if (typeof stepUpToken === "string") await consumeStepUpToken(c, stepUpToken, userId, "rollout.start", "fleet");
     await lock(c, `writes:${userId}`);
     await assertUnderWriteLimit(c, userId);
-    const pkg = (await c.query<{ name: string; version: string; state: string; type: string }>("SELECT name, version, state, type FROM packages WHERE id = $1", [req.packageId])).rows[0];
+    const pkg = (await c.query<{ name: string; version: string; state: string; type: string; w10: boolean; w11: boolean }>(
+      "SELECT name, version, state, type, supports_windows10 AS w10, supports_windows11 AS w11 FROM packages WHERE id = $1", [req.packageId])).rows[0];
     if (!pkg || pkg.state !== "approved") throw new Refused("package_not_approved", 409, "that package is not approved, or was retired");
     if ((await c.query("SELECT 1 FROM rollouts WHERE kind = 'package' AND state IN ('running', 'paused')")).rows[0])
       throw packageRolloutActive();
@@ -589,7 +590,8 @@ export async function startPackageRollout(pool: Pool, userId: string, req: Packa
     const target: RolloutTarget = req.target ?? { kind: "fleet" };
     await requireRolloutAbility(c, userId, target);
     const { cabinets: inTarget, isPilot, canaryIds, nameOf } = await targetCabinets(c, target, req.pilotCabinetIds);
-    const unsupported = await shortfalls(c, inTarget.map(k => k.id), { operation: "package.install", packageType: pkg.type });
+    const supportedProducts = [...(pkg.w10 ? ["windows10"] : []), ...(pkg.w11 ? ["windows11"] : [])];
+    const unsupported = await shortfalls(c, inTarget.map(k => k.id), { operation: "package.install", packageType: pkg.type, supportedProducts });
     const unable = inTarget.find(k => isPilot(k) && unsupported.has(k.id.toLowerCase()));
     if (unable) throw new Refused("operation_unsupported", 409, `canary ${unable.name} cannot install it: ${unsupported.get(unable.id.toLowerCase())}`);
     const cabinets = inTarget.filter(k => !unsupported.has(k.id.toLowerCase()));
