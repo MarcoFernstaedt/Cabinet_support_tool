@@ -10,6 +10,7 @@ import { decideAction, proposeAction } from "../src/services/actions.js";
 import { decideApproval, needsApproval, requestApproval, type Person } from "../src/services/approvals.js";
 import { actionRunById, advanceActionRun, runAction, type RunActionRequest } from "../src/services/action-runs.js";
 import { Refused } from "../src/services/errors.js";
+import { storeResult } from "../src/services/commands.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 
 let db: TestDatabase;
@@ -140,4 +141,42 @@ test("a step that starts or stops a service reaches only the cabinet's approved 
   await assert.rejects(runWith(admin, { actionId: id, cabinetId, values: { svc: "Spooler" } }),
     (e) => { assert.ok(e instanceof Refused); assert.match(e.message, /approved/); return true; }, "no approved list, so nothing is sent");
   assert.equal((await db.app.query("SELECT 1 FROM commands WHERE operation = 'service.control'")).rowCount, 0);
+});
+
+test("a read-only action runs even while writes are paused fleet-wide", async () => {
+  const id = await sign({ name: "Look", steps: [{ operation: "services.list", params: {} }, { operation: "system.info", params: {} }] });
+  await db.app.query("INSERT INTO settings ([key], [value], changed_by) VALUES ('writes.paused', '{\"paused\":true,\"reason\":\"t\",\"by\":null,\"at\":null}', $1)", [admin]);
+  try {
+    const runId = await runWith(admin, { actionId: id, cabinetId, values: {} });
+    assert.equal((await actionRunById(db.app, runId))!.state, "running", "a run of reads is not blocked by the write pause");
+  } finally { await db.app.query("DELETE FROM settings WHERE [key] = 'writes.paused'"); }
+});
+
+test("only an Admin can run an action that shuts a cabinet down", async () => {
+  const tech = randomUUID();
+  await db.app.query("INSERT INTO users (id, username, name, role) VALUES ($1, 'ar.shut', 'Sam', 'tier2')", [tech]);
+  await grant(tech, [{ ability: "runHighActions", clientId }, { ability: "skipApprovalHigh", clientId }]);
+  const id = await sign({ name: "Shut down", steps: [{ operation: "system.restart", params: { mode: "shutdown" } }] });
+  await assert.rejects(runWith(tech, { actionId: id, cabinetId, values: {} }), refusedWith("forbidden", /shut a cabinet down/));
+  assert.equal((await db.app.query("SELECT 1 FROM commands WHERE operation = 'system.restart'")).rowCount, 0, "nothing was sent");
+  const runId = await runWith(admin, { actionId: id, cabinetId, values: {} });
+  assert.equal((await actionRunById(db.app, runId))!.state, "running", "an Admin may");
+});
+
+test("every step's parameters are checked against the operation before the first is sent", async () => {
+  const id = await sign({ name: "Adapter",
+    parameters: [{ name: "nic", label: "Adapter", kind: "adapter" }],
+    steps: [{ operation: "system.info", params: {} }, { operation: "network.renewLease", params: { interfaceIndex: { fromParameter: "nic" } } }] });
+  await assert.rejects(runWith(admin, { actionId: id, cabinetId, values: { nic: 2147483648 } }), refusedWith("invalid_values", /step 2 \(network.renewLease\)/));
+  assert.equal((await db.app.query("SELECT 1 FROM commands WHERE operation = 'system.info'")).rowCount, 0, "not even the first step was sent");
+});
+
+test("a step whose operation has its own follow-up still advances the run through the real result path", async () => {
+  const id = await sign({ name: "List", steps: [{ operation: "processes.list", params: {} }, { operation: "system.info", params: {} }] });
+  const runId = await runWith(admin, { actionId: id, cabinetId, values: {} });
+  const c = (await db.app.query<{ id: string }>("SELECT TOP (1) LOWER(CONVERT(nvarchar(36), id)) AS id FROM commands WHERE bulk_id = $1 AND operation = 'processes.list'", [runId])).rows[0]!;
+  await db.app.query("UPDATE commands SET status = 'delivered', delivered_at = SYSUTCDATETIME() WHERE id = $1", [c.id]);
+  await storeResult(db.app, cabinetId, { commandId: c.id, status: "succeeded", output: { processes: [], sampleMilliseconds: 10, truncated: false }, finishedAt: new Date().toISOString() } as never);
+  const v = await actionRunById(db.app, runId);
+  assert.deepEqual([v!.steps[0]!.state, v!.steps[1]!.state], ["succeeded", "offered"], "the run advanced after processes.list, whose follow-up also runs");
 });

@@ -19,9 +19,10 @@ newer signed one, and two proposals against one series cannot collide on the ver
   first is sent. The steps are then issued one at a time; the next is sent when the last answers, and a failure, refusal or timeout
   stops the run there, naming the step.
 - **Ability and approval:** running needs Run read / change / high-risk actions by the action's risk, scoped to the cabinet's
-  client. A change or high-risk action waits for a Tier 2 approval (a new `actionRun` approval kind) unless the person holds the
-  matching skip-approval ability; a read action never waits. The approval executes the run in the requester's name, re-checking
-  the ability at execution.
+  client. The approval table is the rollout one (D169): a Tier 1 running a change or high-risk action waits for a Tier 2 (a new
+  `actionRun` approval kind) unless they hold the matching skip-approval ability; a Tier 2 (the approver) and an Admin run it
+  directly. A read action never waits and runs even while writes are paused (reads keep working during a pause). The approval
+  executes the run in the requester's name, re-checking the ability at execution.
 - **The approved-programs list still guards service control:** `service.control` and `service.setStartType` steps reach only what
   the cabinet's approved list names, the same guard a single command applies.
 - **Write rules:** the run counts as one write against the hourly limit (its step commands share the run id as their bulk id), and
@@ -39,6 +40,11 @@ newer signed one, and two proposals against one series cannot collide on the ver
   run reuses section 3 and is the next slice. 2.2's own test list is single-cabinet-expressible and is covered here.
 - **No new abilities:** running reuses the Run read / change / high-risk actions and skip-approval abilities already granted
   since D168, so an action's risk alone decides who may run it and whether it waits.
+- **The ability replaces the per-operation minimum role, with one exception.** A grant lets a lower role run an operation its
+  own rank could not (a Tier 1 with Run high-risk actions runs a step whose single-command path needs Tier 2), as the owner asked.
+  The one guard that stays whatever the grant is shutting a cabinet down: `system.restart` with `mode: "shutdown"` is Admin-only on
+  this path too. The run issues its steps through the shared `serverFilled` (console-commands.ts), so the package hash, firewall
+  profiles, scanner IDs and sync-cabinet address a single command gets are filled the same way and the two paths cannot drift.
 
 **Proof:**
 - `server/test/action-runs.test.ts` (6): steps run in order; a refused step fails the run naming it; values are checked before

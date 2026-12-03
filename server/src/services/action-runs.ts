@@ -5,8 +5,9 @@ import { checkRetentionCutoff, inBatches, RETENTION_BATCH, type BatchOptions } f
 import { queueActionRunStep } from "./commands.js";
 import { unsupportedReason } from "./capabilities.js";
 import { assertApprovedTarget, CONTROLLED_OPERATIONS } from "./controlled-targets.js";
-import { cabinetPolicy, switchesFor } from "./firewall-policy.js";
+import { serverFilled } from "./console-commands.js";
 import { requireAbility, roleOf, type Ability, type ClientScope } from "./grants.js";
+import { ROLE_RANK } from "./roles.js";
 import { consumeStepUpToken } from "../auth/stepup.js";
 import { checkWriteAllowed, fleetPause, pauseOnWriteLimit } from "./writes.js";
 import { Refused } from "./errors.js";
@@ -40,22 +41,11 @@ function bind(step: ActionStep, values: ReadonlyMap<string, Scalar>): Record<str
   return Object.fromEntries(Object.entries(step.params).map(([k, v]) => [k, isBinding(v) ? values.get(v.fromParameter) : v]));
 }
 
-async function dispatchParams(c: Queryable, cabinetId: string, operation: OperationName, params: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (operation === "package.install") {
-    const id = typeof params.packageId === "string" ? params.packageId : "";
-    const p = (await c.query<{ type: string; sha256: string | null; state: string }>("SELECT type, sha256, state FROM packages WHERE id = $1", [id])).rows[0];
-    if (!p || p.state !== "approved" || !p.sha256) throw new Refused("package_not_approved", 409, "a step installs a package that is not an approved library package");
-    return { packageId: id.toLowerCase(), packageType: p.type, sha256: p.sha256 };
-  }
-  if (operation === "firewall.applyPolicy") return { profiles: switchesFor((await cabinetPolicy(c, cabinetId)).policy) };
-  return params;
-}
-
 interface StepResult { index: number; operation: OperationName; state: "pending" | "offered" | "succeeded" | "failed" | "skipped"; outcome?: string | null; message?: string | null; finishedAt?: string | null }
 
 async function issueStep(c: Queryable, runId: string, cabinetId: string, issuedBy: string, step: ActionStep, values: ReadonlyMap<string, Scalar>): Promise<string> {
   const operation = step.operation as OperationName;
-  const params = await dispatchParams(c, cabinetId, operation, bind(step, values));
+  const params = await serverFilled(c, cabinetId, operation, bind(step, values));
   if (CONTROLLED_OPERATIONS.has(operation)) await assertApprovedTarget(c, cabinetId, operation, params);
   return queueActionRunStep(c, { runId, cabinetId, operation, params, issuedBy });
 }
@@ -80,12 +70,14 @@ export async function runAction(pool: Pool, userId: string, req: RunActionReques
     const values = boundValues(a.definition, req.values ?? {});
     const hasWrite = a.definition.steps.some(s => catalog.get(s.operation as OperationName)?.kind === "write");
     if (hasWrite) await checkWriteAllowed(c, userId, cabinetId);
-    else if ((await fleetPause(c)).paused) throw new Refused("writes_paused", 409, "writes are paused fleet-wide");
 
     for (const [i, step] of a.definition.steps.entries()) {
       const operation = step.operation as OperationName;
       if (!isOperationName(operation)) throw new Refused("operation_unsupported", 409, `step ${i + 1} is not a catalog operation`);
-      const params = await dispatchParams(c, cabinetId, operation, bind(step, values));
+      const params = await serverFilled(c, cabinetId, operation, bind(step, values));
+      if (!operations[operation].params.is(params)) throw new Refused("invalid_values", 400, `step ${i + 1} (${operation}): a value does not fit the operation`);
+      if (operation === "system.restart" && params.mode === "shutdown" && ROLE_RANK[role] < ROLE_RANK.admin)
+        throw new Refused("forbidden", 403, "only an Admin can shut a cabinet down: it stays off until someone switches it on");
       if (CONTROLLED_OPERATIONS.has(operation)) await assertApprovedTarget(c, cabinetId, operation, params);
       const gap = await unsupportedReason(c, cabinetId, operation, params);
       if (gap) throw new Refused("operation_unsupported", 409, `this cabinet cannot run step ${i + 1} (${operation}): ${gap}`);
@@ -96,7 +88,7 @@ export async function runAction(pool: Pool, userId: string, req: RunActionReques
     const firstCommand = await issueStep(c, runId, cabinetId, userId, a.definition.steps[0]!, values);
     steps[0]!.state = "offered";
     await c.query(`INSERT INTO action_runs (id, action_id, definition, params, risk, state, started_by) VALUES ($1, $2, $3, $4, $5, 'running', $6)`,
-      [runId, a.id, safeJson(a.definition), safeJson(req.values ?? {}), a.risk, userId]);
+      [runId, a.id, safeJson({ name: a.name, parameters: a.definition.parameters, steps: a.definition.steps }), safeJson(req.values ?? {}), a.risk, userId]);
     await c.query(`INSERT INTO action_run_targets (run_id, cabinet_id, state, current_step, steps, command_id) VALUES ($1, $2, 'running', 0, $3, $4)`,
       [runId, cabinetId, safeJson(steps), firstCommand]);
     await audit(c, { actorKind: "user", actorId: userId, action: "action.run", targetKind: "cabinet", targetId: cabinetId, outcome: "succeeded",

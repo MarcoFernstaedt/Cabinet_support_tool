@@ -332,8 +332,8 @@ export async function storeResult(pool: Pool, cabinetId: string, result: Result)
     await audit(c, { actorKind: "agent", actorId: cabinetId, action: "command.result", targetKind: "command", targetId: result.commandId, outcome: "succeeded",
       details: { operation: command.operation, status: result.status, ...(result.error ? { error: result.error.code } : {}) } });
     if (command.bulk_id && (await c.query("SELECT 1 FROM action_runs WHERE id = $1 AND state = 'running'", [command.bulk_id])).rows[0]) {
-      const runId = command.bulk_id;
-      afterCommit = async () => { const { advanceActionRun } = await import("./action-runs.js"); await advanceActionRun(pool, runId).catch(() => undefined); };
+      const runId = command.bulk_id, prev = afterCommit;
+      afterCommit = async () => { if (prev) await prev(); const { advanceActionRun } = await import("./action-runs.js"); await advanceActionRun(pool, runId).catch(() => undefined); };
     }
   });
   if (afterCommit) await (afterCommit as () => Promise<unknown>)();

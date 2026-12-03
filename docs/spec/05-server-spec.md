@@ -173,7 +173,8 @@ a script or free text to run.
 **Running an action** (plan section 2.2, decision-log D174), on one cabinet so far:
 - The values fill the action's parameters (a choice, a whole number in range, or a service, adapter or library package).
 - Running needs the ability for the action's risk (Run read / change / high-risk actions), scoped to the cabinet's client.
-  A change or high-risk action waits for a Tier 2 approval unless the person holds the matching skip-approval ability (section 1.2).
+  A Tier 1 running a change or high-risk action waits for a Tier 2 approval unless they hold the matching skip-approval ability; a
+  Tier 2 (the approver) and an Admin run it directly (section 1.2, the same table as a rollout).
 - Before the first step is sent, every step is checked against the cabinet's report; a step it cannot run is refused here, not
   after the first write. `service.control` and `service.setStartType` still aim only at the cabinet's approved programs.
 - The steps run in order: each is sent, answered and checked before the next. A failure, refusal or timeout stops the run there,
