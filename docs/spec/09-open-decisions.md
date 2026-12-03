@@ -1146,3 +1146,21 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
 - **Steps run one at a time**, the next sent when the last answers (by the recorded result, and a minute sweep as a safety net);
   a step that fails, is refused or times out stops the run there.
 
+## Applicability by Windows version (plan section 3, 2026-12-03, decided with two defaults open)
+
+A software-library package now declares the Windows versions it is for (a non-empty subset of `windows10` and `windows11`);
+a cabinet whose reported Windows is not one of them is left out of a rollout as not applicable, never failed (decision-log
+D177). Two choices were made as defaults, written into the code, for the owner to override before the milestone ships:
+- **Packages only, not agent releases.** The owner chose this on 2026-12-03 over putting the field on agent releases too
+  (one reading of plan decision 10). An agent release is one version per architecture and runs on both Windows 10 and 11, so
+  it has no per-version distinction to declare; library packages (drivers, MSIs) are what differ by Windows version. If a
+  future agent release must drop a Windows version, add the same field to `agent_releases` and the release-create flow then.
+- **A cabinet that has not reported its Windows is still offered the package** (its Windows is unknown, so nothing rules it
+  out). This never strands a cabinet and mirrors how an unreported architecture is treated as `windows-x64`. The alternative
+  — skip a cabinet until it has reported a supported Windows — is safer against a wrong install but can silently leave older
+  cabinets behind; change `shortfall()` in `server/src/services/capabilities.ts` (the `report &&` guard on the product check)
+  to switch to it.
+
+The supported-Windows set is the uploader's declaration, not read from the package bytes: a Windows 10 and a Windows 11 build
+are identical to the loader, unlike a release's architecture, which the server reads from the programs inside the zip.
+

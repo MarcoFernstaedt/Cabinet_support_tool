@@ -43,7 +43,8 @@ export async function writeRoutes(app: FastifyInstance, o: ConsoleApiOptions & {
     const u = await o.guards.role(request, "admin");
     const body = consoleBodies.packageUpload.parse(request.body);
     const packageId = await packages.startUpload(o.pool, u.userId, {
-      name: body.name, version: body.version, vendor: body.vendor, packageType: body.packageType, hardwareIds: body.hardwareIds, ...(body.notes ? { notes: body.notes } : {}),
+      name: body.name, version: body.version, vendor: body.vendor, packageType: body.packageType, supportedProducts: [...body.supportedProducts],
+      hardwareIds: body.hardwareIds, ...(body.notes ? { notes: body.notes } : {}),
     }, boundTo(body.stepUpToken, body));
     return reply.code(201).send({ packageId });
   });

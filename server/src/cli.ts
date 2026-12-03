@@ -55,7 +55,7 @@ const USAGE = `platform-admin <command> [options]
   revoke <cabinetId> --as <admin>
   issue <cabinetId> <operation> [paramsJson] --as <user> [--write]   --write is required for a write operation
   package verify <file> --type driver|msi   run the server's package checks on a file (no database needed)
-  package upload <file> --type driver|msi --name N --version V --vendor X [--hardware-id ID] --as <admin>
+  package upload <file> --type driver|msi --name N --version V --vendor X --product windows10|windows11 [--product ...] [--hardware-id ID] --as <admin>
   package approve <packageId> --as <admin>  a different Admin than the uploader
   package retire <packageId> --as <admin>
   writes pause|resume [--client <clientId> | --cabinet <cabinetId>] [--reason R] --as <admin>
@@ -125,7 +125,7 @@ async function main(argv: string[]): Promise<void> {
     args: argv, allowPositionals: true, strict: true,
     options: { as: { type: "string" }, code: { type: "string" }, password: { type: "string" }, cabinets: { type: "string" }, days: { type: "string" }, username: { type: "string" }, name: { type: "string" }, role: { type: "string" },
       client: { type: "string" }, site: { type: "string" }, cabinet: { type: "string" }, write: { type: "boolean" }, type: { type: "string" },
-      version: { type: "string" }, vendor: { type: "string" }, "hardware-id": { type: "string", multiple: true }, reason: { type: "string" },
+      version: { type: "string" }, vendor: { type: "string" }, "hardware-id": { type: "string", multiple: true }, product: { type: "string", multiple: true }, reason: { type: "string" },
       manifest: { type: "string" }, signature: { type: "string" }, package: { type: "string" }, pilot: { type: "string", multiple: true }, success: { type: "string" }, failure: { type: "string" },
       architecture: { type: "string" }, baseline: { type: "string" } },
   });
@@ -249,12 +249,14 @@ async function main(argv: string[]): Promise<void> {
         return;
       }
       case "package upload": {
-        if (!rest[0] || !values.name || !values.version || !values.vendor || (values.type !== "driver" && values.type !== "msi")) throw new Refused("usage", 2, USAGE);
+        const products = (values.product ?? []).filter((p): p is "windows10" | "windows11" => p === "windows10" || p === "windows11");
+        if (!rest[0] || !values.name || !values.version || !values.vendor || (values.type !== "driver" && values.type !== "msi")
+          || products.length === 0 || products.length !== (values.product ?? []).length) throw new Refused("usage", 2, USAGE);
         const adminId = await authorize(values.as, "admin", values.code);
         mkdirSync(config.packages.dir, { recursive: true, mode: 0o700 });
         const store = { dir: config.packages.dir, maxBytes: config.packages.maxBytes, trust: TrustList.fromFolder(config.packages.trustDir) };
         const id = await startUpload(pool, adminId, { name: values.name, version: values.version, vendor: values.vendor, packageType: values.type,
-          hardwareIds: values["hardware-id"] ?? [] }, null);
+          supportedProducts: products, hardwareIds: values["hardware-id"] ?? [] }, null);
         const p = await receiveUpload(pool, store, adminId, id, createReadStream(rest[0]));
         console.log(`${p.id}  ${p.state}  ${p.signer}  sha256 ${p.sha256}`);
         return;

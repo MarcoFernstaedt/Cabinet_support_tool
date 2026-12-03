@@ -1921,6 +1921,13 @@ export interface PackageUpload {
   vendor: string;
   packageType: "driver" | "msi";
   /**
+   * Which Windows versions this package may be installed on: a non-empty subset of windows10 and windows11. A cabinet whose reported Windows is not one of these is left out of a rollout as not applicable, never a failure; a cabinet that has not reported its Windows is still offered the package. Windows is not read from the package's bytes - a Windows 10 and a Windows 11 build look the same to the loader - so this is the uploader's declaration, unlike the architecture of an agent release, which the server reads from the programs inside the zip.
+   *
+   * @minItems 1
+   * @maxItems 2
+   */
+  supportedProducts: ["windows10" | "windows11", ...("windows10" | "windows11")[]];
+  /**
    * @maxItems 16
    */
   hardwareIds: string[];

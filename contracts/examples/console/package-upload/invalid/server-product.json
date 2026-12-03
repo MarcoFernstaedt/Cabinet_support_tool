@@ -1,0 +1,11 @@
+{
+  "name": "Server-only package",
+  "version": "1.0",
+  "vendor": "Scanner Vendor",
+  "packageType": "msi",
+  "supportedProducts": [
+    "windowsServer"
+  ],
+  "hardwareIds": [],
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

@@ -190,7 +190,7 @@ const SYS = pe("scanner driver");
 const driver = (cat = pki.catalog(vendor, [INF, SYS])) => zip([["scanner.inf", INF], ["scanner.sys", SYS], ["scanner.cat", cat]]);
 
 async function upload(admin: Account, cookie: string, file: Buffer, version = randomUUID().slice(0, 8)) {
-  const metadata = { name: "Scanner driver", version, vendor: "Scanner Vendor", packageType: "driver", hardwareIds: ["USB\\VID_1234&PID_5678"] };
+  const metadata = { name: "Scanner driver", version, vendor: "Scanner Vendor", packageType: "driver", supportedProducts: ["windows10", "windows11"], hardwareIds: ["USB\\VID_1234&PID_5678"] };
   const start = await call("POST", "/api/admin/packages", { ...metadata, stepUpToken: await stepUp(admin, cookie, "package.upload", "fleet", metadata) }, cookie);
   assert.equal(start.status, 201, JSON.stringify(start.body));
   return { id: start.body.packageId as string, content: await call("PUT", `/api/admin/packages/${start.body.packageId}/content`, undefined, cookie, file) };
@@ -252,16 +252,17 @@ test("unsigned, tampered, unlisted and oversized uploads are refused and kept as
   }
   const big = await upload(a, c, Buffer.alloc(store.maxBytes + 1));
   assert.equal(big.content.status, 413);
-  const dup = await call("POST", "/api/admin/packages", { name: "Scanner driver", version: "same", vendor: "V", packageType: "driver", hardwareIds: [], stepUpToken: await stepUp(a, c, "package.upload", "fleet", { name: "Scanner driver", version: "same", vendor: "V", packageType: "driver", hardwareIds: [] }) }, c);
+  const dupMeta = { name: "Scanner driver", version: "same", vendor: "V", packageType: "driver", supportedProducts: ["windows10", "windows11"], hardwareIds: [] };
+  const dup = await call("POST", "/api/admin/packages", { ...dupMeta, stepUpToken: await stepUp(a, c, "package.upload", "fleet", dupMeta) }, c);
   assert.equal(dup.status, 201);
-  assert.equal((await call("POST", "/api/admin/packages", { name: "Scanner driver", version: "same", vendor: "V", packageType: "driver", hardwareIds: [], stepUpToken: await stepUp(a, c, "package.upload", "fleet", { name: "Scanner driver", version: "same", vendor: "V", packageType: "driver", hardwareIds: [] }) }, c)).body.error, "version_exists");
+  assert.equal((await call("POST", "/api/admin/packages", { ...dupMeta, stepUpToken: await stepUp(a, c, "package.upload", "fleet", dupMeta) }, c)).body.error, "version_exists");
   // Only the uploading Admin sends the file, and only once.
   const other = await account("admin"); const oc = await signIn(other);
   assert.equal((await call("PUT", `/api/admin/packages/${dup.body.packageId}/content`, undefined, oc, driver())).body.error, "not_uploading");
   const t2 = await account("tier2"); const ct = await signIn(t2);
   assert.equal((await call("POST", "/api/admin/packages", { name: "x", version: "1", vendor: "V", packageType: "driver", hardwareIds: [], stepUpToken: "A".repeat(43) }, ct)).status, 403);
-  for (const hostile of [{ packageType: "exe" }, { arguments: "/quiet" }, { name: "<script>" }])
-    assert.equal((await call("POST", "/api/admin/packages", { name: "x", version: "1", vendor: "V", packageType: "driver", hardwareIds: [], stepUpToken: "A".repeat(43), ...hostile }, c)).status, 400, JSON.stringify(hostile));
+  for (const hostile of [{ packageType: "exe" }, { arguments: "/quiet" }, { name: "<script>" }, { supportedProducts: [] }, { supportedProducts: ["windowsServer"] }])
+    assert.equal((await call("POST", "/api/admin/packages", { name: "x", version: "1", vendor: "V", packageType: "driver", supportedProducts: ["windows10"], hardwareIds: [], stepUpToken: "A".repeat(43), ...hostile }, c)).status, 400, JSON.stringify(hostile));
 });
 
 // ---- Firewall history -------------------------------------------------------------------

@@ -31,6 +31,20 @@
         "msi"
       ]
     },
+    "supportedProducts": {
+      "description": "Which Windows versions this package may be installed on: a non-empty subset of windows10 and windows11. A cabinet whose reported Windows is not one of these is left out of a rollout as not applicable, never a failure; a cabinet that has not reported its Windows is still offered the package. Windows is not read from the package's bytes - a Windows 10 and a Windows 11 build look the same to the loader - so this is the uploader's declaration, unlike the architecture of an agent release, which the server reads from the programs inside the zip.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "windows10",
+          "windows11"
+        ]
+      }
+    },
     "hardwareIds": {
       "type": "array",
       "maxItems": 16,
@@ -61,6 +75,7 @@
     "version",
     "vendor",
     "packageType",
+    "supportedProducts",
     "hardwareIds",
     "stepUpToken"
   ]

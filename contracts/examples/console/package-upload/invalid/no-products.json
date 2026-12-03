@@ -1,0 +1,9 @@
+{
+  "name": "No Windows chosen",
+  "version": "1.0",
+  "vendor": "Scanner Vendor",
+  "packageType": "driver",
+  "supportedProducts": [],
+  "hardwareIds": [],
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

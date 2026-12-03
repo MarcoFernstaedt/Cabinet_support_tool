@@ -15,8 +15,11 @@ const STATE: Record<string, ["ok" | "warn" | "crit" | "info" | "off", string]> =
   uploading: ["info", "Uploading"], uploaded: ["warn", "Waiting for a second Admin"], approved: ["ok", "Approved"], retired: ["off", "Retired"], refused: ["crit", "Refused"],
 };
 
-interface Draft { name: string; version: string; vendor: string; packageType: "driver" | "msi"; hardwareIds: string; notes: string }
-const EMPTY: Draft = { name: "", version: "", vendor: "", packageType: "driver", hardwareIds: "", notes: "" };
+const windowsLabel = (p: ("windows10" | "windows11")[]) =>
+  p.length >= 2 ? "Windows 10 and 11" : p[0] === "windows11" ? "Windows 11 only" : "Windows 10 only";
+
+interface Draft { name: string; version: string; vendor: string; packageType: "driver" | "msi"; windows10: boolean; windows11: boolean; hardwareIds: string; notes: string }
+const EMPTY: Draft = { name: "", version: "", vendor: "", packageType: "driver", windows10: true, windows11: true, hardwareIds: "", notes: "" };
 
 export function SoftwareLibrary() {
   const { me } = useSession();
@@ -30,11 +33,12 @@ export function SoftwareLibrary() {
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   const [action, setAction] = useState<{ kind: "approve" | "retire"; p: LibraryPackage } | null>(null);
   const hardwareIds = draft.hardwareIds.split(/[\n,]/).map(h => h.trim()).filter(Boolean);
+  const supportedProducts = [...(draft.windows10 ? ["windows10"] : []), ...(draft.windows11 ? ["windows11"] : [])];
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft(d => ({ ...d, [k]: v }));
 
   // What the code confirms: the server refuses the token for any other metadata.
   const metadata = {
-    name: draft.name.trim(), version: draft.version.trim(), vendor: draft.vendor.trim(), packageType: draft.packageType, hardwareIds,
+    name: draft.name.trim(), version: draft.version.trim(), vendor: draft.vendor.trim(), packageType: draft.packageType, supportedProducts, hardwareIds,
     ...(draft.notes.trim() ? { notes: draft.notes.trim() } : {}) };
   const send = async (token: string) => {
     // The metadata (with the step-up token) first, then the file itself; the server checks the file as it arrives.
@@ -63,11 +67,18 @@ export function SoftwareLibrary() {
             <label className="field inline"><span>Type</span><select value={draft.packageType} onChange={e => set("packageType", e.target.value as Draft["packageType"])}>
               <option value="driver">Driver package (.zip with .inf and signed .cat)</option><option value="msi">Installer (.msi)</option></select></label>
           </div>
+          <fieldset className="field"><legend>Windows versions it is for</legend>
+            <div className="row gap wrap">
+              <label className="row gap inline"><input type="checkbox" checked={draft.windows10} onChange={e => set("windows10", e.target.checked)} /> Windows 10</label>
+              <label className="row gap inline"><input type="checkbox" checked={draft.windows11} onChange={e => set("windows11", e.target.checked)} /> Windows 11</label>
+            </div>
+            <p className="muted small">A cabinet running another Windows is left out of a rollout as not applicable. A cabinet that has not reported its Windows is still offered the package.</p>
+          </fieldset>
           <label className="field"><span>Hardware IDs it is for (one per line; leave empty for an installer meant for any cabinet)</span>
             <textarea rows={3} value={draft.hardwareIds} onChange={e => set("hardwareIds", e.target.value)} /></label>
           <label className="field"><span>Notes (optional)</span><input maxLength={256} value={draft.notes} onChange={e => set("notes", e.target.value)} /></label>
           <label className="field"><span>File</span><input ref={fileInput} required type="file" accept={draft.packageType === "msi" ? ".msi" : ".zip"} onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
-          <button className="btn primary" type="submit" disabled={!file || uploading}>{uploading ? "Uploading and checking…" : "Upload"}</button>
+          <button className="btn primary" type="submit" disabled={!file || uploading || supportedProducts.length === 0}>{uploading ? "Uploading and checking…" : "Upload"}</button>
         </form>
         {outcome && <p className={outcome.ok ? "notice ok" : "notice crit"} role={outcome.ok ? "status" : "alert"}>{outcome.text}</p>}
         <StepUpDialog open={confirmUpload} action="package.upload" target="fleet" onClose={() => setConfirmUpload(false)} onToken={send} params={metadata}
@@ -86,7 +97,7 @@ export function SoftwareLibrary() {
               const [tone, label] = STATE[p.state] ?? ["off", p.state];
               return (
                 <tr key={p.id}>
-                  <th scope="row">{p.name} {p.version}<div className="muted small">{p.vendor} · {p.type === "driver" ? "driver" : "MSI"}{p.sizeBytes !== null && ` · ${bytes(p.sizeBytes)}`}</div>
+                  <th scope="row">{p.name} {p.version}<div className="muted small">{p.vendor} · {p.type === "driver" ? "driver" : "MSI"} · {windowsLabel(p.supportedProducts)}{p.sizeBytes !== null && ` · ${bytes(p.sizeBytes)}`}</div>
                     {p.hardwareIds.length > 0 && <div className="muted small wrap">{p.hardwareIds.join(", ")}</div>}</th>
                   <td><Badge tone={tone}>{label}</Badge>{p.refusal && <div className="small">{p.refusal}</div>}</td>
                   <td className="small">{p.signer ?? "—"}{p.sha256 && <div className="muted wrap"><code>{p.sha256}</code></div>}</td>

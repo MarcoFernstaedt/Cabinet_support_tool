@@ -3,6 +3,9 @@
   "version": "2.0",
   "vendor": "Scanner Vendor",
   "packageType": "msi",
+  "supportedProducts": [
+    "windows11"
+  ],
   "hardwareIds": [],
   "notes": "Needed for model B readers.",
   "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
