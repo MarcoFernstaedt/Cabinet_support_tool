@@ -47,10 +47,13 @@ export function shortfall(report: AgentCapabilities | null, need: Requirement): 
   const said = report ? "does not support" : "has not reported support for";
   if (!operations.has(need.operation)) return `its agent ${said} ${need.operation}`;
   if (need.packageType !== undefined && !packageTypes.has(need.packageType)) return `its agent ${said} ${need.packageType} packages`;
-  // A package that declares the Windows versions it is for is not offered to a cabinet whose reported Windows is not one of
-  // them. A cabinet that has not reported its Windows (report is null) has no product to rule it out, so it is still offered.
-  if (need.supportedProducts && report && !need.supportedProducts.includes(report.os.product))
-    return `its Windows (${report.os.product}) is not one this package supports (${need.supportedProducts.join(", ")})`;
+  // A package declares which client Windows it is for; the check only tells Windows 10 and 11 apart, the one distinction the
+  // declaration is about. A cabinet reporting one of them that the package does not list is left out. A cabinet on Windows
+  // Server or something else, or one that has not reported its Windows, has no client version to rule it out, so it is still
+  // offered the package - never stranded.
+  const product = report?.os.product;
+  if (need.supportedProducts && (product === "windows10" || product === "windows11") && !need.supportedProducts.includes(product))
+    return `its Windows (${product}) is not one this package supports (${need.supportedProducts.join(", ")})`;
   return null;
 }
 

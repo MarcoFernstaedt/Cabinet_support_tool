@@ -75,8 +75,9 @@ test("a package's supported Windows versions leave out a reporting cabinet whose
   assert.equal(shortfall(win11, { operation: "package.install", packageType: "driver", supportedProducts: ["windows11"] }), null);
   assert.equal(shortfall(win10, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10", "windows11"] }), null);
   assert.match(shortfall(win11, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10"] })!, /its Windows \(windows11\) is not one this package supports \(windows10\)/);
-  assert.match(shortfall(server, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10", "windows11"] })!, /its Windows \(windowsServer\) is not one this package supports/);
-  // A cabinet that has not reported its Windows is still offered the package - never stranded.
+  // The check only tells Windows 10 and 11 apart. A cabinet on Windows Server, or one that has not reported its Windows, has
+  // no client version to rule it out, so it is still offered the package - never stranded.
+  assert.equal(shortfall(server, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10"] }), null);
   assert.equal(shortfall(null, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10"] }), null);
   // The agent's own capability shortfall still comes first: a driver on an agent that installs only MSIs fails on the package type, not the Windows version.
   assert.match(shortfall(report({ packageTypes: ["msi"] }), { operation: "package.install", packageType: "driver", supportedProducts: ["windows11"] })!, /does not support driver packages/);

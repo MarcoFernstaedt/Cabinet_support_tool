@@ -38,8 +38,10 @@ declaration, enforced only by the console form, the CLI (`--product`) and the co
 Windows is unknown, so there is no product to rule it out and it stays applicable — it is never stranded. This mirrors how an
 unreported architecture is treated as `windows-x64`, and how operations a cabinet has not reported are held to the
 pre-report default set rather than refused. The default is flagged in `docs/spec/09-open-decisions.md` for the owner to
-override (e.g. to skip unknown-Windows cabinets instead) before the milestone ships. A cabinet that reports `windowsServer`
-or `other` is not in the `{windows10, windows11}` set, so it falls out as not applicable with no special-casing.
+override (e.g. to skip unknown-Windows cabinets instead) before the milestone ships. The check only tells Windows 10 and 11
+apart — the one distinction the declaration is about — so a cabinet that reports `windowsServer` or `other` has no client
+version to rule it out and is still offered the package, the same as an unreported one. (The CI cabinet runs on Windows
+Server, which is why offering it rather than stranding it is the behaviour the end-to-end install path needs.)
 
 **Proof.** `server/test/capabilities.test.ts`: `shortfall` returns null for a matching or unreported cabinet and a reason for
 a `windows11` cabinet against a Windows-10-only package, a `windowsServer` cabinet, with the agent's own capability shortfall
