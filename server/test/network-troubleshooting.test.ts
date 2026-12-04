@@ -60,6 +60,7 @@ async function runJob(a: Account, operation: string, cabinetIds: string[]) {
 const cab = async (name: string) => (await db.app.query<{ id: string; site_id: string }>("SELECT id, site_id FROM cabinets WHERE name = $1 AND demo_scenario IS NOT NULL", [name])).rows[0]!;
 const siteOf = async (name: string) => (await db.app.query<{ id: string }>("SELECT s.id FROM sites s JOIN clients c ON c.id = s.client_id WHERE c.demo = 1 AND s.name LIKE $1", [name + "%"])).rows[0]!.id;
 const openAlert = async (cabinetId: string) => (await db.app.query("SELECT 1 AS x FROM alerts WHERE cabinet_id = $1 AND issue_type_id = $2 AND state <> 'resolved'", [cabinetId, ISSUE.networkBaseline])).rows.length > 0;
+const openNoIp = async (cabinetId: string) => (await db.app.query("SELECT 1 AS x FROM alerts WHERE cabinet_id = $1 AND issue_type_id = $2 AND state <> 'resolved'", [cabinetId, ISSUE.noIp])).rows.length > 0;
 const problemGroups = (b: { groups: { severity: string }[] }) => b.groups.filter(g => g.severity === "problem");
 
 test.before(async () => {
@@ -121,6 +122,8 @@ test("a cabinet with no DHCP lease: the diagnosis offers a lease renewal; one cl
   const f = d.findings.find((x: { id: string }) => x.id === "ip-12");
   assert.equal(f.severity, "problem");
   assert.match(f.evidence[0], /169\.254/);
+  // The no-IP alert opens: a connected adapter is not being assigned a usable address (DHCP did not answer).
+  assert.ok(await openNoIp(fd.id), "the no-IP alert opens for a 169.254 address");
   assert.equal(f.action.kind, "renew_lease");
   assert.match(f.action.label, /Renew the DHCP lease/);
   const params = { interfaceIndex: f.action.interfaceIndex };
@@ -138,6 +141,7 @@ test("a cabinet with no DHCP lease: the diagnosis offers a lease renewal; one cl
   const again = await runBatch(t1, { cabinetIds: [fd.id] });
   assert.equal(problemGroups(again).length, 0, JSON.stringify(again.groups));
   assert.ok(!(await openAlert(fd.id)));
+  assert.ok(!(await openNoIp(fd.id)), "the no-IP alert closes once the cabinet has an address");
   // The cabinet list shows the address it now has (read by that diagnosis).
   assert.equal((await db.app.query<{ ipv4: string }>("SELECT ipv4 FROM cabinets WHERE id = $1", [fd.id])).rows[0]!.ipv4, out.addressAfter);
 });
