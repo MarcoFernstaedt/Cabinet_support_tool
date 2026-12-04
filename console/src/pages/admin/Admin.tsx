@@ -10,7 +10,7 @@ import { Badge, Empty, KeyValues, StepUpDialog } from "../../components/ui";
 import { useLoad } from "../../lib/useLoad";
 import { refusalText, type BatchOutcome } from "../../lib/error-explanations";
 import { WatchListEditor, DisabledListEditor } from "../cabinet/Services";
-import { CLOCK_TOLERANCE_DEFAULT, ClockToleranceEditor, TimeZoneEditor } from "../Fleet";
+import { CLOCK_TOLERANCE_DEFAULT, ClockToleranceEditor, TimeZoneEditor, UsbPowerEditor } from "../Fleet";
 import { InstallAgent, type SetupState } from "./Setup";
 import type { SyncCabinetRef } from "../../components/SyncCabinets";
 import { choiceFrom, EMPTY_FIELDS, ScannerServiceFields, type ScannerFields } from "../../components/ClientScanner";
@@ -342,6 +342,7 @@ export function ScannerDefault() {
         what="sites whose client sets none either" editable onSaved={zone.reload} />}
       {tolerance.data && <ClockToleranceEditor id="fleet-tol" heading="Clock tolerance (fleet default)" endpoint="/api/settings/clock-tolerance"
         current={tolerance.data.seconds} inherited={{ seconds: CLOCK_TOLERANCE_DEFAULT, from: "the built-in default" }} editable onSaved={tolerance.reload} />}
+      <UsbPowerEditor heading="USB power (fleet default)" endpoint="/api/settings/usb-power" scope="fleet" editable />
       <section className="panel" aria-labelledby="fleet-watched">
         <h2 id="fleet-watched">Watched services (fleet default)</h2>
         {watched.data && <WatchListEditor endpoint="/api/admin/watched-services" own={watched.data.names} inherited="no services are watched."

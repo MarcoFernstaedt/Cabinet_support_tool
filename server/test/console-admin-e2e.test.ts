@@ -250,6 +250,18 @@ test("administration in the console: accounts, who opened a cabinet, pausing wri
     await ada.goto(`${origin}/admin/settings`);
     await ada.getByRole("button", { name: "Save settings" }).waitFor();
     assert.equal(await ada.getByRole("heading", { name: "Drive risk" }).count(), 0);
+
+    // The fleet USB power policy is on the scanner defaults page: an Admin allows suspend, then puts the default back.
+    await ada.goto(`${origin}/admin/scanner`);
+    const usb = ada.getByRole("region", { name: "USB power (fleet default)" });
+    const storedUsb = async () => ((await db.app.query<any>("SELECT [value] FROM settings WHERE [key] = 'power.usbSuspendOff'")).rows[0]?.value?.keepOff ?? null);
+    const until = async (want: boolean | null) => { for (let i = 0; i < 40 && (await storedUsb()) !== want; i++) await new Promise(r => setTimeout(r, 100)); return storedUsb(); };
+    await usb.getByLabel("USB selective suspend").selectOption("allow");
+    await usb.getByRole("button", { name: "Save" }).click();
+    assert.equal(await until(false), false);
+    await usb.getByLabel("USB selective suspend").selectOption("keep");
+    await usb.getByRole("button", { name: "Save" }).click();
+    assert.equal(await until(true), true);
     assert.equal(await fromPage(tess, "GET", "/api/admin/settings"), 403, "Tier 2 cannot read them");
 
     // Tier 2 cannot see any of it, whatever they type into the address bar.

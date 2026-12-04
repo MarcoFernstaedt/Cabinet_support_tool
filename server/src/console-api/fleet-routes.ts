@@ -4,6 +4,7 @@ import { cabinetTime, clientClockTolerance, fleetClockTolerance, fleetTimeZone, 
   siteClockTolerance, type TimeZoneId } from "../services/time.js";
 import { applySiteStandards, siteStandards, type StandardPart } from "../services/site-standards.js";
 import { settingOrigins } from "../services/setting-origins.js";
+import { setUsbPower, usbPowerFleet, usbPowerForCabinet, usbPowerForClient, usbPowerForSite } from "../services/power-policy.js";
 import { setNetworkBaseline } from "../services/network-baseline.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { consoleBodies } from "../contracts.js";
@@ -212,6 +213,33 @@ export async function fleetRoutes(app: FastifyInstance, o: ConsoleApiOptions & {
     await setClockTolerance(o.pool, u.userId, "fleet", body.seconds);
     return { seconds: await fleetClockTolerance(o.pool) };
   });
+
+  /**
+   * The USB power policy (plan to completion, section 5.5): keep Windows' USB selective suspend off so a port is not switched off and a
+   * scanner dropped. Read by anyone signed in, set by an Admin with a step-up token. Each answers with what applies once it is written.
+   */
+  app.get("/api/sites/:id/usb-power", async request => { await o.guards.role(request, "tier1"); return usbPowerForSite(o.pool, id(request)); });
+  app.put("/api/sites/:id/usb-power", async request => {
+    const u = await o.guards.role(request, "admin");
+    const body = consoleBodies.usbSuspendPolicy.parse(request.body);
+    await setUsbPower(o.pool, { userId: u.userId, role: u.role }, "site", id(request), body.keepOff);
+    return usbPowerForSite(o.pool, id(request));
+  });
+  app.get("/api/clients/:id/usb-power", async request => { await o.guards.role(request, "tier1"); return usbPowerForClient(o.pool, id(request)); });
+  app.put("/api/clients/:id/usb-power", async request => {
+    const u = await o.guards.role(request, "admin");
+    const body = consoleBodies.usbSuspendPolicy.parse(request.body);
+    await setUsbPower(o.pool, { userId: u.userId, role: u.role }, "client", id(request), body.keepOff);
+    return usbPowerForClient(o.pool, id(request));
+  });
+  app.get("/api/settings/usb-power", async request => { await o.guards.role(request, "tier1"); return usbPowerFleet(o.pool); });
+  app.put("/api/settings/usb-power", async request => {
+    const u = await o.guards.role(request, "admin");
+    const body = consoleBodies.usbSuspendPolicy.parse(request.body);
+    await setUsbPower(o.pool, { userId: u.userId, role: u.role }, "fleet", null, body.keepOff);
+    return usbPowerFleet(o.pool);
+  });
+  app.get("/api/cabinets/:id/usb-power", async request => { await o.guards.role(request, "tier1"); return usbPowerForCabinet(o.pool, id(request)); });
 
   app.put("/api/sites/:id/sync", async request => {
     const u = await o.guards.role(request, "admin");
