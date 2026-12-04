@@ -43,6 +43,12 @@ test("the Devices and drivers tab offers a matching driver for a broken device: 
                           VALUES ($1, 'Fingerprint reader driver', '3.2.0', 'Example Biometrics', 'driver', 1, 1, $2, 'approved', $3, 2048, 'CN=Example Biometrics', $5, $4, SYSUTCDATETIME())`,
       [randomUUID(), JSON.stringify(["USB\\VID_9999&PID_9999", "USB\\VID_1234&PID_5678"]), SHA, c.adminId, uma]);
 
+    // A second approved driver whose hardware IDs match nothing on this device: a panel that offered every
+    // approved package instead of the matches would have shown it.
+    await c.db.app.query(`INSERT INTO packages (id, name, version, vendor, type, supports_windows10, supports_windows11, hardware_ids, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
+                          VALUES ($1, 'Unrelated driver', '9.9.9', 'Other Vendor', 'driver', 1, 1, $2, 'approved', $3, 1024, 'CN=Other Vendor', $5, $4, SYSUTCDATETIME())`,
+      [randomUUID(), JSON.stringify(["USB\\VID_AAAA&PID_BBBB"]), SHA, c.adminId, uma]);
+
     await c.addUser("tess.tier2", "tier2");
     await c.addUser("sam.support", "tier1");
     await c.db.app.query("UPDATE users SET tour_completed = 1 WHERE username IN ('tess.tier2', 'sam.support')");
@@ -59,6 +65,8 @@ test("the Devices and drivers tab offers a matching driver for a broken device: 
     await card.waitFor({ timeout: 30_000 });
     await section.locator(".group").first().getByText(/USB\\VID_1234&PID_5678/).waitFor();
     await section.locator(".group").first().getByText("Code 28").waitFor();
+    assert.equal(await section.locator('.packages > li').count(), 1, 'only the package that matches is offered');
+    assert.equal(await section.locator('.packages > li').filter({ hasText: 'Unrelated driver' }).count(), 0, 'a package with no matching hardware ID is not offered');
     assert.equal(await card.getByRole("button", { name: "Install" }).count(), 1, "Tier 2 gets the Install button");
 
     // Tier 1 sees the same package but no Install button (the gate is the server's, not a hidden button).
