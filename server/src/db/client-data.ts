@@ -14,6 +14,9 @@
 export type Placement = "platform" | "directory" | "client";
 
 export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
+  action_run_targets: "client",
+  action_runs: "platform",
+  actions: "platform",
   agent_releases: "platform",
   alerts: "client",
   approval_requests: "platform",
@@ -98,6 +101,7 @@ export const CROSS_REFERENCES: readonly string[] = [
   "known_fixes -> issue_types",
   "known_fixes -> users",
   "remote_sessions -> users",
+  "action_run_targets -> action_runs",
   "rollout_targets -> rollouts",
 ];
 

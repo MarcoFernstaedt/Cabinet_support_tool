@@ -362,6 +362,25 @@ The product owner asked that the scanner's hardware IDs and the sync ports be se
   - Cabinets still accept only a private address on their own network, and only the ports these settings list for the sync cabinet.
 - **Not made dynamic:** the platform server's address and port, and the TCP ports allowed for tests to other targets. They stay in the cabinet's local configuration. The first is how a cabinet finds the server at all. The second is the spec's guard against using tests to scan a client's network; only the sync cabinet's ports were relaxed, by the earlier client decision.
 
+## USB power policy (built; follow-ups to confirm)
+
+A USB power policy is built on `main` (decision-log D179). It records whether Windows' **USB selective suspend** must be kept off,
+set at the fleet, a client or a site, the most specific level winning, with a built-in fleet default of "keep off" when nothing is set
+anywhere. It reuses the already-approved `power.status` (reads the setting) and `power.set` (turns it off, `powercfg.exe`); no new agent
+operation was added. The cabinet view's Power panel shows the policy beside the live reading and the existing one-click turn-off applies
+it. Still to confirm:
+
+1. **Enforcement model.** Today the policy is the expected value shown beside the live reading, applied by hand with the existing
+   one-click turn-off (the section 5.1 "expected vs current, with Apply" model). Whether the agent should also correct a cabinet
+   automatically — issue `power.set` on its own when a cabinet reports USB selective suspend on under a keep-off policy — is left open.
+   That would be a new broker/monitor loop; the owner chose hand-applied for firewall policy drift (section 12), so hand-applied is the
+   default here too until the owner says otherwise.
+2. **Per-device "allow the computer to turn off this device" toggle.** Section 5.5 also lists the per-device power-management checkbox
+   (Device Manager → device → Power Management). The agent reads it per device today but has no operation to change it, so turning it off
+   per device is a follow-up agent build (a new fixed operation, schema and Windows-CI test), not part of this policy.
+3. **Fleet default.** The built-in default is "keep off" fleet-wide (USB selective suspend is a recurring cause of scanner and
+   peripheral drops). Confirm that default, or set it to "allowed" with keep-off only where a client or site asks for it.
+
 ## Load test (done; repeat before going wide)
 
 The build plan asks for a load test of the agent API with 8,000 simulated agents polling before going wide. `server/test/load/agents.ts` does it with real certificates, held long polls, heartbeats, events and command round trips.
@@ -481,6 +500,30 @@ Built as a panel on the Network tab from existing reads (`network.config` twice,
 ### Service start types (answered)
 
 Owner: Tier 1 and Tier 2 can change a service's start type. Built as `service.setStartType` (Tier 1 and up, one click, the same refused list as service.control, drivers never). Registry and scheduled-task changes: not answered, not built. Driver and whole-Windows rollback: not for now. DigitalPersona hardware IDs: to follow.
+
+### Services kept disabled (built; §5.4 enforcement and role level to confirm)
+
+The "off" side of keep-services-on/off is built on `main` (decision-log D180): a kept-disabled services policy set at the fleet,
+a client, a site or a cabinet (most specific wins), stored in the settings table (no migration), shown on the cabinet's Services tab
+beside each service's live start type and applied by hand with the existing `service.control` (stop) and `service.setStartType`
+(disabled) operations. Tier 2 confirmation click, Admin for the fleet default, audited. The resolved read flags a sync cabinet (never
+applied there) and any service that is also watched-running (a contradiction). Still to confirm:
+
+1. **Automatic agent enforcement (§5.4).** Today a kept-disabled service is applied by hand (the §5.1 expected-vs-current model, as
+   the owner chose for firewall drift). §5.4 describes the agent itself re-disabling a kept service within seconds, even offline, the
+   way the watcher already puts a kept-running service back. Building that needs: the broker stopping and setting the start type to
+   disabled on a schedule; a **server-signed role policy record** with the role and the revision it came from, which the agent
+   acknowledges; enforcement that is not applied for *changes* after a stated age (undefined — needs a value); and a **handover**
+   where both agents acknowledge a durable hold before role-sensitive changes start. These are underspecified and risky (disabling the
+   wrong service strands a cabinet), so they are deferred for a careful, Windows-CI-tested build. Confirm the design before it starts.
+2. **Role level.** §5.3 lists "per role" alongside client/site/cabinet; the flagship is SQL kept disabled on satellites. Watched
+   services derive a role list from the role's approved baseline at approval time (`services.watched.role.<role>`). The kept-disabled
+   policy leaves role level out for now: the SQL-on-satellites case can be set per client, site or cabinet, or expressed as a
+   configuration-baseline service item (`mode: match`, `expect: { startType: "disabled" }`). Confirm whether a dedicated role-level
+   kept-disabled list is wanted; it ties into the §5.4 enforcement above and the baseline-approval write path.
+3. **The Standards tab.** Kept-disabled is shown on the Services tab with its source, but is not yet one of the settings the Standards
+   tab lists (firewall policy, watched services, …). Adding it there is a small follow-up once the resolver is wired into
+   `setting-origins.ts`; left out of this change to keep it focused.
 
 ### Which standards need an authenticator code (decided)
 
@@ -1123,3 +1166,49 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
 - **"Back" after a sync cabinet's change** means in contact again, until plan section 5 reports which services must be running.
 - **A batch that ends below its rate** with a new failure pauses, and a resume accepts it, instead of waiting for good.
 - **Sync first** applies to agent upgrades and library packages; fleet jobs keep sync last until the owner moves them.
+
+## Building and signing actions (plan section 2.1, 2026-12-01, decided)
+
+Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D173.
+- **Risk follows the single-cabinet confirmation:** high where a code is asked, a change where a click is asked. A step's bound
+  arguments can only raise it; none of today's operations needs more than that.
+- **Fleet-wide means read only.** The plan has each destructive step declare whether it may run fleet-wide, but the owner's
+  decision 1 already stops every change at one client, so no per-step declaration is kept.
+- **Not offered in an action yet:** a fixed IP address, ending a process, a structured firewall rule, firewall restore, and
+  uninstalling an update or a driver. Each needs a value one cabinet has or a structure the builder does not edit; they stay
+  on the cabinet's own pages.
+- **Only Admins build and see actions** until running them (plan section 2.2) adds the runners' view.
+
+## Running an action (plan section 2.2, 2026-12-02, decided)
+
+Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D174.
+- **One cabinet first.** Running an action on a site, client or the fleet goes through the batch engine (section 3) and is the
+  next slice; this PR runs an action on one cabinet, which the cabinet and site views both need first.
+- **Risk picks the ability and the approval.** Running needs Run read / change / high-risk actions by the action's risk. A Tier 1
+  running a change or high-risk action waits for a Tier 2 unless they hold the skip ability for that risk; a Tier 2 (the approver)
+  and an Admin run it directly, exactly as a rollout decides (D169). A read action never waits, and runs even while writes are paused.
+- **The approved-programs list still guards service control**, exactly as a single command.
+- **Steps run one at a time**, the next sent when the last answers (by the recorded result, and a minute sweep as a safety net);
+  a step that fails, is refused or times out stops the run there.
+
+## Applicability by Windows version (plan section 3, 2026-12-03, decided, one default open)
+
+A software-library package now declares the Windows versions it is for (a non-empty subset of `windows10` and `windows11`);
+a cabinet reporting Windows 10 or 11 but not a version the package lists is left out of a rollout as not applicable, never
+failed (decision-log D177). The check tells those two apart and nothing else, so a cabinet reporting `windowsServer` or
+`other` is offered the package the same as one that has not reported its Windows. Two choices are written into the code,
+one the owner decided and one a default to override before the milestone ships:
+- **Packages only, not agent releases.** The owner chose this on 2026-12-03 over putting the field on agent releases too
+  (one reading of plan decision 10). An agent release is one version per architecture and runs on both Windows 10 and 11, so
+  it has no per-version distinction to declare; library packages (drivers, MSIs) are what differ by Windows version. If a
+  future agent release must drop a Windows version, add the same field to `agent_releases` and the release-create flow then.
+- **A cabinet that has not reported its Windows, or reports `windowsServer` or `other`, is still offered the package** (no
+  Windows 10 or 11 version is known for it, so nothing rules it
+  out). This never strands a cabinet and mirrors how an unreported architecture is treated as `windows-x64`. The alternative
+  — skip a cabinet until it has reported a supported Windows — is safer against a wrong install but can silently leave older
+  cabinets behind; change `shortfall()` in `server/src/services/capabilities.ts` (the
+  `product === "windows10" || product === "windows11"` condition on the product check) to switch to it.
+
+The supported-Windows set is the uploader's declaration, not read from the package bytes: a Windows 10 and a Windows 11 build
+are identical to the loader, unlike a release's architecture, which the server reads from the programs inside the zip.
+

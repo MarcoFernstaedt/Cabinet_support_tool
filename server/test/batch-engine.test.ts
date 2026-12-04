@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { addRelease, receiveReleasePackage, ReleaseKeys } from "../src/services/releases.js";
 import { lock, transaction } from "../src/db/db.js";
+import { SecretBox } from "../src/auth/secrets.js";
+import * as totp from "../src/auth/totp.js";
 import { changeRollout, checkRollouts, listRollouts, offerFor, rolloutTargets, startPackageRollout, startRollout, type PackageRolloutRequest } from "../src/services/rollouts.js";
 import { Refused } from "../src/services/errors.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
@@ -164,6 +169,7 @@ test("a satellite canary needs its sync cabinet among the canaries when that cab
   await answer(both, s.ids.S!, "succeeded");
   await checkRollouts(db.app);
   assert.deepEqual(await sentTo(both), ids(s.ids.S!, s.ids.T1!));
+  await answer(both, s.ids.T1!, "succeeded");
   await changeRollout(db.app, admin, both, "stop", null);
 
   const alone = await packageRollout([s.ids.T2!], { target: { kind: "cabinets", cabinetIds: [s.ids.T2!] } });
@@ -198,6 +204,7 @@ test("two rollouts of different kinds never change one sync group at once, in ei
   assert.equal((await rollout(agent)).state, "completed");
   await checkRollouts(db.app);
   assert.deepEqual(await sentTo(pack), ids(s.ids.T1!));
+  await answer(pack, s.ids.T1!, "succeeded");
   await changeRollout(db.app, admin, pack, "stop", null);
 
   await db.app.query("UPDATE cabinets SET agent_version = $1", [OLD]);
@@ -271,4 +278,36 @@ test("a heartbeat never waits on a sync group another check holds: it is offered
   });
   assert.ok(Date.now() - started < 3_000, "the heartbeat did not wait for the lock");
   assert.equal(await offerFor(db.app, s.ids.T1!, OLD), VERSION);
+});
+
+test("a stopped rollout's change still in flight keeps its sync group busy until it is answered or expires", async () => {
+  const s = await site({ S: "sync", T1: "satellite:S" });
+  const pack = await packageRollout([s.ids.T1!], { target: { kind: "cabinets", cabinetIds: [s.ids.T1!] } });
+  assert.deepEqual(await sentTo(pack), ids(s.ids.T1!));
+  await changeRollout(db.app, admin, pack, "stop", null);
+  await agentRollout([s.ids.S!], { target: { kind: "cabinets", cabinetIds: [s.ids.S!] } });
+  assert.equal(await offerFor(db.app, s.ids.S!, OLD), null, "the queued install can still run");
+  await db.app.query("UPDATE commands SET issued_at = DATEADD(minute, -5, SYSUTCDATETIME()), expires_at = DATEADD(second, -1, SYSUTCDATETIME()) WHERE bulk_id = $1", [pack]);
+  assert.equal(await offerFor(db.app, s.ids.S!, OLD), VERSION, "once it can no longer start, the group is free");
+  const agent = (await listRollouts(db.app)).find(r => r.state === "running" && r.kind === "agent")!;
+  await changeRollout(db.app, admin, agent.id, "stop", null);
+
+  const pack2 = await packageRollout([s.ids.T1!], { target: { kind: "cabinets", cabinetIds: [s.ids.T1!] } });
+  assert.deepEqual(await sentTo(pack2), [], "the stopped agent rollout's offer may still be installing");
+  await db.app.query("UPDATE rollout_targets SET offered_at = DATEADD(minute, -31, SYSUTCDATETIME()) WHERE rollout_id = $1", [agent.id]);
+  await checkRollouts(db.app);
+  assert.deepEqual(await sentTo(pack2), ids(s.ids.T1!));
+});
+
+test("the command line names several canaries with a repeated --pilot", async () => {
+  const s = await site({ A: "standalone", B: "standalone", C: "standalone" });
+  const key = randomBytes(32).toString("base64"), secret = totp.newSecret(), cliAdmin = randomUUID();
+  await db.app.query("INSERT INTO users (id, username, name, role, totp_enabled, totp_secret_enc) VALUES ($1, 'be.cli', 'CLI Admin', 'admin', 1, $2)",
+    [cliAdmin, new SecretBox(key).seal(secret)]);
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.js", import.meta.url)), "rollout", "start", VERSION, "--architecture", "windows-x64",
+    "--pilot", s.ids.A!, "--pilot", s.ids.B!.toUpperCase(), "--as", "be.cli", "--code", totp.code(secret, totp.stepAt(Date.now()))],
+    { encoding: "utf8", env: { PATH: process.env.PATH, DATABASE_URL: db.appUrl, CONSOLE_SECRET_KEY: key, CABINET_CLI_SESSION_FILE: join(tempDir(), "none") } });
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  const canaries = (await rolloutTargets(db.app, r.stdout.trim())).filter(t => t.batch === 1).map(t => t.cabinet).sort();
+  assert.deepEqual(canaries, ["A", "B"]);
 });

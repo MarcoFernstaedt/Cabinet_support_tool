@@ -220,6 +220,8 @@ main:focus { outline: none; }
 .cabinet-main { padding: 0 var(--s-6) var(--s-8); min-width: 0; max-width: 1400px; }
 .cabinet-header { position: sticky; top: var(--topbar-h); z-index: 10; background: var(--bg); padding: var(--s-3) 0 var(--s-2); border-bottom: 1px solid var(--line); margin-bottom: var(--s-3); }
 .cabinet-header h1 { font-size: var(--fs-xl); margin: 0; }
+.cabinet-pcname { margin: var(--s-1) 0 0; color: var(--text-2); font-size: var(--fs-sm); }
+.cabinet-pcname strong { color: var(--text-1); font-family: var(--mono, monospace); }
 .cabinet-context { margin: var(--s-1) 0 0; color: var(--text-2); font-size: var(--fs-sm); }
 
 /* The top of the Overview: the state of the cabinet at a glance, and what to do next */

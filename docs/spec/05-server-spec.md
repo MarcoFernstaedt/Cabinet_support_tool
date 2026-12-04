@@ -149,6 +149,37 @@ The approved delivery path for released platform operations. The [dev-only SSH t
 - The agent repeats every check itself before installing, so the server's checks are a first gate, not the only one.
 - Size limit per package: 500 MB by default.
 
+## Actions
+
+An action is a named support task an Admin builds from the agent's fixed operations (decision-log D173). It never holds a command,
+a script or free text to run.
+
+- **Steps:** up to ten, in order. Each is one catalog operation: every read, and these changes: service start, stop and restart,
+  service start type, DNS, lease renewal, DNS flush, firewall profile, the firewall policy, time zone, time sync, power settings,
+  a library package, and restart. Changes that need a value only one cabinet can have (a fixed IP address, a process ID) or a
+  structured rule are not offered.
+- **Parameters:** up to eight, filled in when it runs: a choice from a fixed list, a whole number in a range, or a service, a network
+  adapter or a library package picked from the cabinet or the library. A step's value is fixed or taken from one parameter of the
+  matching kind. An adapter is always a parameter, since its index differs from cabinet to cabinet.
+- **Checked when it is built:** every step is checked against its operation's own schema with every possible value of each
+  parameter (each choice, a number's minimum and maximum). A refusal says which parameter or step is at fault.
+- **Risk is derived, never declared:** a step is high risk where the single-cabinet path asks for an authenticator code, a change
+  where it asks for a click, and read only otherwise. The action's risk is its highest step's. Only a read-only action may target
+  the whole fleet (the owner's decision 1).
+- **Signing:** a second Admin signs or rejects it, with a reason and an authenticator code bound to that decision; nobody decides
+  their own. A change is a new version, and the signed version stays in force until the new one is signed. Names are unique
+  among signed actions, whatever the letter case. A retired action cannot run until a new version is signed.
+
+**Running an action** (plan section 2.2, decision-log D174), on one cabinet so far:
+- The values fill the action's parameters (a choice, a whole number in range, or a service, adapter or library package).
+- Running needs the ability for the action's risk (Run read / change / high-risk actions), scoped to the cabinet's client.
+  A Tier 1 running a change or high-risk action waits for a Tier 2 approval unless they hold the matching skip-approval ability; a
+  Tier 2 (the approver) and an Admin run it directly (section 1.2, the same table as a rollout).
+- Before the first step is sent, every step is checked against the cabinet's report; a step it cannot run is refused here, not
+  after the first write. `service.control` and `service.setStartType` still aim only at the cabinet's approved programs.
+- The steps run in order: each is sent, answered and checked before the next. A failure, refusal or timeout stops the run there,
+  naming the step. The run counts as one write against the hourly limit, and the write pause, read-only and paused-client rules apply.
+
 ## Fleet safety controls
 
 - Write pause: an Admin can pause all write operations fleet-wide, or for one client, at once. Reads keep working. Meant for incidents or anything that looks wrong.

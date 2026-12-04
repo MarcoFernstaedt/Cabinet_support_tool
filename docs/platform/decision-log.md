@@ -6,13 +6,329 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D180. Services can be kept disabled, set for the fleet with client, site and cabinet exceptions; shown and applied by hand, never on a sync cabinet (2026-12-04)
+
+**Decision.** There is now a kept-disabled services policy, the "off" side of keep-services-on/off and the counterpart of watched
+services (the "on" side). A list of services can be set to stay disabled at the fleet, a client, a site or a cabinet, the most
+specific level with a list winning (null inherits, `[]` keeps nothing disabled). It lives in the settings table under scope keys
+(`services.disabled` for the fleet, `services.disabled.client.<id>`, `.site.<id>`, `.cabinet.<id>` otherwise), so no migration was
+needed — the same approach as the USB watch and USB power policies. `disabled-services.ts` stores and resolves it. The cabinet
+view's Services tab shows the kept-disabled list beside each service's live start type (compliant when Disabled, drifted when still
+enabled), a per-service "Keep disabled" toggle, and the fleet/client/site editors mirror the watched-services editors. Tier 2 and up
+set a client's, site's or cabinet's list with a confirmation click; the fleet default is Admin only; every change is audited
+(`service.disabled.set`).
+
+**Why.** §5.3 of the plan calls for each service to be kept running *or* kept disabled, per role, client, site or cabinet — the
+flagship being SQL Server kept disabled on satellites so it never runs where it should not. The "kept running" half shipped in
+milestone 10 (watched services); this builds the "kept disabled" half so a service can be held off across the fleet with exceptions,
+rather than cabinet by cabinet.
+
+**Applied by hand, via existing operations, never on a sync cabinet.** This is the policy and its display only: it reuses the
+already-approved `service.control` (stop) and `service.setStartType` (disabled) operations, both built and Windows-CI tested, to
+apply the expectation — the §5.1 "expected vs current, with Apply" model the owner chose for firewall drift. No new agent code, and
+nothing is written to a cabinet on its own. The resolved read flags a sync cabinet (`syncCabinet`), where the console does not apply
+the list (the §5.4 safeguard "never disable a service on a cabinet recorded as a sync cabinet"), and flags any service that is both
+kept disabled and watched-running (`conflicts`), a contradiction it shows and never applies. Like the watched list and the other
+scoped defaults, it is a Tier 2 confirmation click with no authenticator code.
+
+**Deferred, recorded in `docs/spec/09-open-decisions.md`.** The §5.4 *automatic* agent enforcement (the broker stopping and
+re-disabling a kept-disabled service within seconds, even offline), the server-signed role policy with revision acknowledgement, and
+the handover holds are a separate, careful build on the agent and are left open. Role-level kept-disabled (deriving the list from a
+role's approved baseline, as watched services does) is left out of this policy for now; the SQL-on-satellites case can be expressed
+through a client, site or cabinet list, or through a configuration-baseline service item, until role-level enforcement is designed.
+
+## D179. A USB power policy keeps Windows' USB selective suspend off, set for the fleet with client and site exceptions (2026-12-04)
+
+**Decision.** There is now a USB power policy: whether Windows' **USB selective suspend** must be kept off, set at the fleet,
+a client or a site, the most specific level winning, with the built-in fleet default being "keep off" when nothing is set
+anywhere. It lives in the settings table (`power.usbSuspendOff` for the fleet, `power.usbSuspendOff.client.<id>` and
+`power.usbSuspendOff.site.<id>` otherwise, value `{ keepOff }`), so no migration was needed — the same approach as the USB
+*watch* policy (`usb-store.ts`). `power-policy.ts` stores and resolves it; `setting-origins.ts` reports where it comes from
+alongside the other scoped settings. The cabinet view's Power panel (under Windows info) shows the policy beside the
+cabinet's live `power.status` reading and flags a cabinet whose USB selective suspend is on against a keep-off policy; the
+already-approved `power.set` operation is what turns it off. An Admin sets the policy on the fleet settings page and on the
+client and site pages.
+
+**Why.** USB selective suspend switches a port off to save power and drops a fingerprint scanner or cash drawer until it is
+touched — a recurring cause of scanner drops (it is already a built-in runbook fix). The per-cabinet one-click turn-off
+existed, but there was no way to say "keep it off across the fleet" without visiting all 8,000 cabinets. Section 5.5 of the
+plan calls for USB power off as a fleet default with client and site exceptions; this builds that policy layer.
+
+**No new agent code, and no silent enforcement.** The agent already reads USB selective suspend (`power.status`) and turns
+it off (`power.set`, `powercfg.exe`), both approved and tested. This change is the policy and its display only: it writes no
+command and changes nothing on a cabinet on its own. The policy is the expected value shown beside the live reading, applied
+by the existing one-click turn-off — the section 5.1 "expected vs current, with Apply" model — rather than a new broker loop
+that re-applies it silently. An Admin preference that is easily reversed, so, like the time-zone and clock-tolerance fleet
+defaults, it needs no authenticator code (it is stricter than those, which are Tier 2).
+
+**Deferred, recorded in `docs/spec/09-open-decisions.md`.** Section 5.5 also lists the per-device "allow the computer to turn
+off this device" toggle; the agent has no operation to set that yet (it only reads it per device), so it is a follow-up agent
+build. Whether the policy should also be enforced automatically (a correction issued when a cabinet reports suspend on under a
+keep-off policy), rather than applied by hand, is left open there too.
+## D178. A cabinet can be renamed to match its PC's Windows host name, from the cabinet view (2026-12-04)
+
+**Decision.** An Admin can now rename a cabinet from the cabinet view (`PUT /api/admin/cabinets/:id/name`, Admin-only, with a
+transaction-bound step-up token for the new `cabinet.rename` action, audited with the previous name). The write goes through
+`renameCabinet()` in `cabinets.ts`, the table's owner (D127), which already existed for cabinet replacement; the admin wrapper
+`setCabinetName()` reuses it and maps the per-site unique-name collision to a `name_taken` refusal. The body reuses the
+existing `name-change` contract schema (1–128 characters, no control characters or angle brackets). The cabinet view shows the
+PC's reported Windows host name as a first-class line under the heading, flags when it does not match the cabinet name
+(compared without case), and the Details panel offers an Admin a one-click "Use the PC name" that fills the reported host name
+into the rename field.
+
+**Why.** The support team identifies a cabinet by the PC's Windows host name when working on it one at a time, and their
+convention is that the cabinet name *is* the PC name. Until now a cabinet's name was fixed at enrollment with no way to change
+it afterwards (only replacement freed a name), and the reported host name was buried in a Details row, so a cabinet whose name
+had drifted from its PC name could not be put right and was hard to recognise. Surfacing the host name and allowing the rename
+makes the convention visible and enforceable.
+
+**Scope.** Display and rename only. The cabinet view already existed and is dense and desktop-only; this adds the host-name
+line, the mismatch flag and the rename control, and changes no other behaviour. The rename is Admin + step-up to match the
+adjacent role change (`cabinet.role`), which is the closest existing inline admin edit on the same panel; like that edit it is
+covered by a server-route test (`admin.test.ts`) rather than a separate browser test. Renaming is a label change only: the
+cabinet is keyed by id everywhere, and the per-site unique-name constraint (`cabinets_site_id_name_key`) still holds, so a name
+already used by another cabinet at the same site is refused.
+
+## D177. A software-library package declares the Windows versions it is for; a cabinet on another Windows is left out of a rollout, never failed (2026-12-03)
+
+**Decision.** Every software-library package now carries a non-empty set of the Windows versions it supports — a subset of
+`windows10` and `windows11` — stored as two bit columns on `packages` (`supports_windows10`, `supports_windows11`, migration
+`0051`, with a check that at least one is set). When a package is rolled out, a cabinet whose last capability report names a
+Windows the package does not support is left out as **not applicable** — counted in the rollout's `notApplicable`, never a
+failure — exactly as a cabinet whose architecture or agent capabilities do not fit is already left out. A direct
+`package.install` (an action, or a one-off command) onto such a cabinet is refused the same way an unsupported operation is.
+The check rides in `shortfall()` (`server/src/services/capabilities.ts`): the requirement for a `package.install` carries the
+package's supported products, loaded by `packageProducts()` from the package the command names, and a reporting cabinet whose
+`os.product` is not in that set gets a reason (`its Windows (windows11) is not one this package supports (windows10)`).
+
+**Why.** A driver or MSI built for one Windows version can be wrong, or refused, on another; the plan (decision 10) calls for
+releases and packages to state the Windows versions they are for so a rollout never offers a package to a cabinet it is not
+meant for.
+
+**Packages only, not agent releases.** The declaration lives on packages, not on agent releases. An agent release is modelled
+as one version per architecture (D-earlier, `0008`) and the agent runs on both Windows 10 and 11 of its architecture; it is
+not built per Windows version, so a per-version field on a release would describe a distinction the software does not have.
+Library packages (drivers, MSIs) are the artifacts that genuinely differ by Windows version, so the field is theirs. (Owner
+chose "packages only" over "both releases and packages" on 2026-12-03.)
+
+**A declaration, not read from the bytes.** Unlike a release's architecture — which the server reads from the PE machine field
+of the programs inside the zip (`package-architecture.ts`) and so cannot be lied about — a Windows 10 and a Windows 11 build
+are identical to the loader. There is nothing in the bytes to read, so the supported-Windows set is the uploader's
+declaration, enforced only by the console form, the CLI (`--product`) and the contract. This is written into the
+`package-upload` schema's description so it is not mistaken for a verified fact.
+
+**A cabinet that has not reported its Windows is still offered the package.** When a cabinet has no capability report its
+Windows is unknown, so there is no product to rule it out and it stays applicable — it is never stranded. This mirrors how an
+unreported architecture is treated as `windows-x64`, and how operations a cabinet has not reported are held to the
+pre-report default set rather than refused. The default is flagged in `docs/spec/09-open-decisions.md` for the owner to
+override (e.g. to skip unknown-Windows cabinets instead) before the milestone ships. The check only tells Windows 10 and 11
+apart — the one distinction the declaration is about — so a cabinet that reports `windowsServer` or `other` has no client
+version to rule it out and is still offered the package, the same as an unreported one. (The CI cabinet runs on Windows
+Server, which is why offering it rather than stranding it is the behaviour the end-to-end install path needs.)
+
+**Proof.** `server/test/capabilities.test.ts`: `shortfall` returns null for a matching or unreported cabinet and a reason for
+a `windows11` cabinet against a Windows-10-only package and nothing for a `windowsServer` or unreported one, with the agent's
+own capability shortfall still taking precedence; a Windows-10-only package rollout leaves out the Windows 11 cabinet (counted as 1 not applicable),
+keeps the Windows 10 and the unreported cabinets, and refuses a Windows 11 canary; a direct `package.install` onto a Windows
+11 cabinet is refused and nothing is queued; the store rejects a package that supports neither version. `server/test/writes.test.ts`
+and the `package-upload` contract examples reject an empty set and a `windowsServer` value. All server, console and contract
+suites pass.
+
+**Alternative.** Putting the field on agent releases as well (the broader reading of plan decision 10), rejected above as
+describing a distinction agent releases do not have; and verifying the Windows version from the package bytes, impossible
+because Windows 10 and 11 binaries are the same.
+
+---
+
+## D176. The console loads one landing shell, and every other page as its own route chunk (2026-12-03)
+
+**Decision.** `console/src/App.tsx` statically imported almost every page, so the entry bundle carried the whole console.
+Now only the shell (router, session, layout, sign-in) and the fleet landing (`FleetHome`, extracted into its own light
+module `console/src/pages/FleetHome.tsx`) are eager; every other page — client/site detail, the cabinet pages, and all the
+admin, alerts, approvals, baselines, actions, fleet-operations and demo pages — is a `lazy(() => import())` route chunk
+loaded on navigation. `FleetHome` was split out of `Fleet.tsx` so the landing no longer drags the client/site editors
+(firewall policy, sync, scanner, device settings, network diagnosis, the watched-services and time-zone editors) into the
+first paint; those now ship in the `Fleet` chunk, which loads when a client or site page is opened, and also with a cabinet
+tab or the admin home (its install-token, pending-cabinet and scanner pages), since those chunks import `Fleet` for the shared editors.
+It stays out of the first paint, which is the point.
+
+**Why.** First paint downloaded, parsed and compiled every page whether or not it was ever visited.
+
+**Recovery.** With every route lazy, any page can now fail to load if its chunk request fails (a network blip, or a stale
+chunk name after a deploy). React caches a rejected `lazy()` import and throws it on every later render, so the error
+boundary's old soft reset re-rendered straight back into the same rejection. The boundary's "Try again" now reloads the
+page, which fetches a fresh `index.html` with current chunk names and a clean module graph. Before this change only four
+pages were lazy, so this failure mode was rare; now it is every page, which is why the recovery had to be fixed in the same
+change.
+
+**Measured** (production `vite build`, raw / gzip):
+- Entry chunk `index`: **703 KB → 317 KB** raw, **189 KB → 99 KB** gzip.
+- First-paint JS (entry + the shared `ui` chunk the shell pulls in): **~189 KB → ~119 KB** gzip, about **1.6x fewer bytes**
+  and ~1.8x less to parse.
+- What used to be in the entry is now ~45 route chunks loaded on demand, among them `CabinetPage` (192 KB), `Fleet`
+  (65 KB), `Crashes` (39 KB) and `Admin` (37 KB).
+
+**Alternative.** Lazy-loading `FleetHome` too, for a smaller entry still. Rejected: it is the signed-in landing, so a
+loading flash on the first view is a worse trade than the few KB saved. Splitting React into its own vendor chunk was also
+considered and left out: it does not reduce first-paint bytes (React still loads), only repeat-visit caching, and is a
+separate change.
+
+**Proof.** `console/test/code-split.test.ts` reads the component names out of the route dispatch itself (not a fixed list)
+and asserts every one is a `lazy()` chunk and not statically imported, except the eager landing `FleetHome`, which must be
+the reverse; and that `FleetHome.tsx` imports none of the client/site editors. Reverting any routed page to a static import
+turns the first assertion red; pulling a heavy editor back into `FleetHome` turns the second red.
+`server/test/console-code-split-e2e.test.ts` fails the Baselines chunk request in the browser, confirms the error page
+appears instead of the route, then — with the chunk served — clicks "Try again" and waits for the page to render, which
+fails against the old soft-reset boundary.
+
+---
+
+## D175. Test databases are restored from a migrated template, not migrated one by one (2026-12-03)
+
+**Decision.** `server/test/database.ts` builds each test database by `RESTORE`ing a backup of a template database instead of
+replaying every migration. The first process to need a database builds the template once (create, migrate, add the
+`cabinet_app_test` login and role, back it up to the instance data directory), serialised across processes by
+`sp_getapplock` on `test-template:<migration hash>`; everyone else finds it ready and restores from the backup. The template
+name and backup carry a 12-character hash of the migration set plus a build version, so a changed migration or a change to the
+build code builds a fresh template rather than reusing a stale one. `createTestDatabase({ fresh: true })` keeps the old replay
+path for the guard test below. Test concurrency stays at 2, unchanged.
+
+**Why.** Running all ~44 migrations per database dominated per-file setup. Restoring a backup does the schema work once.
+Measured against SQL Server on four shared cores: per-file setup 1.7-4.5s down to ~0.45s (one `RESTORE`), which is the inner
+dev loop a person actually hits iterating on a single file. On a 20-file DB-heavy batch at the committed `--test-concurrency=2`,
+wall time went 89s to 77s (~13%), the CI-realistic figure. Full-suite wall time is dominated by test execution against the
+shared SQL container, not by database setup, so the batch gain is modest; the single-file gain is the larger, cleaner win.
+
+**Alternative.** Raising `--test-concurrency` from 2 to 4 took the same batch to 64s locally, but GitHub-hosted runners are
+commonly two cores, where over-subscribing the SQL container risks deadlocks and lock timeouts. Rejected for the committed
+script: a local-only gain is not worth a CI flake. Concurrency is left at 2 and the template, which is portable across core
+counts, is the only change.
+
+**Residual risk.** The template could drift from a true migration run and hide the drift behind the speed-up. The guard test
+closes this: it fingerprints a restored database against one built by replaying every migration and fails on any difference.
+
+**Proof.** `server/test/test-template.test.ts`: a database restored from the template has a schema and seed-row fingerprint
+identical to one built by running every migration (columns, indexes with auto-named constraints canonicalised, foreign keys,
+checks, procedures/triggers/functions/views, and per-table row counts), and the `cabinet_app_test` login can read and write
+its tables on a restored database through the `cabinet_app` role.
+Proven by making the template build diverge: with `buildTemplate` applying only the first three migrations, the schema
+assertion goes red (the restored schema matches a full migration run); with it restored the file is green at 2 of 2. Reverting
+`database.ts` to the replay path proves nothing: the full revert does not compile (TS2554 at `test/test-template.test.ts:28`),
+and keeping the `fresh` seam makes both sides replay, which the run shows green.
+
+## D174. Running an action on one cabinet, with the two action races closed (2026-12-02)
+
+Plan section 2.2, the first slice: running a signed action on one cabinet. Running on a site, client or the fleet goes through the
+batch engine (section 3) and is the next slice. This PR also closes the two races the owner flagged on D173 (#367): a per-series
+application lock serializes signing and new-version numbering within a series, so an older waiting version cannot interleave past a
+newer signed one, and two proposals against one series cannot collide on the version index.
+
+**What is built:**
+- **The run** (`services/action-runs.ts`): the signed action is resolved (a proposed or retired one cannot run), its values are
+  checked against its declared parameters, every step is bound, and the cabinet is checked for every step's operation before the
+  first is sent. The steps are then issued one at a time; the next is sent when the last answers, and a failure, refusal or timeout
+  stops the run there, naming the step.
+- **Ability and approval:** running needs Run read / change / high-risk actions by the action's risk, scoped to the cabinet's
+  client. The approval table is the rollout one (D169): a Tier 1 running a change or high-risk action waits for a Tier 2 (a new
+  `actionRun` approval kind) unless they hold the matching skip-approval ability; a Tier 2 (the approver) and an Admin run it
+  directly. A read action never waits and runs even while writes are paused (reads keep working during a pause). The approval
+  executes the run in the requester's name, re-checking the ability at execution.
+- **The approved-programs list still guards service control:** `service.control` and `service.setStartType` steps reach only what
+  the cabinet's approved list names, the same guard a single command applies.
+- **Write rules:** the run counts as one write against the hourly limit (its step commands share the run id as their bulk id), and
+  the write pause, read-only cabinet and paused-client rules apply, checked once before the first step.
+- **Progression without a slow poll:** a step's result, once recorded, sends the next step (a hook in `storeResult` reached by a
+  dynamic import, so the module graph stays acyclic); a minute sweep (`checkActionRuns`) is the safety net and the timeout path.
+  Step commands are issued through `commands.ts` (`queueActionRunStep`), so the owning module writes the `commands` table.
+- **The console:** an Actions tab on the cabinet view lists the signed actions, runs one with its typed values confirmed by a
+  step-up code, says "waiting for approval" on a 202, and shows each run's steps as they answer (polling while one runs).
+- Migration `0050_action_runs`: `action_runs` (platform) and `action_run_targets` (client), mirroring rollouts/rollout_targets;
+  the `approval_requests` kind constraint gains `actionRun`. A retention prune removes finished runs with the jobs cutoff.
+
+**Different from the plan, and why:**
+- **One cabinet, not yet the site/client/fleet batch.** The cabinet and site views need the single-cabinet run first; the batch
+  run reuses section 3 and is the next slice. 2.2's own test list is single-cabinet-expressible and is covered here.
+- **No new abilities:** running reuses the Run read / change / high-risk actions and skip-approval abilities already granted
+  since D168, so an action's risk alone decides who may run it and whether it waits.
+- **The ability replaces the per-operation minimum role, with one exception.** A grant lets a lower role run an operation its
+  own rank could not (a Tier 1 with Run high-risk actions runs a step whose single-command path needs Tier 2), as the owner asked.
+  The one guard that stays whatever the grant is shutting a cabinet down: `system.restart` with `mode: "shutdown"` is Admin-only on
+  this path too. The run issues its steps through the shared `serverFilled` (console-commands.ts), so the package hash, firewall
+  profiles, scanner IDs and sync-cabinet address a single command gets are filled the same way and the two paths cannot drift.
+
+**Proof:**
+- `server/test/action-runs.test.ts` (6): steps run in order; a refused step fails the run naming it; values are checked before
+  anything is sent; a retired or unsigned action cannot run and an unsupported step is refused before the first command; running
+  needs the ability for the risk; a Tier 1 without the skip ability waits for approval and the Tier 2's approval runs it in the
+  Tier 1's name.
+- `server/test/console-action-run-e2e.test.ts`: an Admin runs an action from the cabinet view and watches its steps answer.
+- The two race fixes each go red when reverted (the per-series lock removed, the signing interleaves; proved against the D173 tests).
+
+---
+
+## D173. Actions: an Admin builds a support task from fixed operations, and a second Admin signs it (2026-12-01)
+
+Plan section 2.1. Running actions (2.2) is the next PR. This PR also carries the review fix for #366 (D172), which reached that
+branch just after it merged: a stopped rollout's change still in flight keeps its sync group busy, and `--pilot` can be repeated.
+
+**What is built:**
+- **Admin › Actions** lists every action with its version, derived risk, state and who built and signed it.
+- **The builder:** a name, a description, up to eight typed parameters and up to ten steps.
+  - Each step picks an operation, grouped into reads and changes with each change's risk shown.
+  - Each field is fixed or taken from a parameter; only parameters of a fitting kind are offered.
+  - Steps move up and down, and the page shows the risk the steps will have.
+- **The server checks everything** (`services/actions.ts`):
+  - the operation is one an action may use;
+  - every bound parameter exists and every declared one is used;
+  - a service, adapter or package field takes only that kind of parameter, and an adapter is never fixed;
+  - each step fits its operation's own schema with every possible value of each parameter;
+  - a fixed package is an approved library package.
+  Each refusal says which parameter or step is at fault (`invalid_action`).
+- **Risk is derived:** high where the single-cabinet path asks for a code (`needsCode`), a change where it asks for a click,
+  otherwise read only. The action takes its highest step's. A body that declares a risk is refused by the contract.
+- **Signing:** a second Admin signs or rejects with a reason and a code bound to that decision (`action.decide`). A new version
+  takes over only once signed; the old one is then superseded. Retiring takes a code (`action.retire`). Names are unique among
+  signed actions, whatever the letter case, held by a filtered unique index as well as the check.
+- **The builder's fields come from the contracts.** The server reads each operation's parameter schema and serves the field list
+  (`/api/admin/actions/catalog`), so the console holds no copy of the catalog.
+- Migration `0049_actions`: one row per version, grouped by series; at most one signed version per series.
+
+**Different from the plan, and why:**
+- **No per-step fleet-wide declaration.** Decision 1 already stops every change at one client, so fleet-wide simply means read only.
+- **Not offered yet:** a fixed IP address, ending a process, a structured firewall rule, firewall restore, and uninstalling an
+  update or a driver. They need a value one cabinet has or a structure the builder does not edit, and stay on the cabinet's pages.
+- **Only Admins see actions** until 2.2 adds the runners' view.
+- **Values are tried one parameter at a time**, not in every combination, so the check stays linear. A combination that is wrong
+  only together is refused when the action runs, where the real values are checked against the operation's schema, and again
+  by the agent.
+- **No pruning:** Admins write a handful of rows, and each version must stay readable for the runs that will name it.
+
+**Proof:**
+- `server/test/actions.test.ts`, seven tests. Each was shown red with one piece reverted:
+  - the risk derivation;
+  - checking every parameter value;
+  - the no-self-signing check;
+  - superseding the old version;
+  - the name check;
+  - the fixed-adapter refusal;
+  - the allowed-operation list;
+  - the Admin-only routes;
+  - the newest-version check;
+  - a retired action taking a new version;
+  - the reason on an invalid step's refusal.
+- `console/test/actions.test.ts`, four tests of the builder's body, fitting parameters, preview and round trip.
+- `server/test/console-action-builder-e2e.test.ts`: one Admin builds an action by clicking (parameters, steps, binding, reordering), and
+  a second Admin signs it in the browser with a reason and a code.
+
+---
+
 ## D172. One batch engine: several canaries that must all succeed, sync cabinets first, one change per sync group (2026-12-01)
 
 Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), which is closed unmerged (the owner's choice, 2026-12-01).
 
 **What is built:**
 - **Canaries** (D166): `pilotCabinetIds`, one to twenty, replaces `pilotCabinetId` in both start bodies, the console and the command
-  line. A repeat in another letter case is refused (`duplicate_row`). Each refusal names the cabinet.
+  line (`--pilot` repeated). A repeat in another letter case is refused (`duplicate_row`). Each refusal names the cabinet.
 - **A canary is never released by being skipped.** Batch 1 advances only when every canary has succeeded. A failure, a refusal or a
   skip in batch 1 pauses the rollout at once, naming the canary, whatever the failure limit. An offline canary is not skipped after
   the offline day; the rollout waits for it. A resume accepts what paused it, as before. `package-rollouts.test.ts` proved the
@@ -26,7 +342,9 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
 - **One change per sync group at a time.** A sync group is a sync cabinet and its linked satellites; any other cabinet is a group of
   its own. A cabinet is not sent a change while another rollout has one in flight in its group. An application lock per group,
   taken before the change is sent, covers two servers deciding at the same moment. A heartbeat never waits for that lock: if the
-  minute's check holds it, the cabinet is offered nothing that time and asks again at its next heartbeat.
+  minute's check holds it, the cabinet is offered nothing that time and asks again at its next heartbeat. "In flight" is the work
+  itself, not the rollout's state: a stopped rollout's install still queued and unexpired, or delivered and not yet answered, and a
+  stopped agent rollout's offer within its 30-minute outcome window, keep the group busy (the owner's review of #366).
 - **A batch that ends below its rate pauses.** With nothing left to hear from and a new failure inside the limit, the batch would
   otherwise wait for good. It now pauses, naming the batch and its count, and a resume accepts it.
 - **The scoped rollout list is one query.** The client scope is applied in SQL before the newest 100 are taken, so a person scoped to
@@ -45,7 +363,7 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
   are already stored, so the column would only repeat them.
 - **Maintenance windows and Windows 10/11 applicability** stay for the plan items that build them (restart windows and the library).
 
-**Proof** (`server/test/batch-engine.test.ts`, twelve tests; each listed red with the named code reverted):
+**Proof** (`server/test/batch-engine.test.ts`, fourteen tests; each listed red with the named code reverted):
 - several canaries: batch 2 waits for both, one failing pauses by name, a resume releases batch 2 (red without the batch 1 rule);
 - the canary list's refusals, each naming the cabinet;
 - an offline agent canary is not skipped after the offline day (red with the offline skip applied to batch 1 again);
@@ -55,6 +373,8 @@ Plan section 3, first part. It also rebuilds the owner's draft #360 (D166), whic
 - satellites behind a failed sync cabinet are skipped and the batch pauses below its rate (red without either);
 - an agent rollout and a package rollout never change one sync group at once, in either order (red without the group check);
 - a heartbeat does not wait on a group lock another transaction holds (red when it waits);
+- a stopped rollout's live install, and a stopped agent rollout's recent offer, still hold the group (red keyed on the rollout's state);
+- the command line takes several canaries with a repeated `--pilot` (red with the single-value option);
 - a paused rollout sends nothing; the rate and limit at exact equality, and no batch after an automatic pause;
 - a scoped person sees an older rollout behind 120 newer fleet rollouts (red with the old filter after the newest 100).
 

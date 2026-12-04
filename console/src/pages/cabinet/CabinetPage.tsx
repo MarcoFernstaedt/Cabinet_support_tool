@@ -24,6 +24,7 @@ import { CabinetNotes } from "../../components/CabinetNotes";
 import { CaseNotes } from "../../components/CaseNotes";
 import { LiveCheck } from "../../components/LiveCheck";
 import { Time } from "./Time";
+import { CabinetActions } from "./CabinetActions";
 import { DevicesDrivers, Firewall, Files, Network, Updates } from "./Sections";
 import { Scanner } from "./Scanner";
 import { Standards } from "./Standards";
@@ -61,6 +62,12 @@ export interface CabinetDetail extends CabinetRow { lastHealthyAt: string | null
   reapply?: Reapply | null;
 }
 
+
+/** The team names a cabinet after its PC's Windows host name; true when the two have drifted apart (compared without case, as Windows does). */
+function hostNameDiffers(cabinet: CabinetDetail): boolean {
+  const host = cabinet.hostname?.trim();
+  return !!host && host.toLowerCase() !== cabinet.name.toLowerCase();
+}
 
 export function CabinetPage({ id, section }: { id: string; section: string }) {
   const { me } = useSession();
@@ -104,6 +111,8 @@ export function CabinetPage({ id, section }: { id: string; section: string }) {
       <div className="cabinet-main">
         <header className="cabinet-header">
           <h1 ref={heading}>{cabinet.name}</h1>
+          {cabinet.hostname && <p className="cabinet-pcname">PC name: <strong>{cabinet.hostname}</strong>
+            {hostNameDiffers(cabinet) && <> <Badge tone="warn">does not match the cabinet name</Badge></>}</p>}
           <p className="cabinet-context">
             <Link to={`/clients/${cabinet.client.id}`}>{cabinet.client.name}</Link> · <Link to={`/sites/${cabinet.site.id}`}>{cabinet.site.name}</Link> · {roleLabel(cabinet.role)}
             {" "}<OnlineBadge online={cabinet.online} />
@@ -131,6 +140,7 @@ function Section({ current, cabinet, reload }: { current: SectionId; cabinet: Ca
     case "compare": return <Compare cabinet={cabinet} />;
     case "baseline": return <Baseline cabinet={cabinet} />;
     case "troubleshoot": return <><DiagnoseCabinet cabinetId={cabinet.id} cabinetName={cabinet.name} /><Troubleshoot cabinetId={cabinet.id} cabinetName={cabinet.name} /></>;
+    case "actions": return <CabinetActions cabinetId={cabinet.id} cabinetName={cabinet.name} />;
     case "events": return <EventLogs cabinetId={cabinet.id} />;
     case "standards": return <Standards cabinet={cabinet} onChanged={reload} />;
     case "scanner": return <Scanner cabinet={cabinet} onSettingsChanged={reload} />;
@@ -206,6 +216,7 @@ function Overview({ cabinet, onChanged }: { cabinet: CabinetDetail; onChanged: (
     <section className="panel" aria-labelledby="details-heading">
       <h2 id="details-heading">Details</h2>
       <KeyValues rows={[
+        ["Cabinet name", cabinet.status === "active" && atLeast(me, "admin") ? <NameChange cabinet={cabinet} onChanged={onChanged} /> : cabinet.name],
         ["Role", atLeast(me, "admin") ? <RoleChange cabinet={cabinet} onChanged={onChanged} /> : roleLabel(cabinet.role)],
         [cabinet.role === "sync" ? "Sync address" : "Sync cabinet", <CabinetSyncLine cabinet={cabinet} sync={cabinet.sync} admin={atLeast(me, "admin")} onChanged={onChanged} />],
         ["Windows host name", cabinet.hostname],
@@ -221,6 +232,25 @@ function Overview({ cabinet, onChanged }: { cabinet: CabinetDetail; onChanged: (
     <CaseNotes cabinetId={cabinet.id} title="Activity summary for this cabinet" />
     <LiveCheck cabinetId={cabinet.id} cabinetName={cabinet.name} simulated={!!cabinet.demo} />
   </>);
+}
+
+/** An Admin renames the cabinet, with step-up. The team names a cabinet after the PC's Windows host name, so a one-click fills it in. */
+function NameChange({ cabinet, onChanged }: { cabinet: CabinetDetail; onChanged: () => void }) {
+  const [name, setName] = useState(cabinet.name);
+  const step = useStepUp();
+  const host = cabinet.hostname?.trim() || null;
+  const trimmed = name.trim();
+  return (
+    <span className="row gap wrap">
+      <label className="sr-only" htmlFor="cabinet-name">Cabinet name</label>
+      <input id="cabinet-name" value={name} maxLength={128} onChange={e => setName(e.target.value)} />
+      {trimmed.length > 0 && trimmed !== cabinet.name && <button className="btn small primary" onClick={() => step.ask("cabinet.rename", cabinet.id,
+        <p>Rename <strong>{cabinet.name}</strong> to <strong>{trimmed}</strong>.</p>,
+        async t => { await api("PUT", `/api/admin/cabinets/${cabinet.id}/name`, { name: trimmed, stepUpToken: t }); onChanged(); }, { name: trimmed })}>Save name</button>}
+      {host && name !== host && hostNameDiffers(cabinet) && <button className="btn small" onClick={() => setName(host)}>Use the PC name ({host})</button>}
+      {step.dialog}
+    </span>
+  );
 }
 
 /** An Admin changes the cabinet's role at its site (sync, satellite or standalone), with step-up. */

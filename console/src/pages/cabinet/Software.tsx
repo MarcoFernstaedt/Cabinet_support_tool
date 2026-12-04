@@ -11,7 +11,7 @@ import type { CabinetDetail } from "./CabinetPage";
 import { useCanWrite, useConfirmedWrite } from "./Writes";
 
 export interface LibraryPackage {
-  id: string; name: string; version: string; vendor: string; type: "driver" | "msi"; hardwareIds: string[]; notes: string | null; state: string;
+  id: string; name: string; version: string; vendor: string; type: "driver" | "msi"; supportedProducts: ("windows10" | "windows11")[]; hardwareIds: string[]; notes: string | null; state: string;
   sha256: string | null; sizeBytes: number | null; signer: string | null; detail: string | null; refusal: string | null;
   uploadedBy: { id: string; name: string }; uploadedAt: string; approvedBy: { id: string; name: string } | null; approvedAt: string | null;
   retiredBy: { id: string; name: string } | null; retiredAt: string | null;

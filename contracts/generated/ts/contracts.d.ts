@@ -594,6 +594,257 @@ export interface UpgradeSignature {
 }
 
 /**
+ * A second Admin signs or rejects a proposed action, or a new version of one (plan section 2.1, decision-log D173). Nobody decides their own. A reason is required either way and is shown with the action. Confirmed with the Admin's own step-up token, bound to this exact decision.
+ */
+export interface ActionDecide {
+  decision: "sign" | "reject";
+  reason: string;
+  stepUpToken: string;
+}
+
+/**
+ * An Admin builds a named action from the agent's fixed operations (plan section 2.1, decision-log D173): ordered steps, each one catalog operation with parameters that are fixed values or taken from the action's typed parameters. There is no free text to run and no risk to declare: the server derives the risk from the steps and checks every step against its operation's own schema. Nothing runs until a second Admin signs it. With replaces, it is a new version of a signed or retired action, which stays in force until this one is signed.
+ */
+export interface ActionPropose {
+  /**
+   * A signed or retired action this is a new version of.
+   */
+  replaces?: string;
+  name: string;
+  description?: string;
+  /**
+   * What the person fills in when they run it: a choice from a fixed list, a whole number in a range, or a service, network adapter or library package picked from the cabinet or the library. No free text.
+   *
+   * @maxItems 8
+   */
+  parameters?: (
+    | {
+        name: string;
+        label: string;
+        kind: "choice";
+        /**
+         * @minItems 2
+         * @maxItems 20
+         */
+        choices: [
+          {
+            value: string | number | boolean;
+            label: string;
+          },
+          {
+            value: string | number | boolean;
+            label: string;
+          },
+          ...{
+            value: string | number | boolean;
+            label: string;
+          }[]
+        ];
+      }
+    | {
+        name: string;
+        label: string;
+        kind: "number";
+        minimum: number;
+        maximum: number;
+      }
+    | {
+        name: string;
+        label: string;
+        kind: "service" | "adapter" | "package";
+      }
+  )[];
+  /**
+   * @minItems 1
+   * @maxItems 10
+   */
+  steps: [
+    {
+      label?: string;
+      /**
+       * Every operation in the agent catalog (contracts/schemas/operations/catalog.json).
+       */
+      operation:
+        | "system.info"
+        | "eventlog.channels"
+        | "eventlog.query"
+        | "boot.history"
+        | "crash.list"
+        | "storage.health"
+        | "eventlog.get"
+        | "devices.list"
+        | "usb.ports"
+        | "drivers.list"
+        | "peripheral.status"
+        | "updates.status"
+        | "disk.smart"
+        | "files.list"
+        | "network.config"
+        | "network.test"
+        | "network.trace"
+        | "database.connectivity"
+        | "system.performance"
+        | "network.listeners"
+        | "firewall.state"
+        | "network.setIp"
+        | "network.setDns"
+        | "firewall.setProfile"
+        | "firewall.applyPolicy"
+        | "firewall.setRule"
+        | "firewall.restore"
+        | "package.install"
+        | "driver.uninstall"
+        | "updates.uninstall"
+        | "services.list"
+        | "processes.list"
+        | "service.control"
+        | "service.setStartType"
+        | "time.status"
+        | "time.setZone"
+        | "time.sync"
+        | "network.renewLease"
+        | "network.flushDns"
+        | "system.security"
+        | "software.list"
+        | "startup.list"
+        | "sessions.list"
+        | "shares.list"
+        | "reliability.list"
+        | "disk.folders"
+        | "dns.cache"
+        | "power.status"
+        | "system.restart"
+        | "process.end"
+        | "system.checkHealth"
+        | "power.set"
+        | "system.hardware"
+        | "system.identity"
+        | "network.hosts"
+        | "config.snapshot"
+        | "session.open";
+      params: {
+        [k: string]:
+          | (
+              | string
+              | number
+              | boolean
+              | string[]
+              | {
+                  fromParameter: string;
+                }
+            )
+          | undefined;
+      };
+    },
+    ...{
+      label?: string;
+      /**
+       * Every operation in the agent catalog (contracts/schemas/operations/catalog.json).
+       */
+      operation:
+        | "system.info"
+        | "eventlog.channels"
+        | "eventlog.query"
+        | "boot.history"
+        | "crash.list"
+        | "storage.health"
+        | "eventlog.get"
+        | "devices.list"
+        | "usb.ports"
+        | "drivers.list"
+        | "peripheral.status"
+        | "updates.status"
+        | "disk.smart"
+        | "files.list"
+        | "network.config"
+        | "network.test"
+        | "network.trace"
+        | "database.connectivity"
+        | "system.performance"
+        | "network.listeners"
+        | "firewall.state"
+        | "network.setIp"
+        | "network.setDns"
+        | "firewall.setProfile"
+        | "firewall.applyPolicy"
+        | "firewall.setRule"
+        | "firewall.restore"
+        | "package.install"
+        | "driver.uninstall"
+        | "updates.uninstall"
+        | "services.list"
+        | "processes.list"
+        | "service.control"
+        | "service.setStartType"
+        | "time.status"
+        | "time.setZone"
+        | "time.sync"
+        | "network.renewLease"
+        | "network.flushDns"
+        | "system.security"
+        | "software.list"
+        | "startup.list"
+        | "sessions.list"
+        | "shares.list"
+        | "reliability.list"
+        | "disk.folders"
+        | "dns.cache"
+        | "power.status"
+        | "system.restart"
+        | "process.end"
+        | "system.checkHealth"
+        | "power.set"
+        | "system.hardware"
+        | "system.identity"
+        | "network.hosts"
+        | "config.snapshot"
+        | "session.open";
+      params: {
+        [k: string]:
+          | (
+              | string
+              | number
+              | boolean
+              | string[]
+              | {
+                  fromParameter: string;
+                }
+            )
+          | undefined;
+      };
+    }[]
+  ];
+}
+
+/**
+ * Runs a signed action on one cabinet (plan section 2.2, decision-log D174). The action's steps run in order, each answered and checked before the next. The values fill the action's parameters: a choice from its list, a whole number in its range, or a service, network adapter or library package picked on the cabinet. Before the first step is sent, the cabinet is checked for every operation the action needs, and the person's ability for the action's risk is checked; a high-risk or change action may wait for a Tier 2 approval (section 1.2). Confirmed with a step-up token bound to this action and cabinet.
+ */
+export interface ActionRun {
+  /**
+   * A signed action.
+   */
+  actionId: string;
+  /**
+   * The cabinet to run it on.
+   */
+  cabinetId: string;
+  /**
+   * A value for each of the action's parameters, by name.
+   */
+  values?: {
+    [k: string]: (string | number | boolean) | undefined;
+  };
+  /**
+   * A one-time step-up token bound to this exact action.
+   */
+  stepUpToken: string;
+  /**
+   * Why the person wants this, shown to whoever decides an approval request for it.
+   */
+  reason?: string;
+}
+
+/**
  * What the signed-in person did, as case notes: optionally one cabinet, over the last few hours. Always the caller's own activity.
  */
 export interface ActivityReportQuery {
@@ -1243,6 +1494,13 @@ export interface DemoMode {
 }
 
 /**
+ * Tier 2 and up set the services one level (fleet, client, site or cabinet) keeps disabled; null removes that level's list so the level above applies. A confirmation click; no code. The expectation is shown against the live state and applied by hand with the existing stop and set-start-type operations; the agent is never asked to disable a service on a cabinet recorded as a sync cabinet.
+ */
+export interface DisabledServices {
+  names: WatchedServiceNames | null;
+}
+
+/**
  * Error trends (query string): the cabinets and events per day over the last 30 days for each issue type and each unrecognized error, marked new or rising. Filter by client, by mark, or to the unrecognized errors only.
  */
 export interface ErrorTrendQuery {
@@ -1562,7 +1820,7 @@ export interface LoginRequest {
 }
 
 /**
- * Creates or renames a client or site.
+ * Creates or renames a client, a site or a cabinet.
  */
 export interface NameChange {
   name: string;
@@ -1673,6 +1931,13 @@ export interface PackageUpload {
   version: string;
   vendor: string;
   packageType: "driver" | "msi";
+  /**
+   * Which Windows versions this package may be installed on: a non-empty subset of windows10 and windows11. A cabinet whose reported Windows is not one of these is left out of a rollout as not applicable, never a failure; a cabinet that has not reported its Windows is still offered the package. Windows is not read from the package's bytes - a Windows 10 and a Windows 11 build look the same to the loader - so this is the uploader's declaration, unlike the architecture of an agent release, which the server reads from the programs inside the zip.
+   *
+   * @minItems 1
+   * @maxItems 2
+   */
+  supportedProducts: ["windows10" | "windows11", ...("windows10" | "windows11")[]];
   /**
    * @maxItems 16
    */
@@ -2424,6 +2689,7 @@ export interface StepUpRequest {
     | "site.rename"
     | "site.remove"
     | "cabinet.role"
+    | "cabinet.rename"
     | "cabinet.sync_cabinet"
     | "cabinet.sync_address"
     | "issue_type.create"
@@ -2465,7 +2731,10 @@ export interface StepUpRequest {
     | "session.open"
     | "ssh.transport"
     | "permission.grant"
-    | "permission.revoke";
+    | "permission.revoke"
+    | "action.decide"
+    | "action.retire"
+    | "action.run";
   /**
    * The ID the action applies to, or 'fleet'.
    */
@@ -2511,6 +2780,13 @@ export interface TriageQuery {
   clientId?: string;
   siteId?: string;
   days?: "7" | "14" | "30";
+}
+
+/**
+ * Sets one scope's USB power policy (fleet, client or site): keepOff true keeps Windows' USB selective suspend off, false allows it, null removes this scope's value so the level above applies. An Admin.
+ */
+export interface UsbSuspendPolicy {
+  keepOff: boolean | null;
 }
 
 /**

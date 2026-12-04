@@ -3,6 +3,10 @@
   "version": "4.2.1",
   "vendor": "Scanner Vendor",
   "packageType": "driver",
+  "supportedProducts": [
+    "windows10",
+    "windows11"
+  ],
   "hardwareIds": [
     "USB\\VID_1234&PID_5678"
   ],

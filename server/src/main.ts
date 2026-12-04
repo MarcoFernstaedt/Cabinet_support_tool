@@ -29,6 +29,7 @@ import { mkdirSync } from "node:fs";
 import { ListSigningKeys } from "./services/approved-list-signing.js";
 import { ReleaseKeys } from "./services/releases.js";
 import { checkRollouts } from "./services/rollouts.js";
+import { checkActionRuns } from "./services/action-runs.js";
 import { sweepApprovals } from "./services/approvals.js";
 import { DemoSimulator } from "./demo/demo.js";
 import { checkQuietLoops } from "./services/crashes.js";
@@ -157,6 +158,7 @@ if (runsJobs) {
     sessionLifecycle.expire().catch(failed("session expiry"));
     expireRules(jobs).catch(failed("rule expiry"));
     checkRollouts(jobs).catch(failed("rollout check"));
+    checkActionRuns(jobs).catch(failed("action run check"));
     sweepApprovals(jobs).catch(failed("approval sweep"));
     checkQuietLoops(jobs).then(() => sweepCrashIncidents(jobs)).catch(failed("reboot loop and crash incident check"));
     // Health against the baselines: contact can lapse, and come back, with no event to trigger a judgement.

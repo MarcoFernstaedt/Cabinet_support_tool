@@ -13,6 +13,7 @@ import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { approveEnrollment, createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { storeEvents } from "../src/services/events.js";
 import { watchLevels } from "../src/services/watched-services.js";
+import { disabledLevels } from "../src/services/disabled-services.js";
 import { ISSUE } from "../src/services/rules.js";
 import type { Event } from "../src/contracts.js";
 import { paramsHash } from "../src/auth/canonical.js";
@@ -109,6 +110,62 @@ test("hostile watch lists are refused before anything reads them", async () => {
     { names: ["a".repeat(81)] }, { names: [" leading"] }, { names: "BioScanSvc" }, {}, { names: ["A"], extra: 1 }])
     assert.equal((await call("PUT", `/api/cabinets/${cabinetId}/watched-services`, body, c2)).status, 400, JSON.stringify(body));
   assert.equal((await call("PUT", `/api/cabinets/${randomUUID()}/watched-services`, { names: ["A"] }, c2)).status, 404);
+});
+
+test("kept-disabled lists: the most specific level wins, null inherits, []; Tier 2 sets them, the fleet default is Admin's; a sync cabinet and a watch/disable clash are flagged", async () => {
+  const t1 = await account("tier1"); const c1 = await signIn(t1);
+  const t2 = await account("tier2"); const c2 = await signIn(t2);
+  const admin = await account("admin"); const ca = await signIn(admin);
+  assert.deepEqual((await disabledLevels(db.app, cabinetId)).source, "none");
+
+  // Tier 1 only looks; the fleet default is Admin only.
+  assert.equal((await call("PUT", `/api/clients/${clientId}/disabled-services`, { names: ["MSSQLSERVER"] }, c1)).status, 403);
+  assert.equal((await call("PUT", "/api/admin/disabled-services", { names: ["MSSQLSERVER"] }, c2)).status, 403);
+  assert.equal((await call("PUT", "/api/admin/disabled-services", { names: ["MSSQLSERVER"] }, ca)).status, 200);
+  assert.deepEqual([(await disabledLevels(db.app, cabinetId)).source, (await disabledLevels(db.app, cabinetId)).effective], ["fleet", ["MSSQLSERVER"]]);
+
+  // A client exception wins over the fleet; a site exception over the client; an empty list disables nothing.
+  assert.equal((await call("PUT", `/api/clients/${clientId}/disabled-services`, { names: ["MSSQLSERVER", "SQLBrowser"] }, c2)).status, 200);
+  assert.equal((await disabledLevels(db.app, cabinetId)).source, "client");
+  assert.equal((await call("PUT", `/api/sites/${siteId}/disabled-services`, { names: [] }, c2)).status, 200);
+  assert.deepEqual([(await disabledLevels(db.app, cabinetId)).source, (await disabledLevels(db.app, cabinetId)).effective], ["site", []]);
+
+  // A cabinet's own list wins over all; null gives the level above back.
+  const own = await call("PUT", `/api/cabinets/${cabinetId}/disabled-services`, { names: ["SQLBrowser"] }, c2);
+  assert.deepEqual([own.body.source, own.body.effective], ["cabinet", ["SQLBrowser"]]);
+  await call("PUT", `/api/cabinets/${cabinetId}/disabled-services`, { names: null }, c2);
+  assert.equal((await disabledLevels(db.app, cabinetId)).source, "site");
+
+  // The GET shapes for a client and a site.
+  assert.deepEqual((await call("GET", `/api/clients/${clientId}/disabled-services`, undefined, c1)).body, { own: ["MSSQLSERVER", "SQLBrowser"], client: null, fleet: ["MSSQLSERVER"] });
+  assert.deepEqual((await call("GET", `/api/sites/${siteId}/disabled-services`, undefined, c1)).body, { own: [], client: ["MSSQLSERVER", "SQLBrowser"], fleet: ["MSSQLSERVER"] });
+
+  // A service that is both watched (kept running) and kept disabled is a contradiction the resolved read flags.
+  await call("PUT", `/api/sites/${siteId}/disabled-services`, { names: null }, c2); // back to the client's list
+  await call("PUT", `/api/cabinets/${cabinetId}/watched-services`, { names: ["MSSQLSERVER"] }, c2);
+  const clash = await call("GET", `/api/cabinets/${cabinetId}/disabled-services`, undefined, c1);
+  assert.deepEqual(clash.body.conflicts, ["MSSQLSERVER"]);
+  await call("PUT", `/api/cabinets/${cabinetId}/watched-services`, { names: null }, c2);
+
+  // A sync cabinet is flagged, so the console never applies a kept-disabled list there.
+  assert.equal((await call("GET", `/api/cabinets/${cabinetId}/disabled-services`, undefined, c1)).body.syncCabinet, false);
+  await db.app.query<any>("UPDATE cabinets SET role = 'sync' WHERE id = $1", [cabinetId]);
+  assert.equal((await call("GET", `/api/cabinets/${cabinetId}/disabled-services`, undefined, c1)).body.syncCabinet, true);
+  await db.app.query<any>("UPDATE cabinets SET role = 'standalone' WHERE id = $1", [cabinetId]);
+
+  // Hostile bodies are refused before anything reads them; a missing scope is not found.
+  for (const body of [{ names: ["A; shutdown /s /t 0"] }, { names: ["..\\x"] }, { names: ["A", "A"] }, { names: Array.from({ length: 17 }, (_, i) => `S${i}`) },
+    { names: "MSSQLSERVER" }, {}, { names: ["A"], stepUpToken: "x" }])
+    assert.equal((await call("PUT", `/api/cabinets/${cabinetId}/disabled-services`, body, c2)).status, 400, JSON.stringify(body));
+  assert.equal((await call("PUT", `/api/clients/${randomUUID()}/disabled-services`, { names: ["A"] }, c2)).status, 404);
+
+  // Every change is audited.
+  assert.ok(((await db.app.query<any>("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'service.disabled.set'")).rows[0].n) > 0);
+
+  // Clean up to a clean slate for later tests.
+  await call("PUT", "/api/admin/disabled-services", { names: null }, ca);
+  await call("PUT", `/api/clients/${clientId}/disabled-services`, { names: null }, c2);
+  assert.equal((await disabledLevels(db.app, cabinetId)).source, "none");
 });
 
 test("service events: an automatic restart opens a minor alert per service, 3 failed restarts a major one that recovery resolves, a missing service a minor one", async () => {

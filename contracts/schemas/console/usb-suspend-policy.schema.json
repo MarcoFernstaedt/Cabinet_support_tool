@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/usb-suspend-policy.schema.json",
+  "title": "usb-suspend-policy",
+  "description": "Sets one scope's USB power policy (fleet, client or site): keepOff true keeps Windows' USB selective suspend off, false allows it, null removes this scope's value so the level above applies. An Admin.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "keepOff"
+  ],
+  "properties": {
+    "keepOff": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  }
+}

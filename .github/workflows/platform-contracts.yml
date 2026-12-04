@@ -372,7 +372,7 @@ jobs:
           Select-String -Path "$env:ProgramData\Mashura\CabinetAgent\broker\logs\broker.log" -Pattern 'rolled back', 'on again' -SimpleMatch | ForEach-Object { Write-Host "  $($_.Line)" }
 
           Write-Host 'Packages: the driver signed through Microsoft is uploaded, approved by a second Admin, downloaded, checked again and installed by pnputil.'
-          $up = node $cli package upload "$env:PACKAGE_FIXTURES\oem-driver.zip" --type driver --name "CI driver" --version 1 --vendor Microsoft --as ci.admin --code (node .github/ci/ci-authenticator.mjs code ci.admin)
+          $up = node $cli package upload "$env:PACKAGE_FIXTURES\oem-driver.zip" --type driver --name "CI driver" --version 1 --vendor Microsoft --product windows10 --product windows11 --as ci.admin --code (node .github/ci/ci-authenticator.mjs code ci.admin)
           Write-Host "  $up"
           $pkg = ($up -split '\s+')[0]; $sha = ($up -split 'sha256 ')[1].Trim()
           node $cli package approve $pkg --as ci.admin2 --code (node .github/ci/ci-authenticator.mjs code ci.admin2)
@@ -382,7 +382,7 @@ jobs:
           if ($r.result.output.signer -ne 'Microsoft Windows Hardware Compatibility Publisher') { throw 'Unexpected signer.' }
           Write-Host 'The server refuses the tampered, impostor and unsigned packages on upload...'
           foreach ($bad in @('tampered-driver.zip', 'impostor-driver.zip', 'unsigned-driver.zip')) {
-            node $cli package upload "$env:PACKAGE_FIXTURES\$bad" --type driver --name "CI $bad" --version 1 --vendor x --as ci.admin --code (node .github/ci/ci-authenticator.mjs code ci.admin)
+            node $cli package upload "$env:PACKAGE_FIXTURES\$bad" --type driver --name "CI $bad" --version 1 --vendor x --product windows10 --product windows11 --as ci.admin --code (node .github/ci/ci-authenticator.mjs code ci.admin)
             if ($LASTEXITCODE -eq 0) { throw "The server accepted $bad." }
           }
           Write-Host '...and when they are forced past the server (approved by hand in the database), the agent refuses each itself.'

@@ -16,7 +16,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
       <section className="panel" role="alert">
         <h2>This page could not be shown</h2>
         <p className="muted">Something on it was not what the console expected. Nothing was changed on any cabinet.</p>
-        <p className="row gap"><a className="btn" href="/">Back to the fleet</a><button type="button" className="btn" onClick={() => this.setState({ failed: false })}>Try again</button></p>
+        <p className="row gap"><a className="btn" href="/">Back to the fleet</a><button type="button" className="btn" onClick={() => window.location.reload()}>Try again</button></p>
       </section>
     );
   }

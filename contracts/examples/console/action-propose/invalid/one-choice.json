@@ -1,0 +1,35 @@
+{
+  "name": "Restart the print spooler",
+  "description": "Restarts a service the person picks.",
+  "parameters": [
+    {
+      "name": "how",
+      "label": "How",
+      "kind": "choice",
+      "choices": [
+        {
+          "value": "restart",
+          "label": "Restart"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "operation": "services.list",
+      "params": {}
+    },
+    {
+      "label": "Restart it",
+      "operation": "service.control",
+      "params": {
+        "name": {
+          "fromParameter": "service"
+        },
+        "action": {
+          "fromParameter": "how"
+        }
+      }
+    }
+  ]
+}

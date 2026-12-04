@@ -68,6 +68,21 @@ test("a cabinet without a report is held to what agents had before reporting, an
   assert.equal(shortfall(report(), { operation: "package.install", packageType: "driver" }), null);
 });
 
+test("a package's supported Windows versions leave out a Windows 10 or 11 cabinet that is not listed, never a Server or unreported one", () => {
+  const win11 = report({ os: { product: "windows11", build: 22631, revision: 4460 } });
+  const win10 = report({ os: { product: "windows10", build: 19045, revision: 5131 } });
+  const server = report({ os: { product: "windowsServer", build: 20348, revision: 1 } });
+  assert.equal(shortfall(win11, { operation: "package.install", packageType: "driver", supportedProducts: ["windows11"] }), null);
+  assert.equal(shortfall(win10, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10", "windows11"] }), null);
+  assert.match(shortfall(win11, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10"] })!, /its Windows \(windows11\) is not one this package supports \(windows10\)/);
+  // The check only tells Windows 10 and 11 apart. A cabinet on Windows Server, or one that has not reported its Windows, has
+  // no client version to rule it out, so it is still offered the package - never stranded.
+  assert.equal(shortfall(server, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10"] }), null);
+  assert.equal(shortfall(null, { operation: "package.install", packageType: "driver", supportedProducts: ["windows10"] }), null);
+  // The agent's own capability shortfall still comes first: a driver on an agent that installs only MSIs fails on the package type, not the Windows version.
+  assert.match(shortfall(report({ packageTypes: ["msi"] }), { operation: "package.install", packageType: "driver", supportedProducts: ["windows11"] })!, /does not support driver packages/);
+});
+
 test("a command the cabinet's report does not cover is refused before it is queued; a stale report from another agent version is not used", async () => {
   const { ids: [k] } = await site(1);
   await reportFor(k!, report({ operations: ["system.info"] }));
@@ -101,6 +116,40 @@ test("a package rollout leaves out the cabinets that cannot install its type, co
   const targets = (await rolloutTargets(db.app, id)).map(t => t.cabinetId.toLowerCase()).sort();
   assert.deepEqual(targets, [pilot!, other!].map(x => x.toLowerCase()).sort(), "the cabinet without msi support is not a target");
   assert.equal((await listRollouts(db.app)).find(r => r.id === id)!.notApplicable, 1);
+});
+
+test("a package for Windows 10 only leaves out a Windows 11 cabinet as not applicable, keeps a cabinet that has not reported, and refuses a Windows 11 canary", async () => {
+  const { siteId, ids: [win10, win11, unreported] } = await site(3);
+  await reportFor(win10!, report({ os: { product: "windows10", build: 19045, revision: 5131 } }));
+  await reportFor(win11!, report({ os: { product: "windows11", build: 22631, revision: 4460 } }));
+  // unreported: no capability report, so its Windows is unknown and it is still offered the package.
+  const pkg = randomUUID();
+  await db.app.query(`INSERT INTO packages (id, name, version, vendor, type, supports_windows10, supports_windows11, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
+                      VALUES ($1, 'Win10 driver', '1.0.0', 'Vendor', 'driver', 1, 0, 'approved', $2, 1000, 'CN=Vendor', $3, $4, SYSUTCDATETIME())`, [pkg, "ab".repeat(32), uploader, admin]);
+  const start = (first: string) => startPackageRollout(db.app, admin, { packageId: pkg, pilotCabinetIds: [first], successRatePercent: 100, failureLimitPercent: 0,
+    target: { kind: "site", id: siteId } }, null);
+  await assert.rejects(start(win11!), refusedWith("operation_unsupported"));
+  const id = await start(win10!);
+  const targets = (await rolloutTargets(db.app, id)).map(t => t.cabinetId.toLowerCase()).sort();
+  assert.deepEqual(targets, [win10!, unreported!].map(x => x.toLowerCase()).sort(), "the Windows 11 cabinet is left out; the unreported one is kept");
+  assert.equal((await listRollouts(db.app)).find(r => r.id === id)!.notApplicable, 1);
+});
+
+test("a direct package.install command is refused for a cabinet whose reported Windows the package does not support", async () => {
+  const { ids: [k] } = await site(1);
+  await reportFor(k!, report({ os: { product: "windows11", build: 22631, revision: 4460 } }));
+  const pkg = randomUUID();
+  await db.app.query(`INSERT INTO packages (id, name, version, vendor, type, supports_windows10, supports_windows11, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
+                      VALUES ($1, 'Win10 only', '1.0', 'Vendor', 'driver', 1, 0, 'approved', $2, 1000, 'CN=Vendor', $3, $4, SYSUTCDATETIME())`, [pkg, "1a".repeat(32), uploader, admin]);
+  await assert.rejects(issueCommand(db.app, admin, k!, "package.install", { packageId: pkg, packageType: "driver", sha256: "1a".repeat(32) }, "command.issue", { viaCli: true }),
+    refusedWith("operation_unsupported"));
+  assert.equal((await db.app.query("SELECT 1 FROM commands WHERE cabinet_id = $1", [k])).rowCount, 0, "nothing was queued");
+});
+
+test("the store refuses a package that supports neither Windows version", async () => {
+  await assert.rejects(db.app.query(
+    `INSERT INTO packages (id, name, version, vendor, type, supports_windows10, supports_windows11, state, uploaded_by) VALUES ($1, 'Neither', '1.0', 'V', 'driver', 0, 0, 'uploading', $2)`,
+    [randomUUID(), uploader]), /packages_supported_products_check/);
 });
 
 test("a cabinet whose new report drops the package type during a rollout is skipped as not applicable, and the rollout goes on", async () => {

@@ -1,5 +1,4 @@
 import { PAGE_SIZE, Pager, usePaged } from "../components/Pager";
-import { WindowsInFleet } from "../components/WindowsInFleet";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ZONE_NAMES, zoneName } from "./cabinet/Time";
 import { PortsEditor, ScannerIdsEditor } from "../components/DeviceSettings";
@@ -13,56 +12,13 @@ import { atLeast, useSession } from "../lib/session";
 import { ago } from "../lib/time";
 import { architectureLabel } from "../lib/architecture";
 import { Breadcrumbs } from "../components/Layout";
-import { Badge, ConfirmDialog, Empty, OnlineBadge, StepUpDialog } from "../components/ui";
+import { Badge, ConfirmDialog, OnlineBadge, StepUpDialog } from "../components/ui";
+import { AlertCount } from "./FleetHome";
 import { useAlertNews } from "../lib/commands";
 import { DemoTag } from "../components/DemoBanner";
 import { BulkPolicyApply, describePolicy, PolicyEditor, type Policy } from "../components/FirewallPolicy";
-import { WatchListEditor } from "./cabinet/Services";
+import { WatchListEditor, DisabledListEditor } from "./cabinet/Services";
 import { useStartDiagnosis } from "./NetworkDiagnosis";
-
-interface ClientRow { id: string; name: string; demo?: boolean; sites: number; cabinets: number; offline: number; openAlerts: number; openMajor: number; }
-
-/**
- * Open alerts on the home page and client pages: major ones only. Minor alerts show only on their cabinet,
- * so the fleet view is not buried in early signs that only matter once someone is looking at that cabinet.
- */
-export function AlertCount({ major }: { open?: number; major?: number }) {
-  if (!major) return <Badge tone="ok">No major alerts</Badge>;
-  return <Badge tone="crit">{major} major</Badge>;
-}
-
-export function FleetHome() {
-  const { me } = useSession();
-  const { data, problem, reload } = useLoad<ClientRow[]>("/api/fleet/clients");
-  useAlertNews(reload);
-  const paged = usePaged(data ?? []);
-  return (
-    <div className="page">
-      <h1>Fleet</h1>
-      {problem && <p className="error" role="alert">{problem}</p>}
-      {data && data.length === 0 && <Empty>No cabinets have been approved yet. {atLeast(me, "admin")
-        ? <>Set up from <Link to="/admin/setup">Admin → Setup</Link>: create your team, install the agent on a cabinet, then approve it.</>
-        : "An admin approves new cabinets under Admin → Pending cabinets."}</Empty>}
-      {data && data.length > 0 && (
-        <div className="table-wrap">
-        <table className="table">
-          <caption className="sr-only">Clients</caption>
-          <thead><tr><th scope="col">Client</th><th scope="col">Sites</th><th scope="col">Cabinets</th><th scope="col">Offline</th><th scope="col">Alerts</th></tr></thead>
-          <tbody>{paged.rows.map(c => (
-            <tr key={c.id}>
-              <th scope="row"><Link to={`/clients/${c.id}`}>{c.name}</Link>{c.demo && <> <DemoTag /></>}</th>
-              <td>{c.sites}</td><td>{c.cabinets}</td>
-              <td>{c.offline > 0 ? <Badge tone="warn">{c.offline} offline</Badge> : <Badge tone="ok">All online</Badge>}</td>
-              <td><AlertCount open={c.openAlerts} major={c.openMajor} /></td>
-            </tr>))}
-          </tbody>
-        </table></div>
-      )}
-      <Pager {...paged} label="clients" />
-      <WindowsInFleet />
-    </div>
-  );
-}
 
 interface ClientDetail { id: string; name: string; writePaused: boolean;
   scanner: { hardwareIds: string[] | null; fleetHardwareIds: string[] | null }; syncPorts: { ports: number[] | null; fleetPorts: number[] | null };
@@ -113,6 +69,7 @@ export function ClientPage({ id }: { id: string }) {
             endpoint={`/api/clients/${data.id}/sync-ports`} action="client.sync" target={data.id} what={`every site of ${data.name}`} editable={atLeast(me, "admin")} onSaved={reload} />
         </section>
         <WatchedServices key={`watch-${data.id}`} level="clients" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
+        <DisabledServices key={`disabled-${data.id}`} level="clients" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
         <TimeZoneEditor key={`tz-${data.id}`} id={`client-tz-${data.id}`} heading={`Time zone for ${data.name}'s sites`} endpoint={`/api/clients/${data.id}/time-zone`}
           current={data.timeZone.own} inherited={data.timeZone.fleet ? { zone: data.timeZone.fleet, from: "the fleet default" } : null}
           what={`sites of ${data.name} without their own`} editable={atLeast(me, "tier2")} onSaved={reload} />
@@ -121,6 +78,7 @@ export function ClientPage({ id }: { id: string }) {
           inherited={data.clockTolerance?.fleet != null ? { seconds: data.clockTolerance.fleet, from: "the fleet default" } : { seconds: CLOCK_TOLERANCE_DEFAULT, from: "the built-in default" }}
           editable={atLeast(me, "tier2")} onSaved={reload} />
         <ClientFirewallPolicy key={data.id} clientId={data.id} name={data.name} editable={atLeast(me, "admin")} />
+        <UsbPowerEditor key={`usb-${data.id}`} heading={`USB power for ${data.name}'s cabinets`} endpoint={`/api/clients/${data.id}/usb-power`} scope="client" editable={atLeast(me, "admin")} />
         <BulkPolicyApply key={`bulk-${data.id}`} scope="client" id={data.id} name={data.name} allowed={atLeast(me, "tier1")} />
       </>)}
     </div>
@@ -184,6 +142,7 @@ export function SitePage({ id }: { id: string }) {
         <SiteTimeZone key={`tz-${data.id}`} siteId={data.id} name={data.name} current={data.timeZone} applies={data.timeZoneApplies} editable={atLeast(me, "tier2")} onSaved={reload} />
         <SiteClockTolerance key={`tol-${data.id}`} siteId={data.id} name={data.name} tolerance={data.clockTolerance} editable={atLeast(me, "tier2")} onSaved={reload} />
         <SiteFirewallPolicy key={`fw-${data.id}`} siteId={data.id} name={data.name} editable={atLeast(me, "admin")} />
+        <UsbPowerEditor key={`usb-${data.id}`} heading={`USB power at ${data.name}`} endpoint={`/api/sites/${data.id}/usb-power`} scope="site" editable={atLeast(me, "admin")} />
         <SiteSync key={data.id} siteId={data.id} name={data.name} sync={data.sync} editable={atLeast(me, "admin")} onSaved={reload} />
         <section className="panel" aria-labelledby="site-scanner">
           <h2 id="site-scanner">Fingerprint scanner at {data.name}</h2>
@@ -193,6 +152,7 @@ export function SitePage({ id }: { id: string }) {
             endpoint={`/api/sites/${data.id}/scanner`} action="site.scanner" target={data.id} what={`every cabinet at ${data.name}`} editable={atLeast(me, "tier2")} onSaved={reload} />
         </section>
         <WatchedServices key={`watch-${data.id}`} level="sites" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
+        <DisabledServices key={`disabled-${data.id}`} level="sites" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
         <BulkPolicyApply key={`bulk-${data.id}`} scope="site" id={data.id} name={data.name} allowed={atLeast(me, "tier1")} />
       </>)}
     </div>
@@ -409,6 +369,47 @@ export function ClockToleranceEditor({ id, heading, endpoint, current, inherited
   );
 }
 
+const USB_FROM: Record<string, string> = { client: "the client's policy", fleet: "the fleet default", default: "the built-in default (keep off)" };
+
+/**
+ * The USB power policy (plan to completion, section 5.5): keep Windows' USB selective suspend off, set for the fleet with client and site
+ * exceptions, so a port is not switched off and a fingerprint scanner or cash drawer dropped. An Admin changes it; the most specific level
+ * with a value wins, and with nothing set anywhere the built-in fleet default (keep off) applies.
+ */
+export function UsbPowerEditor({ heading, endpoint, scope, editable }: { heading: string; endpoint: string; scope: "fleet" | "client" | "site"; editable: boolean }) {
+  const { data, reload } = useLoad<{ keepOff: boolean; source: string; site?: boolean | null; client?: boolean | null; fleet?: boolean | null }>(endpoint);
+  const [choice, setChoice] = useState<"keep" | "allow" | "inherit" | null>(null);
+  const { run, problem, saved } = useAction();
+  if (!data) return null;
+  const own = scope === "site" ? (data.site ?? null) : scope === "client" ? (data.client ?? null) : (data.fleet ?? null);
+  const current: "keep" | "allow" | "inherit" = own === true ? "keep" : own === false ? "allow" : scope === "fleet" ? "keep" : "inherit";
+  const shown = choice ?? current;
+  const save = async () => {
+    const keepOff = shown === "keep" ? true : shown === "allow" ? false : null;
+    if (await run(() => api("PUT", endpoint, { keepOff }))) { setChoice(null); reload(); }
+  };
+  return (
+    <section className="panel" aria-labelledby={`usbpower-${scope}`}>
+      <h2 id={`usbpower-${scope}`}>{heading}</h2>
+      <p className="muted">Windows' USB selective suspend can switch a port off to save power and drop a fingerprint scanner or cash drawer until it is touched. Keeping it off avoids that.
+        {own === null && scope !== "fleet" && <> Not set here; {USB_FROM[data.source] ?? data.source} applies (<strong>{data.keepOff ? "keep off" : "allowed"}</strong>).</>}</p>
+      {editable ? (
+        <form className="row gap wrap" onSubmit={e => { e.preventDefault(); void save(); }}>
+          <label className="field inline"><span>USB selective suspend</span>
+            <select value={shown} onChange={e => setChoice(e.target.value as "keep" | "allow" | "inherit")}>
+              <option value="keep">Keep off</option>
+              <option value="allow">Allowed</option>
+              {scope !== "fleet" && <option value="inherit">Inherit the level above</option>}
+            </select></label>
+          <button className="btn" disabled={shown === current}>Save</button>
+          {saved && <span className="ok" role="status">Saved.</span>}
+          {problem && <span className="error" role="alert">{problem}</span>}
+        </form>
+      ) : <p>{current === "keep" ? "Keep off" : current === "allow" ? "Allowed" : "Inherited"}</p>}
+    </section>
+  );
+}
+
 /** The services this client's (or site's) cabinets keep running (milestone 10); Tier 2 and up change the list. */
 export function WatchedServices({ level, id, name, editable }: { level: "clients" | "sites"; id: string; name: string; editable: boolean }) {
   const { data, reload } = useLoad<{ own: string[] | null; client: string[] | null; fleet: string[] | null; roles?: Record<string, string[]> }>(`/api/${level}/${id}/watched-services`);
@@ -424,6 +425,21 @@ export function WatchedServices({ level, id, name, editable }: { level: "clients
     <section className="panel" aria-labelledby={`${level}-watched`}>
       <h2 id={`${level}-watched`}>Watched services for {name}</h2>
       {data && <WatchListEditor endpoint={`/api/${level}/${id}/watched-services`} own={data.own} inherited={above} startFrom={startFrom}
+        what={level === "clients" ? `every cabinet of ${name}` : `every cabinet at ${name}`} editable={editable} onSaved={reload} />}
+    </section>
+  );
+}
+
+/** The services this client's (or site's) cabinets keep disabled (plan §5.3); Tier 2 and up change the list. */
+export function DisabledServices({ level, id, name, editable }: { level: "clients" | "sites"; id: string; name: string; editable: boolean }) {
+  const { data, reload } = useLoad<{ own: string[] | null; client: string[] | null; fleet: string[] | null }>(`/api/${level}/${id}/disabled-services`);
+  const above = data?.client ? <>the client's list applies (<code>{data.client.join(", ") || "none"}</code>).</>
+    : data?.fleet ? <>the fleet default applies (<code>{data.fleet.join(", ") || "none"}</code>).</>
+    : null;
+  return (
+    <section className="panel" aria-labelledby={`${level}-disabled`}>
+      <h2 id={`${level}-disabled`}>Services kept disabled for {name}</h2>
+      {data && <DisabledListEditor endpoint={`/api/${level}/${id}/disabled-services`} own={data.own} inherited={above}
         what={level === "clients" ? `every cabinet of ${name}` : `every cabinet at ${name}`} editable={editable} onSaved={reload} />}
     </section>
   );

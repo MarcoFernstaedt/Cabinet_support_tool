@@ -2,6 +2,7 @@ import type { AgentCapabilities } from "@mashura/cabinet-contracts/types";
 import type { Queryable } from "../db/db.js";
 import { configHash, type Item } from "./config-canonical.js";
 import { Refused } from "./errors.js";
+import { packageProducts } from "./packages.js";
 
 export type { AgentCapabilities };
 
@@ -17,7 +18,7 @@ export const UNREPORTED_OPERATIONS: ReadonlySet<string> = new Set([
 ]);
 export const UNREPORTED_PACKAGE_TYPES: ReadonlySet<string> = new Set(["driver", "msi"]);
 
-export interface Requirement { operation: string; packageType?: string }
+export interface Requirement { operation: string; packageType?: string; packageId?: string; supportedProducts?: readonly string[] }
 
 export function capabilityItems(c: AgentCapabilities): Item[] {
   return [
@@ -31,8 +32,13 @@ export function capabilityItems(c: AgentCapabilities): Item[] {
 export const capabilityDigest = (c: AgentCapabilities): string => configHash(capabilityItems(c));
 
 export function requirementOf(operation: string, params: unknown): Requirement {
-  const packageType = operation === "package.install" && params && typeof params === "object" ? (params as { packageType?: unknown }).packageType : undefined;
-  return typeof packageType === "string" ? { operation, packageType } : { operation };
+  if (operation !== "package.install" || !params || typeof params !== "object") return { operation };
+  const p = params as { packageType?: unknown; packageId?: unknown };
+  return {
+    operation,
+    ...(typeof p.packageType === "string" ? { packageType: p.packageType } : {}),
+    ...(typeof p.packageId === "string" ? { packageId: p.packageId } : {}),
+  };
 }
 
 export function shortfall(report: AgentCapabilities | null, need: Requirement): string | null {
@@ -41,6 +47,13 @@ export function shortfall(report: AgentCapabilities | null, need: Requirement): 
   const said = report ? "does not support" : "has not reported support for";
   if (!operations.has(need.operation)) return `its agent ${said} ${need.operation}`;
   if (need.packageType !== undefined && !packageTypes.has(need.packageType)) return `its agent ${said} ${need.packageType} packages`;
+  // A package declares which client Windows it is for; the check only tells Windows 10 and 11 apart, the one distinction the
+  // declaration is about. A cabinet reporting one of them that the package does not list is left out. A cabinet on Windows
+  // Server or something else, or one that has not reported its Windows, has no client version to rule it out, so it is still
+  // offered the package - never stranded.
+  const product = report?.os.product;
+  if (need.supportedProducts && (product === "windows10" || product === "windows11") && !need.supportedProducts.includes(product))
+    return `its Windows (${product}) is not one this package supports (${need.supportedProducts.join(", ")})`;
   return null;
 }
 
@@ -87,8 +100,11 @@ export async function shortfalls(db: Queryable, cabinetIds: readonly string[], n
 }
 
 export async function unsupportedReason(db: Queryable, cabinetId: string, operation: string, params: unknown): Promise<string | null> {
+  const need = requirementOf(operation, params);
+  const products = need.packageId ? await packageProducts(db, need.packageId) : null;
+  const enriched = products ? { ...need, supportedProducts: products } : need;
   const report = (await capabilitiesOf(db, [cabinetId])).get(cabinetId.toLowerCase()) ?? null;
-  return shortfall(report, requirementOf(operation, params));
+  return shortfall(report, enriched);
 }
 
 export async function refuseUnsupported(db: Queryable, cabinetId: string, operation: string, params: unknown): Promise<void> {

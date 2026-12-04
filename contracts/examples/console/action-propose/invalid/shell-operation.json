@@ -1,0 +1,11 @@
+{
+  "name": "x",
+  "steps": [
+    {
+      "operation": "shell.run",
+      "params": {
+        "command": "whoami"
+      }
+    }
+  ]
+}

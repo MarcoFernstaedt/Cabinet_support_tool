@@ -60,6 +60,7 @@
         "site.rename",
         "site.remove",
         "cabinet.role",
+        "cabinet.rename",
         "cabinet.sync_cabinet",
         "cabinet.sync_address",
         "issue_type.create",
@@ -101,7 +102,10 @@
         "session.open",
         "ssh.transport",
         "permission.grant",
-        "permission.revoke"
+        "permission.revoke",
+        "action.decide",
+        "action.retire",
+        "action.run"
       ]
     },
     "target": {

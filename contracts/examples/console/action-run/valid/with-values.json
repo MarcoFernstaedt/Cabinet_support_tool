@@ -1,0 +1,9 @@
+{
+  "actionId": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+  "cabinetId": "3f2504e0-4f89-41d3-9a0c-0305e82c3302",
+  "values": {
+    "service": "Spooler",
+    "how": "restart"
+  },
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}
