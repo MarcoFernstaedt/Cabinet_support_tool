@@ -49,7 +49,7 @@ function snapshot(adapters: Item["values"][]) {
 }
 const OLD_NETWORK = [
   { type: "ethernet", connected: true, dhcp: false, addresses: ["10.30.0.40/24"], gateways: ["10.30.0.1"], dnsServers: ["10.30.0.2", "1.1.1.1"], dnsAutomatic: false, interfaceIndex: 7 },
-  { type: "ethernet", connected: true, dhcp: false, addresses: ["172.20.1.0/32"], gateways: [], dnsServers: [], dnsAutomatic: true, interfaceIndex: 9 },
+  { type: "ethernet", connected: true, dhcp: false, addresses: ["172.23.0.1/24"], gateways: [], dnsServers: [], dnsAutomatic: true, interfaceIndex: 9 },
 ];
 
 // ---- The new cabinet's network, as network.config reads it -----------------------------------------------------------------------------
@@ -117,14 +117,18 @@ const asOld = (n: typeof OLD_NETWORK): OldAdapter[] => n.map(a => ({ type: a.typ
 test("the plan puts the drawer address, the fixed DNS and the fixed address on the matching adapters, address last", () => {
   const p = planNetwork(asOld(OLD_NETWORK), freshMachine().adapters);
   assert.deepEqual(p.map(s => [s.kind, s.skip]), [["drawer", null], ["dns", null], ["address", null]]);
-  assert.deepEqual(p[0]!.params, { interfaceIndex: 12, mode: "static", address: "172.20.1.0", prefixLength: 32 });
+  assert.deepEqual(p[0]!.params, { interfaceIndex: 12, mode: "static", address: "172.23.0.1", prefixLength: 24 });
   assert.deepEqual(p[1]!.params, { interfaceIndex: 4, mode: "static", servers: ["10.30.0.2", "1.1.1.1"] });
   assert.deepEqual(p[2]!.params, { interfaceIndex: 4, mode: "static", address: "10.30.0.40", prefixLength: 24, gateway: "10.30.0.1" });
 });
 
-test("the drawer gets the standard address even when the old cabinet had another one", () => {
-  const odd = asOld(OLD_NETWORK.map(a => a.interfaceIndex === 9 ? { ...a, addresses: ["172.20.1.12/24"] } : a));
-  assert.deepEqual(planNetwork(odd, freshMachine().adapters)[0]!.params, { interfaceIndex: 12, mode: "static", address: "172.20.1.0", prefixLength: 32 });
+test("the drawer gets the old cabinet's own drawer address, whichever of the fleet's it was on", () => {
+  const nets = [{ address: "172.23.0.1", prefixLength: 24 }, { address: "172.24.5.1", prefixLength: 24 }];
+  const second = asOld(OLD_NETWORK.map(a => a.interfaceIndex === 9 ? { ...a, addresses: ["172.24.5.1/24"] } : a));
+  assert.deepEqual(planNetwork(second, freshMachine().adapters, nets)[0]!.params, { interfaceIndex: 12, mode: "static", address: "172.24.5.1", prefixLength: 24 });
+  // An address on no drawer network is not treated as a drawer: the step is skipped, nothing is guessed.
+  const off = asOld(OLD_NETWORK.map(a => a.interfaceIndex === 9 ? { ...a, addresses: ["172.20.1.12/24"] } : a));
+  assert.match(planNetwork(off, freshMachine().adapters, nets)[0]!.skip!, /no drawer address/);
 });
 
 test("the plan skips, with the reason, what it cannot place safely", () => {
@@ -138,7 +142,7 @@ test("the plan skips, with the reason, what it cannot place safely", () => {
   assert.deepEqual(planNetwork(asOld(OLD_NETWORK), two).slice(1).map(s => s.params), [null, null]);
   // Already as the old cabinet had it.
   const same = freshMachine();
-  same.adapters[1].ipv4 = { dhcp: false, addresses: [{ address: "172.20.1.0", prefixLength: 32 }], gateways: [] };
+  same.adapters[1].ipv4 = { dhcp: false, addresses: [{ address: "172.23.0.1", prefixLength: 24 }], gateways: [] };
   assert.match(planNetwork(asOld(OLD_NETWORK), same.adapters)[0]!.skip!, /^Already set/);
   // Hostile values in the old snapshot never reach a command: the parameters are checked against the operation's schema.
   const hostile = asOld(OLD_NETWORK);
@@ -161,7 +165,7 @@ test("once the new cabinet reports, its old settings are put back in the Admin's
     assert.deepEqual(s.steps.map(x => [x.kind, x.state]), [["firewall", "verified"], ["time_zone", "verified"], ["drawer", "verified"], ["dns", "verified"], ["address", "verified"]]);
     assert.deepEqual(agent.state.profiles, { domain: false, private: false, public: false });
     assert.equal(agent.state.zone, "Pacific Standard Time", "no zone applies to the site, so the old cabinet's");
-    assert.deepEqual(agent.state.adapters[1].ipv4.addresses, [{ address: "172.20.1.0", prefixLength: 32 }]);
+    assert.deepEqual(agent.state.adapters[1].ipv4.addresses, [{ address: "172.23.0.1", prefixLength: 24 }]);
     assert.deepEqual(agent.state.adapters[0].ipv4, { dhcp: false, addresses: [{ address: "10.30.0.40", prefixLength: 24 }], gateways: ["10.30.0.1"] });
   } finally { await agent.stop(); }
   // Issued by the approving Admin, one change against their limit, each audited as the replacement's.

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/drawer-addresses.schema.json",
+  "title": "drawer-addresses",
+  "description": "The fleet's list of drawer-link addresses. A drawer reaches the cabinet over a spoofed Ethernet link that Windows lists on an unidentified network with a fixed address; every cabinet's drawer uses one of these. A cabinet whose Ethernet adapter holds one of them is green. The list is console-managed so it can grow; nothing changes on a cabinet. An Admin.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "addresses"
+  ],
+  "properties": {
+    "addresses": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "address",
+          "prefixLength"
+        ],
+        "properties": {
+          "address": {
+            "$ref": "../common.schema.json#/$defs/ipv4"
+          },
+          "prefixLength": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32
+          }
+        }
+      }
+    }
+  }
+}

@@ -1497,6 +1497,19 @@ export interface DisabledServices {
 }
 
 /**
+ * The fleet's list of drawer-link addresses. A drawer reaches the cabinet over a spoofed Ethernet link that Windows lists on an unidentified network with a fixed address; every cabinet's drawer uses one of these. A cabinet whose Ethernet adapter holds one of them is green. The list is console-managed so it can grow; nothing changes on a cabinet. An Admin.
+ */
+export interface DrawerAddresses {
+  /**
+   * @maxItems 16
+   */
+  addresses: {
+    address: string;
+    prefixLength: number;
+  }[];
+}
+
+/**
  * Error trends (query string): the cabinets and events per day over the last 30 days for each issue type and each unrecognized error, marked new or rising. Filter by client, by mark, or to the unrecognized errors only.
  */
 export interface ErrorTrendQuery {
