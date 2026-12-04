@@ -282,6 +282,22 @@ export function networkFindings(e: NetworkEvidence): Finding[] {
   return f.sort((a, b) => RANK[a.severity] - RANK[b.severity]);
 }
 
+/**
+ * From one diagnosis's findings, what the no-IP alert (fleet-management plan, PR 2; decision-log D182) should do:
+ * - **raise** when a connected adapter has no usable IPv4 address (an `ip-<index>` problem: no address, or only a 169.254 one);
+ * - **close** only on the positive evidence of an adapter that was read and has an address (an `ok` `ip-` finding) with none unaddressed;
+ * - **leave** the alert as it is otherwise — no `ip-` finding was produced at all (the cable is out, so only the `link` problem is
+ *   there, or nothing is connected), so nothing about an address was verified and the alert must not be closed as if it were.
+ * The drawer link is excluded from the `ip-` findings only by address, so a drawer that has lost its address is not special here.
+ */
+export type NoIpAction = "raise" | "close" | "leave";
+export function noIpAlertAction(findings: readonly Finding[]): NoIpAction {
+  const ip = findings.filter(f => f.id.startsWith("ip-"));
+  if (ip.some(f => f.severity === "problem")) return "raise";
+  if (ip.some(f => f.severity === "ok")) return "close";
+  return "leave";
+}
+
 /** One word per layer for a cabinet: how its path looks from the link up to the firewall. "unknown" when nothing there could be checked. */
 export function layerStates(findings: Finding[]): Record<Layer, "ok" | "warning" | "problem" | "unknown"> {
   const out = {} as Record<Layer, "ok" | "warning" | "problem" | "unknown">;

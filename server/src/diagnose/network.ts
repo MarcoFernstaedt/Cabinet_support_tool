@@ -14,7 +14,7 @@ import { Refused } from "../services/errors.js";
 import { findingKey, fixesForFindings, markSeen } from "../services/known-fixes.js";
 import { closeIssueAlert, upsertAlert } from "../services/alerts.js";
 import { ISSUE } from "../services/rules.js";
-import { layerStates, type Finding, type FixAction, type NetworkBaseline, type NetworkEvidence, type Profiles, type TestRun } from "./network-findings.js";
+import { layerStates, noIpAlertAction, type Finding, type FixAction, type NetworkBaseline, type NetworkEvidence, type Profiles, type TestRun } from "./network-findings.js";
 import type { TraceRun } from "./network-observations.js";
 import { networkModule, runNetworkModule } from "./network-module.js";
 import { networkOutcome, recordCheck } from "../services/diagnosis-incidents.js";
@@ -222,18 +222,27 @@ export async function raiseNoIpAlert(db: Pool, cabinetId: string, titles: string
 
 /**
  * A diagnosis that finds a connected adapter with no usable IPv4 address (the `ip-<index>` problem findings: no address, or only a
- * 169.254 self-assigned one) raises an alert, so the cabinet shows in Alerts whether it is on DHCP or a static address; a later
- * diagnosis that finds every connected adapter addressed closes it. Only when the cabinet's network could be read. The drawer link is
- * already excluded from these findings, so it never raises this. Observe-only — nothing is changed on the cabinet.
+ * 169.254 self-assigned one) raises an alert, so the cabinet shows in Alerts whether it is on DHCP or a static address.
+ *
+ * Closing takes positive evidence, not the mere absence of a problem: an adapter was read and has an address (an `ok` `ip-` finding)
+ * and none is unaddressed. A cabinet with its cable pulled reports only the `link` problem and no `ip-` finding at all; that neither
+ * raises nor closes this — the alert stays as it was, because nothing about the address was verified, and closing it then would store
+ * "every connected adapter has an address" as a resolution that is not true.
+ *
+ * The drawer link is excluded only by address: an adapter on one of the fleet's drawer networks is left out of the `ip-` findings. A
+ * drawer adapter that has lost its address, or holds only a 169.254 one, cannot be told apart from any other unaddressed adapter (both
+ * show as an unidentified network with no gateway), so it counts like any other adapter and does raise this. Only when the cabinet's
+ * network could be read. Observe-only — nothing is changed on the cabinet.
  */
 async function reconcileNoIpAlert(pool: Pool, cabinetId: string, findings: Finding[], read: boolean): Promise<void> {
   if (!read) return;
-  const off = findings.filter(f => f.id.startsWith("ip-") && f.severity === "problem");
-  if (off.length > 0) {
-    await raiseNoIpAlert(pool, cabinetId, off.map(f => f.title));
-  } else {
+  const action = noIpAlertAction(findings);
+  if (action === "raise") {
+    await raiseNoIpAlert(pool, cabinetId, findings.filter(f => f.id.startsWith("ip-") && f.severity === "problem").map(f => f.title));
+  } else if (action === "close") {
     await closeIssueAlert(pool, "network-diagnosis", cabinetId, ISSUE.noIp, "A network diagnosis found every connected adapter has an address.");
   }
+  // action === "leave": no adapter's address was read (cable pulled, nothing connected) — leave the alert as it is; nothing was verified.
 }
 
 export async function diagnosis(db: Pool, id: string) {
