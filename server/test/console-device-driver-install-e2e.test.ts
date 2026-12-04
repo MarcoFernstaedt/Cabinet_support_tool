@@ -38,9 +38,10 @@ test("the Devices and drivers tab offers a matching driver for a broken device: 
     const cab = (await c.db.app.query<{ id: string; name: string }>(
       "SELECT TOP (1) id, name FROM cabinets WHERE demo_scenario = 'healthy' AND role = 'satellite' ORDER BY name")).rows[0]!;
     await c.db.app.query("UPDATE cabinets SET demo_scenario = 'device_driver_missing' WHERE id = $1", [cab.id]);
+    const uma = await c.addUser("uma.upload", "admin");
     await c.db.app.query(`INSERT INTO packages (id, name, version, vendor, type, supports_windows10, supports_windows11, hardware_ids, state, sha256, size_bytes, signer, uploaded_by, approved_by, approved_at)
-                          VALUES ($1, 'Fingerprint reader driver', '3.2.0', 'Example Biometrics', 'driver', 1, 1, $2, 'approved', $3, 2048, 'CN=Example Biometrics', $4, $4, SYSUTCDATETIME())`,
-      [randomUUID(), JSON.stringify(["USB\\VID_9999&PID_9999", "USB\\VID_1234&PID_5678"]), SHA, c.adminId]);
+                          VALUES ($1, 'Fingerprint reader driver', '3.2.0', 'Example Biometrics', 'driver', 1, 1, $2, 'approved', $3, 2048, 'CN=Example Biometrics', $5, $4, SYSUTCDATETIME())`,
+      [randomUUID(), JSON.stringify(["USB\\VID_9999&PID_9999", "USB\\VID_1234&PID_5678"]), SHA, c.adminId, uma]);
 
     await c.addUser("tess.tier2", "tier2");
     await c.addUser("sam.support", "tier1");
@@ -51,12 +52,13 @@ test("the Devices and drivers tab offers a matching driver for a broken device: 
     watch(tess);
     await c.signInAs(tess, "tess.tier2");
     await tess.goto(`${c.origin}/cabinets/${cab.id}/devices`);
-    await tess.getByRole("cell", { name: "Fingerprint Reader" }).first().waitFor({ timeout: 60_000 });
+    await tess.getByRole("rowheader", { name: /Fingerprint Reader/ }).first().waitFor({ timeout: 60_000 });
     const section = tess.locator("section", { has: tess.getByRole("heading", { name: "Install a driver for a device" }) });
     await section.getByRole("heading", { name: "Install a driver for a device" }).waitFor({ timeout: 30_000 });
     const card = section.locator(".packages > li").filter({ hasText: "Fingerprint reader driver" });
     await card.waitFor({ timeout: 30_000 });
-    await card.getByText(/USB\\VID_1234&PID_5678/).waitFor();
+    await section.locator(".group").first().getByText(/USB\\VID_1234&PID_5678/).waitFor();
+    await section.locator(".group").first().getByText("Code 28").waitFor();
     assert.equal(await card.getByRole("button", { name: "Install" }).count(), 1, "Tier 2 gets the Install button");
 
     // Tier 1 sees the same package but no Install button (the gate is the server's, not a hidden button).
