@@ -25,7 +25,8 @@ function one(v: unknown): DrawerAddress | null {
   if (v === null || typeof v !== "object") return null;
   const o = v as { address?: unknown; prefixLength?: unknown };
   if (typeof o.address !== "string" || !IPV4.test(o.address)) return null;
-  if (typeof o.prefixLength !== "number" || !Number.isInteger(o.prefixLength) || o.prefixLength < 0 || o.prefixLength > 32) return null;
+  // 1..32, like network.setIp: a /0 would make isDrawerAddress match every address, so the whole fleet reads as drawer.
+  if (typeof o.prefixLength !== "number" || !Number.isInteger(o.prefixLength) || o.prefixLength < 1 || o.prefixLength > 32) return null;
   return { address: o.address, prefixLength: o.prefixLength };
 }
 
@@ -57,7 +58,7 @@ export async function drawerAddresses(db: Queryable): Promise<{ addresses: Drawe
  */
 export async function setDrawerAddresses(pool: Pool, userId: string, addresses: DrawerAddress[]): Promise<void> {
   if (!Array.isArray(addresses) || addresses.length > MAX || addresses.some(a => one(a) === null))
-    throw new Refused("invalid_request", 400, `a drawer-address list is at most ${MAX} entries of an IPv4 address and a 0..32 prefix`);
+    throw new Refused("invalid_request", 400, `a drawer-address list is at most ${MAX} entries of an IPv4 address and a 1..32 prefix`);
   const seen = new Set(addresses.map(a => `${a.address}/${a.prefixLength}`));
   if (seen.size !== addresses.length) throw new Refused("invalid_request", 400, "the drawer-address list has a duplicate entry");
   await transaction(pool, async c => {

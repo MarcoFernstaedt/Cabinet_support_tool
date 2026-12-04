@@ -75,13 +75,16 @@ export function analyseDrawer(first: AdapterReading[], second: AdapterReading[] 
   if (v4.length === 0) add("ip", "crit", "IPv4", "No IPv4 address.");
   else if (v4.every(x => isApipa(x.address))) add("ip", "crit", "IPv4", `Only ${v4.map(x => x.address).join(", ")}: Windows gave itself an address because nothing answered DHCP. The drawer address was not set.`);
   else {
-    const mine = v4.find(x => inAnyDrawerNetwork(x.address, nets));
-    const exact = mine && nets.find(dn => dn.address === mine.address && dn.prefixLength === mine.prefixLength);
-    const sameAddr = mine && nets.find(dn => dn.address === mine.address);
-    if (!mine) add("ip", "crit", "IPv4", `${v4.map(x => `${x.address}/${x.prefixLength}`).join(", ")} is not a drawer address (${net}).`);
-    else if (exact) add("ip", "ok", "IPv4", `${mine.address}/${mine.prefixLength}, a drawer address.`);
-    else if (sameAddr) add("ip", "warn", "IPv4", `${mine.address}/${mine.prefixLength}: the drawer address ${sameAddr.address} uses a /${sameAddr.prefixLength} mask.`);
-    else add("ip", "warn", "IPv4", `${mine.address}/${mine.prefixLength} is on a drawer network but is not one of the drawer addresses (${net}).`);
+    // Search every address on the adapter, best first: an exact listed address and mask, then a listed address with the wrong mask,
+    // then any address on a drawer network. An adapter can hold more than one address, so the first one in a drawer network is not
+    // necessarily the drawer address.
+    const exact = v4.find(x => nets.some(dn => dn.address === x.address && dn.prefixLength === x.prefixLength));
+    const sameAddr = v4.find(x => nets.some(dn => dn.address === x.address));
+    const inNet = v4.find(x => inAnyDrawerNetwork(x.address, nets));
+    if (exact) add("ip", "ok", "IPv4", `${exact.address}/${exact.prefixLength}, a drawer address.`);
+    else if (sameAddr) { const dn = nets.find(d => d.address === sameAddr.address)!; add("ip", "warn", "IPv4", `${sameAddr.address}/${sameAddr.prefixLength}: the drawer address ${dn.address} uses a /${dn.prefixLength} mask.`); }
+    else if (inNet) add("ip", "warn", "IPv4", `${inNet.address}/${inNet.prefixLength} is on a drawer network but is not one of the drawer addresses (${net}).`);
+    else add("ip", "crit", "IPv4", `${v4.map(x => `${x.address}/${x.prefixLength}`).join(", ")} is not a drawer address (${net}).`);
   }
   add("mode", a.ipv4.dhcp ? "warn" : "ok", "Addressing", a.ipv4.dhcp ? "DHCP. The drawer address is fixed; switch the adapter to a static address." : "Static.");
   add("gateway", a.ipv4.gateways.length ? "warn" : "ok", "Gateway", a.ipv4.gateways.length ? `${a.ipv4.gateways.join(", ")}. The drawer link has no router; a gateway here can pull traffic onto the wrong adapter.` : "None, as it should be.");
@@ -121,13 +124,14 @@ export const needsDrawerAddress = (a: DrawerAnalysis): boolean =>
   a.adapter !== null && a.lines.some(l => (l.id === "ip" || l.id === "mode" || l.id === "gateway") && l.tone !== "ok");
 
 /**
- * The network.setIp parameters that give the drawer link a drawer address with no gateway. When the adapter is already on a drawer
- * network the canonical entry for that network is used (so only the mask or gateway is corrected); otherwise the fleet's primary
- * (first listed) drawer address. Nothing is typed by the user.
+ * The network.setIp parameters that give the drawer link a drawer address with no gateway. The entry whose address the adapter already
+ * holds is used first (so only the mask or gateway is corrected), then any entry whose network the adapter is on, then the fleet's
+ * primary (first listed) drawer address. Nothing is typed by the user.
  */
 export function drawerAddressParams(interfaceIndex: number, nets: DrawerAddress[] = DEFAULT_DRAWER_ADDRESSES, current: readonly { address: string }[] = []): { interfaceIndex: number; mode: "static"; address: string; prefixLength: number } {
+  const sameAddr = nets.find(dn => current.some(x => x.address === dn.address));
   const onNet = nets.find(dn => current.some(x => inDrawerNetwork(x.address, dn)));
-  const chosen = onNet ?? nets[0] ?? DEFAULT_DRAWER_ADDRESSES[0]!;
+  const chosen = sameAddr ?? onNet ?? nets[0] ?? DEFAULT_DRAWER_ADDRESSES[0]!;
   return { interfaceIndex, mode: "static", address: chosen.address, prefixLength: chosen.prefixLength };
 }
 
@@ -158,7 +162,7 @@ export function parseDrawerAddresses(text: string): { list: DrawerAddress[]; val
       if (/^\d+$/.test(parts[1])) prefix = Number(parts[1]);
       else { const p = maskToPrefix(parts[1]); if (p === null) { valid = false; continue; } prefix = p; }
     }
-    if (parts.length > 2 || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) { valid = false; continue; }
+    if (parts.length > 2 || !Number.isInteger(prefix) || prefix < 1 || prefix > 32) { valid = false; continue; }
     list.push({ address, prefixLength: prefix });
   }
   if (new Set(list.map(e => `${e.address}/${e.prefixLength}`)).size !== list.length) valid = false;

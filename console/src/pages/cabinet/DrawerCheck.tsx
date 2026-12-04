@@ -27,8 +27,10 @@ export function DrawerCheck({ cabinet }: { cabinet: CabinetDetail }) {
   const go = async () => {
     setState("running"); setProblem(null); setCopied(false);
     try {
-      // The fleet's drawer addresses: what counts as the drawer link and what the adapter should hold (falls back to the default).
-      const dl = await api<{ addresses: DrawerAddress[] }>("GET", "/api/settings/drawer-addresses").catch(() => ({ addresses: DEFAULT_DRAWER_ADDRESSES }));
+      // The fleet's drawer addresses: what counts as the drawer link and what the adapter should hold. The server always returns a
+      // list (its own, or the built-in default when none is set), so a failed fetch is a real error — stop rather than judge the
+      // cabinet against the wrong list, which on a fleet with its own list would call every drawer "not a drawer address".
+      const dl = await api<{ addresses: DrawerAddress[] }>("GET", "/api/settings/drawer-addresses");
       const list = dl.addresses.length ? dl.addresses : DEFAULT_DRAWER_ADDRESSES;
       setNets(list);
       setStep("Reading the adapters");
