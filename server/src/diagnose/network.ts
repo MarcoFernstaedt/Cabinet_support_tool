@@ -14,7 +14,7 @@ import { Refused } from "../services/errors.js";
 import { findingKey, fixesForFindings, markSeen } from "../services/known-fixes.js";
 import { closeIssueAlert, upsertAlert } from "../services/alerts.js";
 import { ISSUE } from "../services/rules.js";
-import { layerStates, type Finding, type FixAction, type NetworkBaseline, type NetworkEvidence, type Profiles, type TestRun } from "./network-findings.js";
+import { layerStates, noIpAlertAction, type Finding, type FixAction, type NetworkBaseline, type NetworkEvidence, type Profiles, type TestRun } from "./network-findings.js";
 import type { TraceRun } from "./network-observations.js";
 import { networkModule, runNetworkModule } from "./network-module.js";
 import { networkOutcome, recordCheck } from "../services/diagnosis-incidents.js";
@@ -183,6 +183,7 @@ async function run(pool: Pool, user: { userId: string; role: Role }, cabinetId: 
   // The baseline alert is settled before the diagnosis says it is done, so whoever sees it done (the console, a batch, a test) sees the
   // alert as the diagnosis left it, never the moment between the two.
   await reconcileBaselineAlert(pool, cabinetId, findings, baseline !== null && configOut !== undefined);
+  await reconcileNoIpAlert(pool, cabinetId, findings, configOut !== undefined);
   // A problem somebody has already solved here: count that the fix was shown again (the console shows it beside the finding).
   // Counted before the diagnosis says it is done, like the alert above.
   const seen = await fixesForFindings(pool, findings.filter(f => f.severity !== "ok").map(f => f.id));
@@ -210,6 +211,38 @@ async function reconcileBaselineAlert(pool: Pool, cabinetId: string, findings: F
   } else {
     await closeIssueAlert(pool, "network-diagnosis", cabinetId, ISSUE.networkBaseline, "A network diagnosis found the settings matching the site baseline.");
   }
+}
+
+/** The alert that says a connected adapter is not being assigned a usable IPv4 address (DHCP did not answer, or the static address is missing). */
+export async function raiseNoIpAlert(db: Pool, cabinetId: string, titles: string[]): Promise<void> {
+  const issue = (await db.query<{ name: string; severity: string }>("SELECT name, severity FROM issue_types WHERE id = $1", [ISSUE.noIp])).rows[0];
+  if (issue) await upsertAlert(db, { cabinetId, issueTypeId: ISSUE.noIp, severity: issue.severity, signature: `issue:${ISSUE.noIp}`,
+    title: `${issue.name}: ${titles.slice(0, 2).join("; ")}`.slice(0, 250), seenAt: new Date(), ruleId: null, eventId: null });
+}
+
+/**
+ * A diagnosis that finds a connected adapter with no usable IPv4 address (the `ip-<index>` problem findings: no address, or only a
+ * 169.254 self-assigned one) raises an alert, so the cabinet shows in Alerts whether it is on DHCP or a static address.
+ *
+ * Closing takes positive evidence, not the mere absence of a problem: an adapter was read and has an address (an `ok` `ip-` finding)
+ * and none is unaddressed. A cabinet with its cable pulled reports only the `link` problem and no `ip-` finding at all; that neither
+ * raises nor closes this — the alert stays as it was, because nothing about the address was verified, and closing it then would store
+ * "every connected adapter has an address" as a resolution that is not true.
+ *
+ * The drawer link is excluded only by address: an adapter on one of the fleet's drawer networks is left out of the `ip-` findings. A
+ * drawer adapter that has lost its address, or holds only a 169.254 one, cannot be told apart from any other unaddressed adapter (both
+ * show as an unidentified network with no gateway), so it counts like any other adapter and does raise this. Only when the cabinet's
+ * network could be read. Observe-only — nothing is changed on the cabinet.
+ */
+async function reconcileNoIpAlert(pool: Pool, cabinetId: string, findings: Finding[], read: boolean): Promise<void> {
+  if (!read) return;
+  const action = noIpAlertAction(findings);
+  if (action === "raise") {
+    await raiseNoIpAlert(pool, cabinetId, findings.filter(f => f.id.startsWith("ip-") && f.severity === "problem").map(f => f.title));
+  } else if (action === "close") {
+    await closeIssueAlert(pool, "network-diagnosis", cabinetId, ISSUE.noIp, "A network diagnosis found every connected adapter has an address.");
+  }
+  // action === "leave": no adapter's address was read (cable pulled, nothing connected) — leave the alert as it is; nothing was verified.
 }
 
 export async function diagnosis(db: Pool, id: string) {

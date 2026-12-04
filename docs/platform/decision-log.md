@@ -6,6 +6,36 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D182. A cabinet not being assigned an IP address raises a tracked alert, on DHCP or a static address (2026-12-04)
+
+**Decision.** A network diagnosis that finds a connected adapter with no usable IPv4 address now raises a tracked alert
+(`no_ip`, major, issue type `…130`), so the cabinet shows in Alerts rather than only inside the diagnosis. It covers both of the
+owner's cases: DHCP did not answer (Windows self-assigned a 169.254 address) and a static address is missing. `reconcileNoIpAlert`
+raises it when any `ip-<index>` finding is a problem, settled before the diagnosis reports done, and the close it verifies is recorded
+against the lease-renewal or static-address fix (F18.R1, `fixingOperations`).
+
+**Closing on positive evidence, not on silence.** The alert closes only when an adapter was read and has an address (an `ok` `ip-`
+finding) and none is unaddressed. The absence of an `ip-` problem is not enough: a cabinet with its cable pulled reports only the
+`link` problem and no `ip-` finding at all, and that must neither close nor raise this — the alert stays as it was, because nothing
+about the address was verified. Closing it then would store "every connected adapter has an address" as a resolution that is false
+while the cabinet still has none.
+
+**The drawer exclusion is by address.** An adapter on one of the fleet's drawer networks is left out of the `ip-` findings, so a
+healthy drawer link never raises this. A drawer adapter that has *lost* its address, or holds only a 169.254 one, is **not** excluded:
+it cannot be told apart from any other unaddressed adapter (both show as an unidentified network with no gateway), and the
+"unidentified network" heuristic the replacement re-apply uses would, applied here, suppress exactly the case this alert exists for —
+a lone main adapter that failed to get an address. So an unaddressed drawer counts like any other adapter and does raise it; a drawer
+that has lost a static address that never normally changes is itself a real fault worth surfacing.
+
+**Why.** The owner's answer (2026-12-04): cabinets have static addresses and at times DHCP, so the one thing to catch is a cabinet
+that is not being given an address at all. The diagnosis already detected this (the "No usable IP address" finding with its lease-
+renewal fix), but only someone who opened that cabinet's diagnosis would see it; an alert surfaces it across the fleet.
+
+**Observe-only, no new agent code.** Nothing is changed on a cabinet; this only reads the diagnosis the console already runs and
+opens or closes an alert from it. The fix (renew the lease, or set the static address) stays the operator's existing one-click
+action on the diagnosis. Scope is the IP-assignment findings; a disconnected adapter is the separate "No network link" finding and
+is not folded into this alert, so the cause a tech sees is the right one.
+
 ## D181. The drawer-link addresses are a console-managed fleet list, seeded 172.23.0.1/24, not a hard-coded constant (2026-12-04)
 
 **Decision.** The fixed addresses a cabinet's drawer adapter sits on are now a console-managed list, held in the settings table under

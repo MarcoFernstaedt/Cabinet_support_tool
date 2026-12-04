@@ -14,6 +14,7 @@ export function fixingOperations(): Record<string, readonly string[]> {
     [ISSUE.timeZone]: ["time.setZone"], [ISSUE.clock]: ["time.sync"], [ISSUE.firewallPolicy]: ["firewall.applyPolicy", "firewall.setProfile"],
     [ISSUE.serviceFailing]: ["service.control"], [ISSUE.serviceWatch]: ["service.control", "service.setStartType"],
     [ISSUE.networkBaseline]: ["network.setIp", "network.setDns", "network.renewLease"],
+    [ISSUE.noIp]: ["network.setIp", "network.renewLease"],
   };
 }
 
