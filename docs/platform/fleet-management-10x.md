@@ -122,19 +122,29 @@ service is a clinical problem, not a config drift to debate. (Already the watche
 
 ---
 
-## 4. Firewall, network, services — held, not just shown
+## 4. Firewall, network, services, drawer — held, not just shown
 
 - **Firewall (the owner's example):** profiles off is a **Hold** item. The agent keeps all three profiles off (or whatever the
   policy says per role) and corrects drift within the reconcile interval. A rule set is **Hold with safety net**. This is the
   concrete reversal of "never apply on its own": now it applies and holds, with the net under risky rule changes.
-- **Network configured:** the network baseline (DNS, gateway, MTU, etc.) becomes enforced. DNS and gateway converge under the
-  safety net; a static-IP change that could strand a cabinet stays "converge once / propose" because the platform cannot know
-  the right address for a fixed-address site (the open address-list question, §8). Everything the net can undo, it holds.
-- **Services per role (satellite vs sync):** the kept-running (watched) and kept-disabled lists already express "on" and "off"
-  per fleet/client/site/cabinet. The 10x adds **role level** (a satellite profile vs a sync profile) and **the hold**: the
-  reconciler stops+disables a kept-disabled service and keeps it disabled, and keeps a kept-running one running — with the
-  sync-cabinet safeguard, the handover hold, and the clinical override. Example, declared once: *satellites keep SQL Server
-  disabled; sync cabinets keep it running* — and the fleet holds it.
+- **Network — fleet-uniform, not layered (owner, 2026-12-04):** network *standards* (DNS, gateway) are set once for the whole
+  fleet, because every cabinet gets the same info; there are **no** per-client/site/cabinet overrides for network. DNS/gateway
+  are held under the safety net. The cabinet's own **address** is per-cabinet — **static on some, DHCP on others** — so it is
+  never auto-changed; instead the platform **alerts when a cabinet is not being assigned an IP**: a DHCP failure, an APIPA
+  `169.254.x` self-address, or no address at all on an adapter that should have one.
+- **Drawer IP — a console-set list, green when matched (owner, 2026-12-04):** the cash drawer reaches the cabinet over a
+  spoofed Ethernet link that Windows lists as an unidentified network with a fixed address. Today that address is a **constant**
+  (`DRAWER_NETWORK = 172.20.1.0/24` in `console/src/lib/drawer.ts` and mirrored in `server/src/diagnose/network-findings.ts`).
+  The owner's real values differ and there is more than one. This becomes a **console setting: a list of valid drawer addresses**,
+  seeded with `172.23.0.1 / 255.255.255.0`, with a second added now and room for a third, fourth or more. A cabinet whose
+  Ethernet adapter holds **any one of the listed drawer addresses is green**; the drawer check and its findings read the list
+  instead of a constant. Fleet-wide, since a drawer address is the same kind of thing on every cabinet.
+- **Services per role (satellite vs sync):** the kept-running and kept-disabled lists already express "on" and "off" per
+  fleet/client/site/cabinet; the 10x adds **role level** (satellite vs sync profiles) and **the hold** — the reconciler keeps a
+  kept-running service running and keeps a kept-disabled one stopped-and-disabled, with the **sync-cabinet safeguard** (never
+  auto-disabled) and the **clinical override** (a must-run service is always put back). Example, declared once: *satellites keep
+  SQL Server disabled; sync cabinets keep it running*. The elaborate signed-handover choreography of plan §5.4 is **not** built
+  (the owner did not want that complexity, 2026-12-04); enforcement simply does not act on a cabinet whose role is mid-change.
 
 ---
 
@@ -165,6 +175,11 @@ is already a broker-launched program with a class allow-list. So driver install 
 package whose declared IDs match this device, and install it the approved way." Tiering: a **missing** driver on a required
 device → install (Hold-with-safety-net style, no silent replace of a working one); a driver **replacement** on a working
 device → propose/approve. This gives Intune-style driver management without Intune's "push a script" risk.
+
+**The cabinet Drivers tab (owner, 2026-12-04).** Beyond auto-install, the cabinet view gets a **Drivers tab**: it lists the
+cabinet's devices with their driver status, flags any with a problem (missing, errored, unsigned), and offers **one-click
+install** of the matching signed library package. So when the platform can detect the issue it fixes it; when it cannot, a
+technician opens the tab and installs with one click — no typing, no script, no file transfer, just the approved `package.install`.
 
 ### 5.4 Why better than the field
 
@@ -200,49 +215,77 @@ this class; here's the residue that needs you" — is the experience no RMM deli
 
 ---
 
-## 8. Open decisions (owner to confirm before/with each milestone)
+## 8. Decisions (owner, 2026-12-04) — settled
 
-1. **Firewall auto-enforcement (confirm the reversal).** Recorded as the new direction: firewall profiles are a **Hold**
-   item, enforced and self-healed. Confirm, and confirm the net stays under risky *rule* changes.
-2. **Enforcement tiers (§3.3).** Confirm which settings auto-hold, which hold-with-net, which converge-once, which
-   propose-only. The table is the recommendation.
-3. **Reconcile interval and drift-alert threshold.** Proposed: converge check on the existing 30–60s watcher cadence;
-   raise a drift alert only after N corrections in a window (as the service watcher already does), so a flapping setting is
-   one alert, not a flood.
-4. **Driver auto-install posture.** Proposed: auto-install a **missing** driver for a required device from a matching signed
-   package; **propose** (don't auto-replace) a driver on a working device. Confirm, and confirm who may approve.
-5. **Expected-device source.** Proposed: declared per role/model with hardware-ID prefixes, like the scanner, plus a
-   "learn from a known-good cabinet" button. Confirm.
-6. **§5.4 handover and "stated age".** The signed role-policy record, the revision the agent acknowledges, the durable
-   handover hold, and the age after which a role *change* stops being enforced (put-backs continue) — these need exact
-   values and the handover protocol pinned before the services-hold is built.
-7. **Static-IP / fixed-address sites.** A per-site address list would let the platform safely hold/correct a wrong fixed
-   address; without it, address changes stay propose-only. Confirm whether to add the list.
-8. **What is *not* reasonable to hold.** The owner's "everything reasonable" — name the exclusions up front (anything that
-   can strand a cabinet irreversibly, whole-Windows changes, destructive driver removal) so the engine never auto-touches them.
+1. **Firewall auto-enforcement — YES.** Firewall profiles off is a **Hold** item: enforced and self-healed. The safety net
+   stays under risky *rule* changes. Supersedes "never apply on its own."
+2. **Enforce every setting to its optimal value — YES.** The default tier is **Hold**: the agent converges each setting to the
+   declared/optimal value and keeps it there. The **only** exception is a change that could **irreversibly strand** a cabinet,
+   which the safety net cannot undo — those stay **propose-only** (a human confirms), because auto-stranding helps no one.
+   Concretely that short list is: a static-IP/address change (handled instead by the no-IP *alert*, decision 7), destructive
+   driver removal, and whole-Windows changes. Everything else holds automatically.
+3. **One central place, with levels — YES, except network.** Standards are set in one place: a **fleet default**, with **client,
+   site and cabinet** overrides when needed, most-specific-wins (the existing resolver). **Network is the exception**: it is
+   **fleet-uniform** (same DNS/gateway for every cabinet, no per-level overrides), because the fleet can take the same info; the
+   per-cabinet address (static or DHCP) is not a declared standard.
+4. **Driver install — YES, two ways.** Auto-install the matching **signed** library package when a **missing/errored** driver on
+   a device is detected; otherwise a technician installs with **one click** from the cabinet **Drivers tab**. A working device's
+   driver is never silently replaced.
+5. **Drawer IP — a console list, fleet-wide.** A list of valid drawer addresses (address + mask), seeded `172.23.0.1/255.255.255.0`
+   plus a second, extensible to more. A cabinet whose Ethernet adapter holds any listed address is green.
+6. **No-IP alert.** Cabinets have static and DHCP addresses; the platform does not change addresses. It **alerts** when a cabinet
+   is not being assigned an IP (DHCP failure / APIPA / none).
+7. **§5.4 handover complexity — dropped.** The owner did not want the signed role-policy / "stated age" / durable-handover
+   choreography. Services enforce with the plain safeguards only: never auto-disable a sync cabinet, always put back a must-run
+   (clinical) service, and do not act on a cabinet whose role is mid-change. The full choreography can be added later if wanted.
+
+Still a small implementation choice, not needing the owner: the reconcile cadence (the existing 30–60s watcher tick) and the
+drift-alert threshold (alert after repeated corrections, as the service watcher already does, so a flapping setting is one alert).
 
 ---
 
-## 9. Build order (incremental, each shippable, nothing speculative)
+## 9. Build order — the PRs, in the order they'll be coded
 
-Each milestone reuses the engine and ships behind the same gates every PR uses.
+All on `main`, each shippable on its own, behind the same gates every PR uses (contracts + server + Windows agent CI). The
+open-PR budget is **5 at once**; these are worked in order, merging as CI passes, so only a few are ever open at a time.
 
-- **M1 — Enforcement foundation (console-safe first).** Add the enforcement-tier field to baseline items and the signed
-  desired-state record + revision ack in the heartbeat answer. No agent behavior change yet; the console shows the tier.
-  *Server + contracts + console, locally testable.*
-- **M2 — Firewall & power hold.** The reconciler holds the two safest, already-approved cases: firewall profiles off and USB
-  suspend off. Drift correction + drift alert. *Agent (broker) + Windows CI; server/console to show "holding".* Delivers the
-  owner's headline example end-to-end.
-- **M3 — Services hold + role profiles + §5.4.** Kept-running/kept-disabled enforced with the sync safeguard and handover
-  hold; role profiles (satellite/sync bundles). *Needs decision 6.*
-- **M4 — Network hold.** DNS/gateway under the safety net; static-IP tiering. *Needs decision 7.*
-- **M5 — Expected devices + driver loop.** Declare expected devices; detect+alert on missing/errored; device→driver map and
-  signed auto-install. *Agent reads + server map + library package field; Windows CI.*
-- **M6 — The Standards surface & the prevented/residue split.** One desired-state view per cabinet/role/site; the console
-  frames problems as "held/healing" vs "needs a person."
+**Wave 1 — the owner's concrete asks first (lowest risk → highest):**
 
-M1 is buildable now with no open decision and no agent risk; it is the natural next PR. M2 delivers the owner's firewall
-example. The riskier agent enforcement (M3–M5) waits on the decisions in §8, as the never-bend rules require.
+- **PR 1 — Drawer IP standard.** Replace the hardcoded `172.20.1.0/24` constant with a **console-managed list** of drawer
+  addresses (seed `172.23.0.1/255.255.255.0` + a second, extensible); the drawer check goes **green** when a cabinet adapter
+  holds any listed address; `drawer.ts` and `network-findings.ts` read the list. *Contracts + server setting/route + console
+  editor (Admin device defaults) + the drawer panel. Locally testable, no agent change.*
+- **PR 2 — "Not getting an IP" alert.** A built-in issue type + detection: a cabinet with a DHCP failure, an APIPA `169.254`
+  self-address, or no address on an adapter that should have one raises an alert; resolves when it gets a lease. *Server +
+  alert engine, from the existing `network.config` reads. Mostly local; a small agent read only if one is missing.*
+- **PR 3 — Drivers tab + install.** A **Drivers tab** on the cabinet view listing devices with driver status, flagging
+  problems, and offering **one-click** signed install (`package.install`) of the matching library package by hardware-ID; plus
+  detect-and-offer when a device has a driver error. *Server device→package match + console tab. Reuses package.install,
+  pnputil, the trusted-publisher + class allow-list. Windows CI exercises the install path.*
+
+**Wave 2 — the enforcement engine (the "hold"):**
+
+- **PR 4 — Enforcement foundation (no agent behavior change).** Add the **enforcement-tier** field to baseline items (default
+  **Hold**), the **server-signed desired-state record + revision** in the heartbeat answer, and the console showing each
+  setting's **expected / current / holding / tier**. *Contracts + server + console, locally testable. The safe groundwork.*
+- **PR 5 — Firewall + USB-power + services HOLD.** The broker **reconcile loop**: converge and hold firewall-profiles-off,
+  USB-suspend-off, and kept-running/kept-disabled services — with the sync-cabinet safeguard, the clinical put-back, and the
+  safety net under risky firewall-rule changes; drift correction + drift alert. *Agent (broker) + Windows CI; server/console
+  show "holding".* **Delivers the firewall reversal end-to-end** and the satellite/sync service hold.
+
+**Wave 3 — breadth (after Wave 1–2 merge):**
+
+- **PR 6 — Network standard hold (fleet-uniform).** DNS/gateway held under the safety net, one fleet declaration, no per-level
+  overrides. Addresses stay per-cabinet (PR 2 covers the no-IP case).
+- **PR 7 — Expected devices.** Declare, per role/model, the devices a cabinet should have (hardware-ID prefixes, like the
+  scanner); alert the moment a required device is missing or errored; this feeds PR 3's auto-install.
+- **PR 8 — Role profiles + the single Standards surface.** Satellite/sync bundles (services, firewall, power, devices) as named
+  role baselines; one console place that shows every standard with its source and its holding state, and frames a cabinet's
+  problems as "held/healing" vs "needs a person."
+
+**Why this order:** PR 1–3 are your named asks and carry the least risk (console/server, reusing approved operations). PR 4 lays
+the enforcement rails with no behavior change. PR 5 turns on the hold for the safe, already-approved settings — your firewall
+example, live. PR 6–8 widen it. Each merges before the next few open, so the 5-slot budget is never exceeded.
 
 ---
 
