@@ -216,7 +216,7 @@ function Overview({ cabinet, onChanged }: { cabinet: CabinetDetail; onChanged: (
     <section className="panel" aria-labelledby="details-heading">
       <h2 id="details-heading">Details</h2>
       <KeyValues rows={[
-        ["Cabinet name", atLeast(me, "admin") ? <NameChange cabinet={cabinet} onChanged={onChanged} /> : cabinet.name],
+        ["Cabinet name", cabinet.status === "active" && atLeast(me, "admin") ? <NameChange cabinet={cabinet} onChanged={onChanged} /> : cabinet.name],
         ["Role", atLeast(me, "admin") ? <RoleChange cabinet={cabinet} onChanged={onChanged} /> : roleLabel(cabinet.role)],
         [cabinet.role === "sync" ? "Sync address" : "Sync cabinet", <CabinetSyncLine cabinet={cabinet} sync={cabinet.sync} admin={atLeast(me, "admin")} onChanged={onChanged} />],
         ["Windows host name", cabinet.hostname],

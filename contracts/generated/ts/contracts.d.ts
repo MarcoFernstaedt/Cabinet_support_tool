@@ -1809,7 +1809,7 @@ export interface LoginRequest {
 }
 
 /**
- * Creates or renames a client or site.
+ * Creates or renames a client, a site or a cabinet.
  */
 export interface NameChange {
   name: string;

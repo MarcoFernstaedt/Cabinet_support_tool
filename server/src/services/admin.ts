@@ -140,14 +140,15 @@ export async function setCabinetRole(pool: Pool, adminId: string, id: string, ro
 }
 
 /**
- * Renames a cabinet, so a support engineer can make its name match the Windows host name of the PC, which is how the team
- * identifies a cabinet when working on it one at a time. The write is cabinets.ts's, the table's owner (D127). A name already
- * used by another cabinet at the same site is refused (the site keeps one name per cabinet); the before name is audited.
+ * Renames a cabinet, so the support team can make its name match the Windows host name of the PC, which is how they
+ * identify a cabinet when working on it one at a time. The write is cabinets.ts's, the table's owner (D127). A name already
+ * used by another cabinet at the same site is refused (a cabinet name is unique within its site); the before name is audited.
+ * The row is read with an update lock, so the name audited as the before name is the one the update replaces.
  */
 export async function setCabinetName(pool: Pool, adminId: string, id: string, name: string, stepUpToken: string): Promise<void> {
   await transaction(pool, async c => {
     await consumeStepUpToken(c, stepUpToken, adminId, "cabinet.rename", id);
-    const before = (await c.query<{ name: string }>("SELECT name FROM cabinets WHERE id = $1 AND status = 'active'", [id])).rows[0];
+    const before = (await c.query<{ name: string }>("SELECT name FROM cabinets WITH (UPDLOCK, ROWLOCK) WHERE id = $1 AND status = 'active'", [id])).rows[0];
     if (!before) throw new Refused("not_found", 404, "no such active cabinet");
     const ok = await renameCabinet(c, id, name)
       .catch(e => { throw nameTaken(e) ? new Refused("name_taken", 409, "another cabinet at this site already has that name") : e; });
