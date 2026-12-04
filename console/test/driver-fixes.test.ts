@@ -24,6 +24,17 @@ test("packages match a device by hardware ID, case-insensitively", () => {
   assert.deepEqual(driverPackagesForDevice(d, [matched, other]), [matched]);
 });
 
+test("the match tries every hardware ID on each side, not just the first", () => {
+  // The device's model-specific ID (with revision) differs; the package lists the general ID second. An implementation that
+  // compared only the first ID on each side would miss this real match.
+  const d = device({ hardwareIds: ["USB\\VID_1234&PID_5678&REV_0100", "USB\\VID_1234&PID_5678"] });
+  const general = pkg({ hardwareIds: ["USB\\VID_0000&PID_0000", "USB\\VID_1234&PID_5678"] });
+  assert.deepEqual(driverPackagesForDevice(d, [general]), [general]);
+  // No ID in common on either side is no match.
+  const none = pkg({ hardwareIds: ["USB\\VID_AAAA&PID_BBBB", "USB\\VID_CCCC&PID_DDDD"] });
+  assert.deepEqual(driverPackagesForDevice(d, [none]), []);
+});
+
 test("an MSI installer and a package that lists no hardware ID are never offered as a device's driver", () => {
   const d = device();
   const msi = pkg({ type: "msi" });

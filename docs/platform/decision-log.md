@@ -24,6 +24,13 @@ the common fleet repair — without adding any new way for files to reach a cabi
 and `/api/packages` (which already returns only approved packages). A device reporting no hardware IDs matches nothing. The
 Software tab's cabinet-wide, hardware-matched install stays; this is the same mechanism keyed to one device.
 
+**Tested on a page, not only in the helper.** The matching helper is unit-tested, including a device and a package that match on
+their *second* hardware ID (so comparing only the first would fail). A new demo scenario, `device_driver_missing`, has a cabinet
+report a device Windows cannot start for want of a driver (Code 28) with its hardware IDs — it is not in the seeded fleet, so one
+browser test sets it on a single cabinet, adds a matching approved package, and opens the Devices and drivers tab to see the panel,
+the hardware-ID line and the package: the Install button for a Tier 2 person, no Install button for a Tier 1 one (the same gate the
+Software section uses). The scenario's simulated answers are schema-checked by the demo test like every other scenario's.
+
 ## D181. The drawer-link addresses are a console-managed fleet list, seeded 172.23.0.1/24, not a hard-coded constant (2026-12-04)
 
 **Decision.** The fixed addresses a cabinet's drawer adapter sits on are now a console-managed list, held in the settings table under
