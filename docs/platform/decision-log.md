@@ -6,6 +6,35 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D179. A USB power policy keeps Windows' USB selective suspend off, set for the fleet with client and site exceptions (2026-12-04)
+
+**Decision.** There is now a USB power policy: whether Windows' **USB selective suspend** must be kept off, set at the fleet,
+a client or a site, the most specific level winning, with the built-in fleet default being "keep off" when nothing is set
+anywhere. It lives in the settings table (`power.usbSuspendOff` for the fleet, `power.usbSuspendOff.client.<id>` and
+`power.usbSuspendOff.site.<id>` otherwise, value `{ keepOff }`), so no migration was needed — the same approach as the USB
+*watch* policy (`usb-store.ts`). `power-policy.ts` stores and resolves it; `setting-origins.ts` reports where it comes from
+alongside the other scoped settings. The cabinet view's Power panel (under Windows info) shows the policy beside the
+cabinet's live `power.status` reading and flags a cabinet whose USB selective suspend is on against a keep-off policy; the
+already-approved `power.set` operation is what turns it off. An Admin sets the policy on the fleet settings page and on the
+client and site pages.
+
+**Why.** USB selective suspend switches a port off to save power and drops a fingerprint scanner or cash drawer until it is
+touched — a recurring cause of scanner drops (it is already a built-in runbook fix). The per-cabinet one-click turn-off
+existed, but there was no way to say "keep it off across the fleet" without visiting all 8,000 cabinets. Section 5.5 of the
+plan calls for USB power off as a fleet default with client and site exceptions; this builds that policy layer.
+
+**No new agent code, and no silent enforcement.** The agent already reads USB selective suspend (`power.status`) and turns
+it off (`power.set`, `powercfg.exe`), both approved and tested. This change is the policy and its display only: it writes no
+command and changes nothing on a cabinet on its own. The policy is the expected value shown beside the live reading, applied
+by the existing one-click turn-off — the section 5.1 "expected vs current, with Apply" model — rather than a new broker loop
+that re-applies it silently. An Admin preference that is easily reversed, so, like the time-zone and clock-tolerance fleet
+defaults, it needs no authenticator code (it is stricter than those, which are Tier 2).
+
+**Deferred, recorded in `docs/spec/09-open-decisions.md`.** Section 5.5 also lists the per-device "allow the computer to turn
+off this device" toggle; the agent has no operation to set that yet (it only reads it per device), so it is a follow-up agent
+build. Whether the policy should also be enforced automatically (a correction issued when a cabinet reports suspend on under a
+keep-off policy), rather than applied by hand, is left open there too.
+
 ## D177. A software-library package declares the Windows versions it is for; a cabinet on another Windows is left out of a rollout, never failed (2026-12-03)
 
 **Decision.** Every software-library package now carries a non-empty set of the Windows versions it supports — a subset of

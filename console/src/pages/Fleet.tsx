@@ -77,6 +77,7 @@ export function ClientPage({ id }: { id: string }) {
           inherited={data.clockTolerance?.fleet != null ? { seconds: data.clockTolerance.fleet, from: "the fleet default" } : { seconds: CLOCK_TOLERANCE_DEFAULT, from: "the built-in default" }}
           editable={atLeast(me, "tier2")} onSaved={reload} />
         <ClientFirewallPolicy key={data.id} clientId={data.id} name={data.name} editable={atLeast(me, "admin")} />
+        <UsbPowerEditor key={`usb-${data.id}`} heading={`USB power for ${data.name}'s cabinets`} endpoint={`/api/clients/${data.id}/usb-power`} scope="client" editable={atLeast(me, "admin")} />
         <BulkPolicyApply key={`bulk-${data.id}`} scope="client" id={data.id} name={data.name} allowed={atLeast(me, "tier1")} />
       </>)}
     </div>
@@ -140,6 +141,7 @@ export function SitePage({ id }: { id: string }) {
         <SiteTimeZone key={`tz-${data.id}`} siteId={data.id} name={data.name} current={data.timeZone} applies={data.timeZoneApplies} editable={atLeast(me, "tier2")} onSaved={reload} />
         <SiteClockTolerance key={`tol-${data.id}`} siteId={data.id} name={data.name} tolerance={data.clockTolerance} editable={atLeast(me, "tier2")} onSaved={reload} />
         <SiteFirewallPolicy key={`fw-${data.id}`} siteId={data.id} name={data.name} editable={atLeast(me, "admin")} />
+        <UsbPowerEditor key={`usb-${data.id}`} heading={`USB power at ${data.name}`} endpoint={`/api/sites/${data.id}/usb-power`} scope="site" editable={atLeast(me, "admin")} />
         <SiteSync key={data.id} siteId={data.id} name={data.name} sync={data.sync} editable={atLeast(me, "admin")} onSaved={reload} />
         <section className="panel" aria-labelledby="site-scanner">
           <h2 id="site-scanner">Fingerprint scanner at {data.name}</h2>
@@ -361,6 +363,47 @@ export function ClockToleranceEditor({ id, heading, endpoint, current, inherited
           {saved && <span className="ok" role="status">Saved. Cabinets are checked against it at once.</span>}
           {problem && <span className="error" role="alert">{problem}</span>}
         </form>) : current !== null && <p>{current} seconds</p>}
+    </section>
+  );
+}
+
+const USB_FROM: Record<string, string> = { client: "the client's policy", fleet: "the fleet default", default: "the built-in default (keep off)" };
+
+/**
+ * The USB power policy (plan to completion, section 5.5): keep Windows' USB selective suspend off, set for the fleet with client and site
+ * exceptions, so a port is not switched off and a fingerprint scanner or cash drawer dropped. An Admin changes it; the most specific level
+ * with a value wins, and with nothing set anywhere the built-in fleet default (keep off) applies.
+ */
+export function UsbPowerEditor({ heading, endpoint, scope, editable }: { heading: string; endpoint: string; scope: "fleet" | "client" | "site"; editable: boolean }) {
+  const { data, reload } = useLoad<{ keepOff: boolean; source: string; site?: boolean | null; client?: boolean | null; fleet?: boolean | null }>(endpoint);
+  const [choice, setChoice] = useState<"keep" | "allow" | "inherit" | null>(null);
+  const { run, problem, saved } = useAction();
+  if (!data) return null;
+  const own = scope === "site" ? (data.site ?? null) : scope === "client" ? (data.client ?? null) : (data.fleet ?? null);
+  const current: "keep" | "allow" | "inherit" = own === true ? "keep" : own === false ? "allow" : scope === "fleet" ? "keep" : "inherit";
+  const shown = choice ?? current;
+  const save = async () => {
+    const keepOff = shown === "keep" ? true : shown === "allow" ? false : null;
+    if (await run(() => api("PUT", endpoint, { keepOff }))) { setChoice(null); reload(); }
+  };
+  return (
+    <section className="panel" aria-labelledby={`usbpower-${scope}`}>
+      <h2 id={`usbpower-${scope}`}>{heading}</h2>
+      <p className="muted">Windows' USB selective suspend can switch a port off to save power and drop a fingerprint scanner or cash drawer until it is touched. Keeping it off avoids that.
+        {own === null && scope !== "fleet" && <> Not set here; {USB_FROM[data.source] ?? data.source} applies (<strong>{data.keepOff ? "keep off" : "allowed"}</strong>).</>}</p>
+      {editable ? (
+        <form className="row gap wrap" onSubmit={e => { e.preventDefault(); void save(); }}>
+          <label className="field inline"><span>USB selective suspend</span>
+            <select value={shown} onChange={e => setChoice(e.target.value as "keep" | "allow" | "inherit")}>
+              <option value="keep">Keep off</option>
+              <option value="allow">Allowed</option>
+              {scope !== "fleet" && <option value="inherit">Inherit the level above</option>}
+            </select></label>
+          <button className="btn" disabled={shown === current}>Save</button>
+          {saved && <span className="ok" role="status">Saved.</span>}
+          {problem && <span className="error" role="alert">{problem}</span>}
+        </form>
+      ) : <p>{current === "keep" ? "Keep off" : current === "allow" ? "Allowed" : "Inherited"}</p>}
     </section>
   );
 }

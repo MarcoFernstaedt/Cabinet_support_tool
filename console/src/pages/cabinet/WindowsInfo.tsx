@@ -86,6 +86,8 @@ function Power({ o, cabinet }: { o: PowerStatusOutput; cabinet: CabinetDetail })
   const [changed, setChanged] = useState<{ fast_startup?: boolean | null; usb_selective_suspend?: boolean | null }>({});
   const set = useConfirmedWrite<PowerSetOutput>(cabinet, "power.set", r => { if (r.status === "succeeded" && r.output) setChanged(c => ({ ...c, [r.output!.setting]: r.output!.after })); });
   const can = useCanWrite(cabinet, "power.set");
+  // The USB power policy (the fleet default, or a client or site exception) says whether USB selective suspend must be kept off.
+  const policy = useLoad<{ keepOff: boolean; source: "fleet" | "client" | "site" | "default" }>(`/api/cabinets/${cabinet.id}/usb-power`).data;
   const usb = "usb_selective_suspend" in changed ? changed.usb_selective_suspend ?? null : o.usbSelectiveSuspend?.pluggedIn ?? null;
   const fast = "fast_startup" in changed ? changed.fast_startup ?? null : o.fastStartup;
   const turnOff = (setting: "usb_selective_suspend" | "fast_startup", what: string, why: string) =>
@@ -95,7 +97,10 @@ function Power({ o, cabinet }: { o: PowerStatusOutput; cabinet: CabinetDetail })
       ["Power plan", o.plan],
       ["Fast Startup", <>{yesNo(fast, false)} {can && fast === true && turnOff("fast_startup", "Fast Startup", "Windows then starts fresh each time instead of resuming a saved state, which clears devices stuck after a shutdown.")}</>],
       ["Hibernate", o.hibernate === null ? "Not reported" : o.hibernate ? "On" : "Off"],
-      ["USB selective suspend", <>{yesNo(usb, false)} {can && usb === true && turnOff("usb_selective_suspend", "USB selective suspend", "Windows will no longer switch USB ports off to save power. A scanner or drawer that drops out and comes back is often this.")}</>],
+      ["USB selective suspend", <>{yesNo(usb, false)}
+        {policy?.keepOff && <> <Badge tone={usb === true ? "warn" : "ok"}>Policy: keep off{policy.source !== "default" ? ` (${policy.source})` : ""}</Badge></>}
+        {policy && !policy.keepOff && <> <Badge tone="off">Policy: allowed ({policy.source})</Badge></>}
+        {can && usb === true && <> {turnOff("usb_selective_suspend", "USB selective suspend", "Windows will no longer switch USB ports off to save power. A scanner or drawer that drops out and comes back is often this.")}</>}</>],
     ]} />
     <WriteOutcome run={set.run} done={out => <>{out.setting === "fast_startup" ? "Fast Startup" : "USB selective suspend"} is now {out.after === null ? "changed" : out.after ? "on" : "off"}.</>} />
     {set.dialog}

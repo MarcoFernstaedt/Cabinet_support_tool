@@ -2745,6 +2745,13 @@ export interface TriageQuery {
 }
 
 /**
+ * Sets one scope's USB power policy (fleet, client or site): keepOff true keeps Windows' USB selective suspend off, false allows it, null removes this scope's value so the level above applies. An Admin.
+ */
+export interface UsbSuspendPolicy {
+  keepOff: boolean | null;
+}
+
+/**
  * An Admin creates an account. The server makes a temporary password, shown once.
  */
 export interface UserCreate {
