@@ -127,11 +127,14 @@ service is a clinical problem, not a config drift to debate. (Already the watche
 - **Firewall (the owner's example):** profiles off is a **Hold** item. The agent keeps all three profiles off (or whatever the
   policy says per role) and corrects drift within the reconcile interval. A rule set is **Hold with safety net**. This is the
   concrete reversal of "never apply on its own": now it applies and holds, with the net under risky rule changes.
-- **Network — fleet-uniform, not layered (owner, 2026-12-04):** network *standards* (DNS, gateway) are set once for the whole
-  fleet, because every cabinet gets the same info; there are **no** per-client/site/cabinet overrides for network. DNS/gateway
-  are held under the safety net. The cabinet's own **address** is per-cabinet — **static on some, DHCP on others** — so it is
-  never auto-changed; instead the platform **alerts when a cabinet is not being assigned an IP**: a DHCP failure, an APIPA
-  `169.254.x` self-address, or no address at all on an adapter that should have one.
+- **Network — the client's, not ours; observe and alert, never enforce (owner, 2026-12-04):** our cabinets are **added into
+  each client's existing network, run by the client's own IT team**. Clients use their own DNS, gateways and addressing, which
+  differ client to client and site to site. So the platform does **not** impose a fleet-wide (or any) network standard and does
+  **not** auto-change DNS, gateway or address. Network is **observe + alert + assist**: show each cabinet's real network, and
+  **alert when a cabinet is not being assigned an IP** — a DHCP failure, an APIPA `169.254.x` self-address, or no address on an
+  adapter that should have one. Cabinets have static addresses on some sites and DHCP on others; either way the platform reports
+  and alerts, and the existing diagnosis proposes a human-confirmed fix when something is actually wrong. This is the one area
+  the enforcement engine deliberately stays out of.
 - **Drawer IP — a console-set list, green when matched (owner, 2026-12-04):** the cash drawer reaches the cabinet over a
   spoofed Ethernet link that Windows lists as an unidentified network with a fixed address. Today that address is a **constant**
   (`DRAWER_NETWORK = 172.20.1.0/24` in `console/src/lib/drawer.ts` and mirrored in `server/src/diagnose/network-findings.ts`).
@@ -224,10 +227,12 @@ this class; here's the residue that needs you" — is the experience no RMM deli
    which the safety net cannot undo — those stay **propose-only** (a human confirms), because auto-stranding helps no one.
    Concretely that short list is: a static-IP/address change (handled instead by the no-IP *alert*, decision 7), destructive
    driver removal, and whole-Windows changes. Everything else holds automatically.
-3. **One central place, with levels — YES, except network.** Standards are set in one place: a **fleet default**, with **client,
-   site and cabinet** overrides when needed, most-specific-wins (the existing resolver). **Network is the exception**: it is
-   **fleet-uniform** (same DNS/gateway for every cabinet, no per-level overrides), because the fleet can take the same info; the
-   per-cabinet address (static or DHCP) is not a declared standard.
+3. **One central place, with levels — YES; network is excluded entirely.** Standards are set in one place: a **fleet default**,
+   with **client, site and cabinet** overrides when needed, most-specific-wins (the existing resolver). **Network is not a
+   managed standard at all** (owner, 2026-12-04): cabinets join each client's own network, run by the client's IT team, so DNS,
+   gateway and addressing are the client's and vary by client/site. The platform observes network and alerts on a no-IP
+   condition, but never standardizes or enforces it. (Drawer IP, decision 5, is separate — that is our hardware on a spoofed
+   link, consistent fleet-wide.)
 4. **Driver install — YES, two ways.** Auto-install the matching **signed** library package when a **missing/errored** driver on
    a device is detected; otherwise a technician installs with **one click** from the cabinet **Drivers tab**. A working device's
    driver is never silently replaced.
@@ -275,17 +280,17 @@ open-PR budget is **5 at once**; these are worked in order, merging as CI passes
 
 **Wave 3 — breadth (after Wave 1–2 merge):**
 
-- **PR 6 — Network standard hold (fleet-uniform).** DNS/gateway held under the safety net, one fleet declaration, no per-level
-  overrides. Addresses stay per-cabinet (PR 2 covers the no-IP case).
-- **PR 7 — Expected devices.** Declare, per role/model, the devices a cabinet should have (hardware-ID prefixes, like the
-  scanner); alert the moment a required device is missing or errored; this feeds PR 3's auto-install.
-- **PR 8 — Role profiles + the single Standards surface.** Satellite/sync bundles (services, firewall, power, devices) as named
+- **PR 6 — Expected devices.** Declare, per role/model, the devices a cabinet should have (hardware-ID prefixes, like the
+  scanner); alert the moment a required device is missing or errored; this feeds PR 3's auto-install. (Network needs **no**
+  enforcement PR — it is the client's, observed and alerted on by PR 2 only.)
+- **PR 7 — Role profiles + the single Standards surface.** Satellite/sync bundles (services, firewall, power, devices) as named
   role baselines; one console place that shows every standard with its source and its holding state, and frames a cabinet's
   problems as "held/healing" vs "needs a person."
 
 **Why this order:** PR 1–3 are your named asks and carry the least risk (console/server, reusing approved operations). PR 4 lays
 the enforcement rails with no behavior change. PR 5 turns on the hold for the safe, already-approved settings — your firewall
-example, live. PR 6–8 widen it. Each merges before the next few open, so the 5-slot budget is never exceeded.
+example, live. PR 6–7 widen it. Each merges before the next few open, so the 5-slot budget is never exceeded. This fleet-management
+work is **7 PRs**; it is the first stretch of the whole-project remainder planned in `remainder-plan.md`.
 
 ---
 
