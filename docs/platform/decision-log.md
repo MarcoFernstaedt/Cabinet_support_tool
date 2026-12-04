@@ -6,6 +6,31 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D183. A driver for a broken device installs from the Devices tab, reusing the library install (2026-12-04)
+
+**Decision.** The Devices and drivers tab now offers, beneath the device table, the approved driver packages from the software
+library whose hardware IDs match a device that Windows reports with an error code or with no driver bound, each with the existing
+**Install** (Tier 2 and Admin), confirmed with the person's authenticator code. It is the *same* `package.install` operation the Software and Fingerprint scanner sections
+already use — the cabinet downloads the package and verifies its hash, signature and trusted publisher itself — surfaced beside the
+device that needs it. The matching (a device needs a driver when `errorCode !== null` or `driver === null`; a package matches on a
+case-insensitive hardware-ID intersection, MSI installers and no-hardware-ID packages excluded) is a pure helper,
+`console/src/lib/driver-fixes.ts`, unit-tested on its own.
+
+**Why.** Fleet-management PR 3. A tech looking at a device stuck on *Code 28 (no driver)* previously had to go to the Software tab
+and match hardware IDs by eye to find the right package. Putting the matching package beside the broken device removes that step —
+the common fleet repair — without adding any new way for files to reach a cabinet.
+
+**What it is not.** No general file transfer, no new operation, no contract or server change: console-only, reusing `PackageList`
+and `/api/packages` (which already returns only approved packages). A device reporting no hardware IDs matches nothing. The
+Software tab's cabinet-wide, hardware-matched install stays; this is the same mechanism keyed to one device.
+
+**Tested on a page, not only in the helper.** The matching helper is unit-tested, including a device and a package that match on
+their *second* hardware ID (so comparing only the first would fail). A new demo scenario, `device_driver_missing`, has a cabinet
+report a device Windows cannot start for want of a driver (Code 28) with its hardware IDs — it is not in the seeded fleet, so one
+browser test sets it on a single cabinet, adds a matching approved package and one whose IDs match nothing, and opens the Devices and drivers tab to see the panel,
+the hardware-ID line and the package: the Install button for a Tier 2 person, no Install button for a Tier 1 one (the same gate the
+Software section uses). The scenario's simulated answers are schema-checked by the demo test like every other scenario's.
+
 ## D182. A cabinet not being assigned an IP address raises a tracked alert, on DHCP or a static address (2026-12-04)
 
 **Decision.** A network diagnosis that finds a connected adapter with no usable IPv4 address now raises a tracked alert

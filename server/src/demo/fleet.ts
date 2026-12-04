@@ -20,7 +20,10 @@ export type Scenario =
   /** Errors from several sources in the event logs: some match an issue type, two are new and wait to be mapped. */
   | "mixed_errors"
   /** Fingerprint scanner errors in the event logs that no rule names yet: the demo for mapping an error to an issue. */
-  | "scanner_errors";
+  | "scanner_errors"
+  /** A device Windows cannot start for want of a driver (Code 28), with its hardware IDs: the demo for installing a driver from the
+   *  Devices and drivers tab (fleet-management plan, PR 3). Not in the seeded fleet; a test sets it on one cabinet. */
+  | "device_driver_missing";
 
 export interface DemoCabinet { name: string; role: "sync" | "satellite" | "standalone"; scenario: Scenario; }
 export interface DemoSite { name: string; timeZone: string; subnet: string; cabinets: DemoCabinet[]; /** How this site addresses its cabinets (its network baseline); DHCP unless said. */ addressing?: "dhcp" | "static"; }

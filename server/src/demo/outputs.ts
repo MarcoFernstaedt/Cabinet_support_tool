@@ -134,6 +134,13 @@ export function demoOutput(operation: string, params: Record<string, any>, ctx: 
         { instanceId: "USB\\ROOT_HUB30\\4&2A1B3C4D&0&0", class: "USB", name: "USB Root Hub (USB 3.0)", status: "OK", errorCode: null, errorText: null,
           hardwareIds: ["USB\\ROOT_HUB30"], driver: { name: "usbhub3.inf", version: "10.0.19041.4355", provider: "Microsoft" } },
       ].map(d => ({ ...d, driver: { ...scanner.driver, ...d.driver } }));
+      if (ctx.scenario === "device_driver_missing") {
+        // A device Windows cannot start for want of a driver, keeping the example's two hardware IDs, so the Devices and drivers tab can
+        // offer the matching approved driver package (fleet-management plan, PR 3). It shows under the problems filter.
+        const broken = { ...scanner, class: "Biometric", name: "Fingerprint Reader", status: "Error", errorCode: 28,
+          errorText: "The drivers for this device are not installed. (Code 28)", driver: null };
+        return { devices: params.problemsOnly ? [broken] : [broken, ...others], truncated: false };
+      }
       if (ctx.scenario === "scanner_disconnected" || ctx.scenario === "scanner_flapping" || ctx.scenario === "usb_missing") return { devices: others, truncated: false };
       if (params.problemsOnly) return { devices: [], truncated: false };
       return { devices: [ok, ...others], truncated: false };
