@@ -6,6 +6,37 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D180. Services can be kept disabled, set for the fleet with client, site and cabinet exceptions; shown and applied by hand, never on a sync cabinet (2026-12-04)
+
+**Decision.** There is now a kept-disabled services policy, the "off" side of keep-services-on/off and the counterpart of watched
+services (the "on" side). A list of services can be set to stay disabled at the fleet, a client, a site or a cabinet, the most
+specific level with a list winning (null inherits, `[]` keeps nothing disabled). It lives in the settings table under scope keys
+(`services.disabled` for the fleet, `services.disabled.client.<id>`, `.site.<id>`, `.cabinet.<id>` otherwise), so no migration was
+needed — the same approach as the USB watch and USB power policies. `disabled-services.ts` stores and resolves it. The cabinet
+view's Services tab shows the kept-disabled list beside each service's live start type (compliant when Disabled, drifted when still
+enabled), a per-service "Keep disabled" toggle, and the fleet/client/site editors mirror the watched-services editors. Tier 2 and up
+set a client's, site's or cabinet's list with a confirmation click; the fleet default is Admin only; every change is audited
+(`service.disabled.set`).
+
+**Why.** §5.3 of the plan calls for each service to be kept running *or* kept disabled, per role, client, site or cabinet — the
+flagship being SQL Server kept disabled on satellites so it never runs where it should not. The "kept running" half shipped in
+milestone 10 (watched services); this builds the "kept disabled" half so a service can be held off across the fleet with exceptions,
+rather than cabinet by cabinet.
+
+**Applied by hand, via existing operations, never on a sync cabinet.** This is the policy and its display only: it reuses the
+already-approved `service.control` (stop) and `service.setStartType` (disabled) operations, both built and Windows-CI tested, to
+apply the expectation — the §5.1 "expected vs current, with Apply" model the owner chose for firewall drift. No new agent code, and
+nothing is written to a cabinet on its own. The resolved read flags a sync cabinet (`syncCabinet`), where the console does not apply
+the list (the §5.4 safeguard "never disable a service on a cabinet recorded as a sync cabinet"), and flags any service that is both
+kept disabled and watched-running (`conflicts`), a contradiction it shows and never applies. Like the watched list and the other
+scoped defaults, it is a Tier 2 confirmation click with no authenticator code.
+
+**Deferred, recorded in `docs/spec/09-open-decisions.md`.** The §5.4 *automatic* agent enforcement (the broker stopping and
+re-disabling a kept-disabled service within seconds, even offline), the server-signed role policy with revision acknowledgement, and
+the handover holds are a separate, careful build on the agent and are left open. Role-level kept-disabled (deriving the list from a
+role's approved baseline, as watched services does) is left out of this policy for now; the SQL-on-satellites case can be expressed
+through a client, site or cabinet list, or through a configuration-baseline service item, until role-level enforcement is designed.
+
 ## D178. A cabinet can be renamed to match its PC's Windows host name, from the cabinet view (2026-12-04)
 
 **Decision.** An Admin can now rename a cabinet from the cabinet view (`PUT /api/admin/cabinets/:id/name`, Admin-only, with a

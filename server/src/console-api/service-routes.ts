@@ -13,6 +13,7 @@ import { serviceEntryChecks } from "../services/approved-apps-match.js";
 import { ListSigningKeys } from "../services/approved-list-signing.js";
 import { clientScanner, setClientScanner } from "../services/client-scanner.js";
 import { setWatched, watchLevels, type WatchLevel } from "../services/watched-services.js";
+import { disabledFleet, disabledForScope, disabledLevels, setDisabled, type DisableLevel } from "../services/disabled-services.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
@@ -82,6 +83,45 @@ export async function serviceRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     const u = await o.guards.role(request, "admin");
     const b = consoleBodies.watchedServices.parse(request.body);
     await setWatched(o.pool, u.userId, "fleet", "fleet", b.names ?? null);
+    return { ok: true };
+  });
+
+  // ---- Kept-disabled services (the "off" side of keep-services-on/off). Same roles and confirmation-click as watched services:
+  // Tier 2 and up set a client's, site's or cabinet's list; the fleet default is Admin only; every change is audited.
+  app.get("/api/cabinets/:id/disabled-services", async request => {
+    await o.guards.role(request, "tier1");
+    return disabledLevels(o.pool, id(request));
+  });
+
+  app.put("/api/cabinets/:id/disabled-services", async request => {
+    const u = await o.guards.role(request, "tier2");
+    const b = consoleBodies.disabledServices.parse(request.body);
+    await setDisabled(o.pool, u.userId, "cabinet", id(request), b.names ?? null);
+    return disabledLevels(o.pool, id(request));
+  });
+
+  for (const [level, table] of [["client", "clients"], ["site", "sites"]] as const) {
+    app.get(`/api/${table}/:id/disabled-services`, async request => {
+      await o.guards.role(request, "tier1");
+      return disabledForScope(o.pool, level, id(request));
+    });
+    app.put(`/api/${table}/:id/disabled-services`, async request => {
+      const u = await o.guards.role(request, "tier2");
+      const b = consoleBodies.disabledServices.parse(request.body);
+      await setDisabled(o.pool, u.userId, level as DisableLevel, id(request), b.names ?? null);
+      return { ok: true };
+    });
+  }
+
+  app.get("/api/admin/disabled-services", async request => {
+    await o.guards.role(request, "tier1");
+    return { names: await disabledFleet(o.pool) };
+  });
+
+  app.put("/api/admin/disabled-services", async request => {
+    const u = await o.guards.role(request, "admin");
+    const b = consoleBodies.disabledServices.parse(request.body);
+    await setDisabled(o.pool, u.userId, "fleet", "fleet", b.names ?? null);
     return { ok: true };
   });
 

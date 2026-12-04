@@ -480,6 +480,30 @@ Built as a panel on the Network tab from existing reads (`network.config` twice,
 
 Owner: Tier 1 and Tier 2 can change a service's start type. Built as `service.setStartType` (Tier 1 and up, one click, the same refused list as service.control, drivers never). Registry and scheduled-task changes: not answered, not built. Driver and whole-Windows rollback: not for now. DigitalPersona hardware IDs: to follow.
 
+### Services kept disabled (built; §5.4 enforcement and role level to confirm)
+
+The "off" side of keep-services-on/off is built on `main` (decision-log D180): a kept-disabled services policy set at the fleet,
+a client, a site or a cabinet (most specific wins), stored in the settings table (no migration), shown on the cabinet's Services tab
+beside each service's live start type and applied by hand with the existing `service.control` (stop) and `service.setStartType`
+(disabled) operations. Tier 2 confirmation click, Admin for the fleet default, audited. The resolved read flags a sync cabinet (never
+applied there) and any service that is also watched-running (a contradiction). Still to confirm:
+
+1. **Automatic agent enforcement (§5.4).** Today a kept-disabled service is applied by hand (the §5.1 expected-vs-current model, as
+   the owner chose for firewall drift). §5.4 describes the agent itself re-disabling a kept service within seconds, even offline, the
+   way the watcher already puts a kept-running service back. Building that needs: the broker stopping and setting the start type to
+   disabled on a schedule; a **server-signed role policy record** with the role and the revision it came from, which the agent
+   acknowledges; enforcement that is not applied for *changes* after a stated age (undefined — needs a value); and a **handover**
+   where both agents acknowledge a durable hold before role-sensitive changes start. These are underspecified and risky (disabling the
+   wrong service strands a cabinet), so they are deferred for a careful, Windows-CI-tested build. Confirm the design before it starts.
+2. **Role level.** §5.3 lists "per role" alongside client/site/cabinet; the flagship is SQL kept disabled on satellites. Watched
+   services derive a role list from the role's approved baseline at approval time (`services.watched.role.<role>`). The kept-disabled
+   policy leaves role level out for now: the SQL-on-satellites case can be set per client, site or cabinet, or expressed as a
+   configuration-baseline service item (`mode: match`, `expect: { startType: "disabled" }`). Confirm whether a dedicated role-level
+   kept-disabled list is wanted; it ties into the §5.4 enforcement above and the baseline-approval write path.
+3. **The Standards tab.** Kept-disabled is shown on the Services tab with its source, but is not yet one of the settings the Standards
+   tab lists (firewall policy, watched services, …). Adding it there is a small follow-up once the resolver is wired into
+   `setting-origins.ts`; left out of this change to keep it focused.
+
 ### Which standards need an authenticator code (decided)
 
 The cabinet's **Standards** tab lists every setting a cabinet is held to (firewall policy, network baseline, time zone, sync cabinet, scanner IDs, watched services, configuration baseline, and since F6.R5 approved programs and USB watch) with the standard, the level it comes from, and what the cabinet reports; a line opens a window with every level and the editors.

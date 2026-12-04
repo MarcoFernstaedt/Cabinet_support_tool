@@ -17,7 +17,7 @@ import { AlertCount } from "./FleetHome";
 import { useAlertNews } from "../lib/commands";
 import { DemoTag } from "../components/DemoBanner";
 import { BulkPolicyApply, describePolicy, PolicyEditor, type Policy } from "../components/FirewallPolicy";
-import { WatchListEditor } from "./cabinet/Services";
+import { WatchListEditor, DisabledListEditor } from "./cabinet/Services";
 import { useStartDiagnosis } from "./NetworkDiagnosis";
 
 interface ClientDetail { id: string; name: string; writePaused: boolean;
@@ -69,6 +69,7 @@ export function ClientPage({ id }: { id: string }) {
             endpoint={`/api/clients/${data.id}/sync-ports`} action="client.sync" target={data.id} what={`every site of ${data.name}`} editable={atLeast(me, "admin")} onSaved={reload} />
         </section>
         <WatchedServices key={`watch-${data.id}`} level="clients" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
+        <DisabledServices key={`disabled-${data.id}`} level="clients" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
         <TimeZoneEditor key={`tz-${data.id}`} id={`client-tz-${data.id}`} heading={`Time zone for ${data.name}'s sites`} endpoint={`/api/clients/${data.id}/time-zone`}
           current={data.timeZone.own} inherited={data.timeZone.fleet ? { zone: data.timeZone.fleet, from: "the fleet default" } : null}
           what={`sites of ${data.name} without their own`} editable={atLeast(me, "tier2")} onSaved={reload} />
@@ -149,6 +150,7 @@ export function SitePage({ id }: { id: string }) {
             endpoint={`/api/sites/${data.id}/scanner`} action="site.scanner" target={data.id} what={`every cabinet at ${data.name}`} editable={atLeast(me, "tier2")} onSaved={reload} />
         </section>
         <WatchedServices key={`watch-${data.id}`} level="sites" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
+        <DisabledServices key={`disabled-${data.id}`} level="sites" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
         <BulkPolicyApply key={`bulk-${data.id}`} scope="site" id={data.id} name={data.name} allowed={atLeast(me, "tier1")} />
       </>)}
     </div>
@@ -380,6 +382,21 @@ export function WatchedServices({ level, id, name, editable }: { level: "clients
     <section className="panel" aria-labelledby={`${level}-watched`}>
       <h2 id={`${level}-watched`}>Watched services for {name}</h2>
       {data && <WatchListEditor endpoint={`/api/${level}/${id}/watched-services`} own={data.own} inherited={above} startFrom={startFrom}
+        what={level === "clients" ? `every cabinet of ${name}` : `every cabinet at ${name}`} editable={editable} onSaved={reload} />}
+    </section>
+  );
+}
+
+/** The services this client's (or site's) cabinets keep disabled (plan §5.3); Tier 2 and up change the list. */
+export function DisabledServices({ level, id, name, editable }: { level: "clients" | "sites"; id: string; name: string; editable: boolean }) {
+  const { data, reload } = useLoad<{ own: string[] | null; client: string[] | null; fleet: string[] | null }>(`/api/${level}/${id}/disabled-services`);
+  const above = data?.client ? <>the client's list applies (<code>{data.client.join(", ") || "none"}</code>).</>
+    : data?.fleet ? <>the fleet default applies (<code>{data.fleet.join(", ") || "none"}</code>).</>
+    : null;
+  return (
+    <section className="panel" aria-labelledby={`${level}-disabled`}>
+      <h2 id={`${level}-disabled`}>Services kept disabled for {name}</h2>
+      {data && <DisabledListEditor endpoint={`/api/${level}/${id}/disabled-services`} own={data.own} inherited={above}
         what={level === "clients" ? `every cabinet of ${name}` : `every cabinet at ${name}`} editable={editable} onSaved={reload} />}
     </section>
   );
