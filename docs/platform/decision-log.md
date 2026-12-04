@@ -6,6 +6,24 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D183. A driver for a broken device installs in one click from the Devices tab, reusing the library install (2026-12-04)
+
+**Decision.** The Devices and drivers tab now offers, beneath the device table, the approved driver packages from the software
+library whose hardware IDs match a device that Windows reports with an error code or with no driver bound, each with the existing
+one-click **Install** (Tier 2 and Admin). It is the *same* `package.install` operation the Software and Fingerprint scanner sections
+already use — the cabinet downloads the package and verifies its hash, signature and trusted publisher itself — surfaced beside the
+device that needs it. The matching (a device needs a driver when `errorCode !== null` or `driver === null`; a package matches on a
+case-insensitive hardware-ID intersection, MSI installers and no-hardware-ID packages excluded) is a pure helper,
+`console/src/lib/driver-fixes.ts`, unit-tested on its own.
+
+**Why.** Fleet-management PR 3. A tech looking at a device stuck on *Code 28 (no driver)* previously had to go to the Software tab
+and match hardware IDs by eye to find the right package. Putting the matching package beside the broken device removes that step —
+the common fleet repair — without adding any new way for files to reach a cabinet.
+
+**What it is not.** No general file transfer, no new operation, no contract or server change: console-only, reusing `PackageList`
+and `/api/packages` (which already returns only approved packages). A device reporting no hardware IDs matches nothing. The
+Software tab's cabinet-wide, hardware-matched install stays; this is the same mechanism keyed to one device.
+
 ## D181. The drawer-link addresses are a console-managed fleet list, seeded 172.23.0.1/24, not a hard-coded constant (2026-12-04)
 
 **Decision.** The fixed addresses a cabinet's drawer adapter sits on are now a console-managed list, held in the settings table under

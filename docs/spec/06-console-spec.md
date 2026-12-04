@@ -73,6 +73,11 @@ The steps follow 05-server-spec.md:
 - All Plug and Play devices, with a filter for devices with problems, showing status and Windows error code in plain words
 - Installed drivers, with signer and version
 - Uninstall a third-party driver (Tier 2 and Admin)
+- For a device that reports an error or has no driver, the approved driver packages from the software library whose hardware IDs
+  match it, with one-click Install (Tier 2 and Admin). This is the same library install as the Software and Fingerprint scanner
+  sections — the cabinet downloads the package and verifies its hash, signature and trusted publisher before installing — surfaced
+  beside the device that needs it, so a tech fixing a broken device does not have to match hardware IDs by hand. No general file
+  transfer and no new operation.
 
 ## Fingerprint scanner
 
