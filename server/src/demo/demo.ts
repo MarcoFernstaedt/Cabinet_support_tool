@@ -26,7 +26,8 @@ import { raiseBaselineAlert } from "../diagnose/network.js";
 import { evaluateBaselineDrift } from "../services/baseline-drift.js";
 import { evaluateHealth } from "../services/cabinet-health.js";
 import { seedDemoBaselines, uploadDemoConfig } from "./config.js";
-import type { NetworkBaseline } from "../diagnose/network-findings.js";
+import { isDrawerAddress, type NetworkBaseline } from "../diagnose/network-findings.js";
+import { getDrawerAddresses } from "../services/drawer-addresses.js";
 
 const SETTING = "demo.enabled";
 /** A made-up Tier 1 teammate who has already submitted a fix, so the approval queue has something to review. They cannot sign in. */
@@ -481,7 +482,8 @@ export async function answer(pool: Pool, cabinetId: string, command: { commandId
   }
   // A network change is kept on the simulated cabinet, so the next check (and the read-back that verifies a fix) sees it.
   // A fixed address in the drawer network is the drawer link's: kept on its own, and the cabinet's main adapter is left as it was.
-  const drawerAddress = command.operation === "network.setIp" && command.params.mode === "static" && String(command.params.address).startsWith("172.20.1.") ? String(command.params.address) : null;
+  const drawerAddress = command.operation === "network.setIp" && command.params.mode === "static"
+    && isDrawerAddress(String(command.params.address), await getDrawerAddresses(pool)) ? String(command.params.address) : null;
   if (drawerAddress) {
     await upsertSetting(pool, `demo.drawer:${cabinetId}`, safeJson(drawerAddress));
   } else if (command.operation === "network.setIp" || command.operation === "network.setDns") {

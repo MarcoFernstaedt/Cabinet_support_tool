@@ -372,6 +372,30 @@ test("the USB power policy keeps USB selective suspend off by fleet default, wit
   assert.deepEqual((await call("GET", "/api/settings/usb-power", undefined, bossCookie)).body, { fleet: null, keepOff: true, source: "default" });
 });
 
+test("the fleet's drawer addresses are the built-in default until an Admin sets a list; others cannot set it", async () => {
+  // With nothing stored, the built-in default applies.
+  assert.deepEqual((await call("GET", "/api/settings/drawer-addresses", undefined, bossCookie)).body,
+    { addresses: [{ address: "172.23.0.1", prefixLength: 24 }], source: "default" });
+
+  // An Admin sets a two-entry list; it reads back as the fleet's own.
+  const list = [{ address: "172.23.0.1", prefixLength: 24 }, { address: "172.24.5.1", prefixLength: 24 }];
+  assert.deepEqual((await call("PUT", "/api/settings/drawer-addresses", { addresses: list }, bossCookie)).body, { addresses: list, source: "fleet" });
+  assert.deepEqual((await call("GET", "/api/settings/drawer-addresses", undefined, bossCookie)).body, { addresses: list, source: "fleet" });
+
+  // A non-Admin may read it but not set it; malformed, out-of-range and duplicate lists are refused.
+  const t2 = await account("tier2");
+  const t2Cookie = await signIn(t2);
+  assert.equal((await call("GET", "/api/settings/drawer-addresses", undefined, t2Cookie)).status, 200);
+  assert.equal((await call("PUT", "/api/settings/drawer-addresses", { addresses: list }, t2Cookie)).status, 403);
+  assert.equal((await call("PUT", "/api/settings/drawer-addresses", { addresses: [{ address: "999.0.0.1", prefixLength: 24 }] }, bossCookie)).status, 400);
+  assert.equal((await call("PUT", "/api/settings/drawer-addresses", { addresses: [{ address: "172.23.0.1", prefixLength: 33 }] }, bossCookie)).status, 400);
+  assert.equal((await call("PUT", "/api/settings/drawer-addresses", { addresses: [{ address: "172.23.0.1", prefixLength: 24 }, { address: "172.23.0.1", prefixLength: 24 }] }, bossCookie)).body.error, "invalid_request");
+
+  // The change is audited, and an empty list restores the default.
+  assert.ok(((await call("GET", "/api/admin/audit?action=drawer.addresses.set", undefined, bossCookie)).body as any[]).some(a => a.action === "drawer.addresses.set"));
+  assert.deepEqual((await call("PUT", "/api/settings/drawer-addresses", { addresses: [] }, bossCookie)).body, { addresses: [{ address: "172.23.0.1", prefixLength: 24 }], source: "default" });
+});
+
 test("an Admin renames a cabinet with step-up, so its name can match the PC's host name; a duplicate at the site, a bad name, a stranger and a non-Admin are refused", async () => {
   // A second cabinet at the same site, to prove the per-site unique name is enforced.
   const other = randomUUID();

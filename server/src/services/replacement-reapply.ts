@@ -5,7 +5,7 @@
 // The approval queues one re-apply. Once the new cabinet has reported, the server plans the steps:
 //   - firewall: the policy that applies to the new cabinet (its site's, else its client's, else the fleet's);
 //   - time zone: the zone that applies to its site, else the zone the old cabinet reported;
-//   - drawer: the standard drawer address, 172.20.1.0/32, on the new cabinet's drawer adapter, when the old cabinet had a drawer;
+//   - drawer: the old cabinet's own drawer address (one of the fleet's drawer addresses) on the new cabinet's drawer adapter, when the old cabinet had a drawer;
 //   - DNS and address: the fixed DNS servers and the fixed address, prefix and gateway of the old cabinet's network adapter, when it
 //     had them (a cabinet on DHCP stays on DHCP), on the new cabinet's network adapter. The address goes last: it is the change most
 //     likely to cut the cabinet off, and the agent's safety net undoes it if the cabinet loses contact.
@@ -14,7 +14,8 @@
 // adapter, no drawer adapter, nothing reported) is skipped with the reason, never guessed. Nothing here runs a command of its own kind.
 import { operations } from "../contracts.js";
 import { audit, safeJson, transaction, type Pool, type Queryable } from "../db/db.js";
-import { DRAWER_ADDRESS, isDrawerAddress } from "../diagnose/network-findings.js";
+import { DEFAULT_DRAWER_ADDRESSES, isDrawerAddress, type DrawerAddress } from "../diagnose/network-findings.js";
+import { getDrawerAddresses } from "./drawer-addresses.js";
 import { issueCommand } from "./commands.js";
 import { currentItems } from "./config-ingest.js";
 import type { Item } from "./config-canonical.js";
@@ -54,12 +55,12 @@ export function oldAdaptersFrom(items: readonly Item[]): OldAdapter[] {
 }
 
 const unidentified = (a: NewAdapter) => (a.details?.networkProfile?.name ?? "").trim().toLowerCase() === "unidentified network";
-const onDrawer = (addresses: readonly { address: string }[]) => addresses.some(x => isDrawerAddress(x.address));
+const onDrawer = (addresses: readonly { address: string }[], nets: readonly DrawerAddress[]) => addresses.some(x => isDrawerAddress(x.address, nets));
 
-/** The adapter that is the drawer link on the new cabinet: one already on the drawer network, else the one wired adapter on an unidentified network. */
-function newDrawerAdapter(now: readonly NewAdapter[]): NewAdapter | null {
+/** The adapter that is the drawer link on the new cabinet: one already on a drawer network, else the one wired adapter on an unidentified network. */
+function newDrawerAdapter(now: readonly NewAdapter[], nets: readonly DrawerAddress[]): NewAdapter | null {
   const wired = now.filter(a => a.type !== "wifi");
-  const on = wired.filter(a => onDrawer(a.ipv4.addresses));
+  const on = wired.filter(a => onDrawer(a.ipv4.addresses, nets));
   if (on.length === 1) return on[0]!;
   if (on.length > 1) return null;
   const candidates = wired.filter(unidentified);
@@ -67,8 +68,8 @@ function newDrawerAdapter(now: readonly NewAdapter[]): NewAdapter | null {
 }
 
 /** The network adapter (not the drawer link): the one connected adapter with a gateway. None, or several, gives null: nothing is guessed. */
-function networkAdapter<T extends { connected: boolean; gateways: string[]; addresses: readonly { address: string }[] }>(all: readonly T[]): T | null {
-  const found = all.filter(a => a.connected && a.gateways.length > 0 && !onDrawer(a.addresses));
+function networkAdapter<T extends { connected: boolean; gateways: string[]; addresses: readonly { address: string }[] }>(all: readonly T[], nets: readonly DrawerAddress[]): T | null {
+  const found = all.filter(a => a.connected && a.gateways.length > 0 && !onDrawer(a.addresses, nets));
   return found.length === 1 ? found[0]! : null;
 }
 
@@ -76,26 +77,26 @@ function networkAdapter<T extends { connected: boolean; gateways: string[]; addr
  * The network steps, in the order they run: the drawer address, then DNS, then the address. `old` is what the replaced cabinet last
  * reported; `now` is the new cabinet's network as read just now. Every step's parameters are checked against the operation's schema.
  */
-export function planNetwork(old: readonly OldAdapter[], now: readonly NewAdapter[]): PlannedStep[] {
+export function planNetwork(old: readonly OldAdapter[], now: readonly NewAdapter[], nets: readonly DrawerAddress[] = DEFAULT_DRAWER_ADDRESSES): PlannedStep[] {
   const steps: PlannedStep[] = [];
   const step = (kind: StepKind, operation: StepOperation, params: Record<string, unknown> | null, skip: string | null) => {
     if (params && !operations[operation].params.is(params)) { params = null; skip = "The settings the old cabinet reported are not valid for this change."; }
     steps.push({ kind, operation, params: skip ? null : params, skip });
   };
 
-  // The drawer: the old cabinet's drawer address, exactly as it had it (its prefix too).
-  const oldDrawer = old.filter(a => a.type !== "wifi").flatMap(a => a.addresses).filter(x => isDrawerAddress(x.address));
-  const drawer = newDrawerAdapter(now);
+  // The drawer: the old cabinet's own drawer address, exactly as it had it (its prefix too). Each cabinet's drawer uses one of the
+  // fleet's drawer addresses, so the old cabinet's reading tells us which one this cabinet is on; nothing is guessed from the list.
+  const oldDrawer = old.filter(a => a.type !== "wifi").flatMap(a => a.addresses).filter(x => isDrawerAddress(x.address, nets));
+  const drawer = newDrawerAdapter(now, nets);
   if (oldDrawer.length !== 1) step("drawer", "network.setIp", null, oldDrawer.length === 0 ? "The old cabinet reported no drawer address." : "The old cabinet reported more than one drawer address.");
   else if (!drawer) step("drawer", "network.setIp", null, "No single drawer adapter on the new cabinet (an Ethernet adapter on an unidentified network).");
-  // The drawer address is the standard one on every cabinet, whatever the old cabinet had: its drawer only says there is one.
-  else if (drawer.ipv4.addresses.some(x => x.address === DRAWER_ADDRESS.address && x.prefixLength === DRAWER_ADDRESS.prefixLength) && drawer.ipv4.gateways.length === 0)
-    step("drawer", "network.setIp", null, `Already set: ${DRAWER_ADDRESS.address}/${DRAWER_ADDRESS.prefixLength}.`);
-  else step("drawer", "network.setIp", { interfaceIndex: drawer.interfaceIndex, mode: "static", address: DRAWER_ADDRESS.address, prefixLength: DRAWER_ADDRESS.prefixLength }, null);
+  else if (drawer.ipv4.addresses.some(x => x.address === oldDrawer[0]!.address && x.prefixLength === oldDrawer[0]!.prefixLength) && drawer.ipv4.gateways.length === 0)
+    step("drawer", "network.setIp", null, `Already set: ${oldDrawer[0]!.address}/${oldDrawer[0]!.prefixLength}.`);
+  else step("drawer", "network.setIp", { interfaceIndex: drawer.interfaceIndex, mode: "static", address: oldDrawer[0]!.address, prefixLength: oldDrawer[0]!.prefixLength }, null);
 
   // DNS and the address of the network adapter: only what the old cabinet had fixed.
-  const was = networkAdapter(old);
-  const is = networkAdapter(now.map(a => ({ ...a, gateways: a.ipv4.gateways, addresses: a.ipv4.addresses })));
+  const was = networkAdapter(old, nets);
+  const is = networkAdapter(now.map(a => ({ ...a, gateways: a.ipv4.gateways, addresses: a.ipv4.addresses })), nets);
   const noOld = "The old cabinet did not report a single network adapter with a gateway.";
   const noNew = "No single connected network adapter with a gateway on the new cabinet.";
   if (!was) step("dns", "network.setDns", null, noOld);
@@ -104,7 +105,7 @@ export function planNetwork(old: readonly OldAdapter[], now: readonly NewAdapter
   else if (!is.dns.automatic && is.dns.servers.join(",") === was.dnsServers.join(",")) step("dns", "network.setDns", null, `Already set: ${was.dnsServers.join(", ")}.`);
   else step("dns", "network.setDns", { interfaceIndex: is.interfaceIndex, mode: "static", servers: was.dnsServers.slice(0, 4) }, null);
 
-  const fixed = was?.addresses.find(x => !isDrawerAddress(x.address));
+  const fixed = was?.addresses.find(x => !isDrawerAddress(x.address, nets));
   if (!was) step("address", "network.setIp", null, noOld);
   else if (was.dhcp !== false || !fixed) step("address", "network.setIp", null, "The old cabinet took its address from DHCP.");
   else if (!is) step("address", "network.setIp", null, noNew);
@@ -205,7 +206,7 @@ async function planSteps(pool: Pool, job: Reapply, timing: ReapplyTiming): Promi
     steps.push({ kind, operation: kind === "dns" ? "network.setDns" : "network.setIp", params: null, skip: "The old cabinet never reported its network settings." });
   else if (!now) for (const kind of ["drawer", "dns", "address"] as const)
     steps.push({ kind, operation: kind === "dns" ? "network.setDns" : "network.setIp", params: null, skip: "The new cabinet's network could not be read." });
-  else steps.push(...planNetwork(oldAdaptersFrom(old.items), now.adapters));
+  else steps.push(...planNetwork(oldAdaptersFrom(old.items), now.adapters, await getDrawerAddresses(pool)));
   return steps;
 }
 

@@ -6,6 +6,32 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D181. The drawer-link addresses are a console-managed fleet list, seeded 172.23.0.1/24, not a hard-coded constant (2026-12-04)
+
+**Decision.** The fixed addresses a cabinet's drawer adapter sits on are now a console-managed list, held in the settings table under
+one fleet key (`drawer.addresses`, value `[{ address, prefixLength }]`), so no migration was needed — the same approach as the USB
+watch, USB power and kept-disabled policies. `drawer-addresses.ts` stores and resolves it; `getDrawerAddresses` returns the stored
+list, or the built-in default `[172.23.0.1/24]` when nothing is set, so the fleet is correct before an Admin touches it. The drawer
+check (`console/src/lib/drawer.ts`) and the network diagnosis (`network-findings.ts`) read the list to decide what counts as the
+drawer link; a cabinet whose Ethernet adapter holds one of the listed addresses exactly is green, an address on a drawer network with
+the wrong mask is a "check", and anything else is a problem. An Admin edits the list on the device-defaults page (one entry per line,
+`172.23.0.1/24` or `172.23.0.1 255.255.255.0`; empty restores the default); it changes nothing on a cabinet, so no authenticator code,
+and every change is audited (`drawer.addresses.set`).
+
+**Why.** The owner's answer (2026-12-04): the drawer adapter reads an unrecognised-network address — 172.23.0.1, mask 255.255.255.0 —
+that never changes, but there is a second address a cabinet may have instead, and the set may grow. The earlier build hard-coded a
+single drawer address (172.20.1.0/32, from a 2026-10-28 answer that has since been corrected) in two places, so neither the second
+address nor a future one could be recognised without a code change. A console list makes "green if the drawer holds one of ours" a
+setting, and corrects the address and mask to the real ones.
+
+**Replacement re-apply now uses the old cabinet's own drawer address.** `planNetwork` previously forced the one hard-coded address
+onto a replacement's drawer; with a list it instead re-applies the exact address the replaced cabinet reported (one of the fleet's),
+so a cabinet on the second address keeps it. Nothing is guessed from the list: an old reading on no drawer network skips the step.
+
+**Cost and scope.** Detection and display only; no agent code, no enforcement. The demo's simulated drawer moved to 172.23.0.1/24 to
+match. Server, console and contracts tests cover the resolver, the routes (Admin-only set, Tier 1 read, malformed/duplicate refused),
+the drawer analysis (green / wrong-mask / off-network / found-by-unidentified) and the editor's parser (hostile and duplicate lines).
+
 ## D180. Services can be kept disabled, set for the fleet with client, site and cabinet exceptions; shown and applied by hand, never on a sync cabinet (2026-12-04)
 
 **Decision.** There is now a kept-disabled services policy, the "off" side of keep-services-on/off and the counterpart of watched

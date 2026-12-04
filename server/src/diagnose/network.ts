@@ -7,6 +7,7 @@ import type { Role } from "../services/console-commands.js";
 import type { Pool } from "../db/db.js";
 import { issueFromConsole } from "../services/console-commands.js";
 import { cabinetPolicy, switchesFor } from "../services/firewall-policy.js";
+import { getDrawerAddresses } from "../services/drawer-addresses.js";
 import { syncForCabinet } from "../services/device-settings.js";
 import { OFFLINE_AFTER_MS } from "../services/cabinets.js";
 import { Refused } from "../services/errors.js";
@@ -154,8 +155,9 @@ async function run(pool: Pool, user: { userId: string; role: Role }, cabinetId: 
   const policy = switchesFor((await cabinetPolicy(pool, cabinetId)).policy);
   const baseline = (await pool.query<{ network_baseline: NetworkBaseline | null }>(
     "SELECT s.network_baseline FROM cabinets k JOIN sites s ON s.id = k.site_id WHERE k.id = $1", [cabinetId])).rows[0]?.network_baseline ?? null;
+  const drawerAddresses = await getDrawerAddresses(pool);
   const evidence: NetworkEvidence = {
-    cabinet: { id: cabinetId, name: cabinet.name, role: cabinet.role }, baseline,
+    cabinet: { id: cabinetId, name: cabinet.name, role: cabinet.role }, baseline, drawerAddresses,
     ...(configOut ? { config: configOut } : { configFailure: config?.failure ?? "no answer" }),
     ...(fw.status === "succeeded" ? { firewall: fw.output as FirewallStateOutput } : { firewallFailure: fw.failure ?? "no answer" }),
     policy,
