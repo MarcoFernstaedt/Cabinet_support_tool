@@ -20,7 +20,7 @@ const MAX = 16;
 /** An IPv4 address in dotted form, each octet 0..255. No regular expressions touch cabinet input; this validates console input only. */
 const IPV4 = /^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/;
 
-/** One stored entry, or null when it is not an `{ address, prefixLength }` with a valid IPv4 address and a 0..32 prefix. */
+/** One stored entry, or null when it is not an `{ address, prefixLength }` with a valid IPv4 address and a 1..32 prefix. */
 function one(v: unknown): DrawerAddress | null {
   if (v === null || typeof v !== "object") return null;
   const o = v as { address?: unknown; prefixLength?: unknown };

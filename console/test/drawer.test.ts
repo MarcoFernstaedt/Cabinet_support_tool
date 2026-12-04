@@ -50,9 +50,12 @@ test("a listed address is green even when another in-network address is listed f
 });
 
 test("the repair prefers the listed entry the cabinet is already on, not the first in that network", () => {
-  // The cabinet sits on 172.24.5.1; both listed entries share the 172.24.5.0/24 network only through .5.1, but .23 differs — pick the address it holds.
   const p = drawerAddressParams(7, NETS, [{ address: "172.24.5.1" }]);
   assert.deepEqual(p, { interfaceIndex: 7, mode: "static", address: "172.24.5.1", prefixLength: 24 });
+  // Two entries on one network: the entry the adapter holds wins over the first of them, which is the case the old code got wrong.
+  const sameNet: DrawerAddress[] = [{ address: "172.23.0.1", prefixLength: 24 }, { address: "172.23.0.2", prefixLength: 24 }];
+  assert.deepEqual(drawerAddressParams(7, sameNet, [{ address: "172.23.0.2" }]),
+    { interfaceIndex: 7, mode: "static", address: "172.23.0.2", prefixLength: 24 });
   // With no drawer address held, fall back to the fleet's primary (first listed).
   assert.equal(drawerAddressParams(7, NETS, [{ address: "169.254.1.1" }]).address, "172.23.0.1");
 });
