@@ -9,7 +9,7 @@ import { Breadcrumbs } from "../../components/Layout";
 import { Badge, Empty, KeyValues, StepUpDialog } from "../../components/ui";
 import { useLoad } from "../../lib/useLoad";
 import { refusalText, type BatchOutcome } from "../../lib/error-explanations";
-import { WatchListEditor } from "../cabinet/Services";
+import { WatchListEditor, DisabledListEditor } from "../cabinet/Services";
 import { CLOCK_TOLERANCE_DEFAULT, ClockToleranceEditor, TimeZoneEditor, UsbPowerEditor } from "../Fleet";
 import { InstallAgent, type SetupState } from "./Setup";
 import type { SyncCabinetRef } from "../../components/SyncCabinets";
@@ -317,6 +317,7 @@ export function ScannerDefault() {
   const tolerance = useLoad<{ seconds: number | null }>("/api/settings/clock-tolerance");
   const ports = useLoad<{ ports: number[] | null }>("/api/settings/sync-ports");
   const watched = useLoad<{ names: string[] | null }>("/api/admin/watched-services");
+  const disabled = useLoad<{ names: string[] | null }>("/api/admin/disabled-services");
   return (
     <div className="page">
       <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Device defaults" }]} />
@@ -346,6 +347,11 @@ export function ScannerDefault() {
         <h2 id="fleet-watched">Watched services (fleet default)</h2>
         {watched.data && <WatchListEditor endpoint="/api/admin/watched-services" own={watched.data.names} inherited="no services are watched."
           what="every cabinet without its own list" editable onSaved={watched.reload} />}
+      </section>
+      <section className="panel" aria-labelledby="fleet-disabled">
+        <h2 id="fleet-disabled">Services kept disabled (fleet default)</h2>
+        {disabled.data && <DisabledListEditor endpoint="/api/admin/disabled-services" own={disabled.data.names} inherited="no services are kept disabled."
+          what="every cabinet without its own list" editable onSaved={disabled.reload} />}
       </section>
     </div>
   );

@@ -1490,6 +1490,13 @@ export interface DemoMode {
 }
 
 /**
+ * Tier 2 and up set the services one level (fleet, client, site or cabinet) keeps disabled; null removes that level's list so the level above applies. A confirmation click; no code. The expectation is shown against the live state and applied by hand with the existing stop and set-start-type operations; the agent is never asked to disable a service on a cabinet recorded as a sync cabinet.
+ */
+export interface DisabledServices {
+  names: WatchedServiceNames | null;
+}
+
+/**
  * Error trends (query string): the cabinets and events per day over the last 30 days for each issue type and each unrecognized error, marked new or rising. Filter by client, by mark, or to the unrecognized errors only.
  */
 export interface ErrorTrendQuery {
