@@ -4,7 +4,7 @@ This is every piece of work left to finish the platform, broken into the PRs the
 fleet-management 10x plan (`fleet-management-10x.md`) into the master plan (`plan-to-completion.md`) and the open issues and
 flaky tests from it.
 
-**Count: ~46 PRs across 11 workstreams.** The fleet-management work the owner asked for now is the first 7. The open-PR budget
+**Count: ~47 PRs across 11 workstreams.** The fleet-management work the owner asked for now is the first 8. The open-PR budget
 is **5 at a time**; PRs are worked in order and merged as CI passes, so only a few are ever open at once and the budget is never
 exceeded. A few workstreams (the interface redesign, agent work) could split into more PRs as they're built; the estimate is
 honest, not exact.
@@ -14,7 +14,7 @@ alongside from §5), with the fleet-management asks pulled to the front as the a
 
 ---
 
-## A. Fleet management (active priority) — 7 PRs
+## A. Fleet management (active priority) — 8 PRs
 
 Detailed in `fleet-management-10x.md`. The spine: declare desired state once; the fleet converges and **holds** it, offline, until
 the console changes it. Network is excluded — it is the client's (observe + alert only).
@@ -32,6 +32,12 @@ the console changes it. Network is excluded — it is the client's (observe + al
 6. **Expected devices** — declare per role/model; alert when a required device is missing or errored; feeds PR 3's install.
 7. **Role profiles + the single Standards surface** — satellite/sync bundles; one console place showing every standard with its
    source and holding state, framing problems as "held/healing" vs "needs a person."
+8. **Capture-on-deploy + change alert (the on-ramp for the existing fleet)** — when the agent first deploys to an existing
+   cabinet it **captures the cabinet's current configuration as its known baseline** (services, start types, firewall profiles,
+   power, key devices), and the platform **alerts when anything later drifts** from that captured baseline — was/now, named. This
+   is the safe first step for 8,000 already-deployed cabinets: observe and notify, do **not** force a new config. A captured
+   value can later be promoted to an enforced standard (workstream A4/A5), but capture-and-alert stands on its own and ships
+   early because it finds issues faster with zero risk to a working cabinet.
 
 ## B. Permissions & approvals leftovers (§1) — 1 PR
 
