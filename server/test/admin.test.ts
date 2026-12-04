@@ -337,6 +337,40 @@ test("a cabinet's role is changed by an Admin with step-up", async () => {
   assert.equal((await call("PUT", `/api/admin/cabinets/${cabinetId}/role`, { role: "primary", stepUpToken: "A".repeat(43) }, bossCookie)).status, 400);
 });
 
+test("an Admin renames a cabinet with step-up, so its name can match the PC's host name; a duplicate at the site, a bad name, a stranger and a non-Admin are refused", async () => {
+  // A second cabinet at the same site, to prove the per-site unique name is enforced.
+  const other = randomUUID();
+  await db.app.query<any>("INSERT INTO cabinets (id, site_id, name, role, status, hostname) VALUES ($1, $2, 'ICU 2', 'standalone', 'active', 'CAB-02')", [other, siteId]);
+
+  // The Admin adopts the PC's Windows host name (CAB-01) as the cabinet name.
+  const ok = await call("PUT", `/api/admin/cabinets/${cabinetId}/name`, { name: "CAB-01", stepUpToken: await stepUp(boss, bossCookie, "cabinet.rename", cabinetId, { name: "CAB-01" }) }, bossCookie);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await db.app.query<any>("SELECT name FROM cabinets WHERE id = $1", [cabinetId])).rows[0].name, "CAB-01");
+  // The rename is audited against this cabinet.
+  assert.ok(((await call("GET", `/api/admin/audit?cabinet=${cabinetId}&action=cabinet.rename`, undefined, bossCookie)).body as any[])
+    .some(a => a.action === "cabinet.rename" && a.actor.id === boss.id), "a cabinet.rename audit entry");
+
+  // A name already used by another cabinet at the site is refused, and nothing changes.
+  assert.equal((await call("PUT", `/api/admin/cabinets/${cabinetId}/name`, { name: "ICU 2", stepUpToken: await stepUp(boss, bossCookie, "cabinet.rename", cabinetId, { name: "ICU 2" }) }, bossCookie)).body.error, "name_taken");
+  assert.equal((await db.app.query<any>("SELECT name FROM cabinets WHERE id = $1", [cabinetId])).rows[0].name, "CAB-01");
+
+  // A name with a control character or angle brackets is refused by the schema (400), before any code runs.
+  assert.equal((await call("PUT", `/api/admin/cabinets/${cabinetId}/name`, { name: "bad\u0007name", stepUpToken: "A".repeat(43) }, bossCookie)).status, 400);
+  assert.equal((await call("PUT", `/api/admin/cabinets/${cabinetId}/name`, { name: "<script>", stepUpToken: "A".repeat(43) }, bossCookie)).status, 400);
+
+  // A token bound to a different action does not authorise the rename.
+  assert.equal((await call("PUT", `/api/admin/cabinets/${cabinetId}/name`, { name: "Renamed", stepUpToken: await stepUp(boss, bossCookie, "cabinet.role", cabinetId, { role: "sync" }) }, bossCookie)).body.error, "step_up_required");
+
+  // No such active cabinet.
+  const missing = randomUUID();
+  assert.equal((await call("PUT", `/api/admin/cabinets/${missing}/name`, { name: "Nobody", stepUpToken: await stepUp(boss, bossCookie, "cabinet.rename", missing, { name: "Nobody" }) }, bossCookie)).body.error, "not_found");
+
+  // A non-Admin cannot rename a cabinet.
+  const t2 = await account("tier2");
+  const t2Cookie = await signIn(t2);
+  assert.equal((await call("PUT", `/api/admin/cabinets/${cabinetId}/name`, { name: "Nope", stepUpToken: "A".repeat(43) }, t2Cookie)).status, 403);
+});
+
 test("issue types are created and edited; suppressions need a reason, expire after 90 days unless renewed, and are listed on one screen", async () => {
   let r = await call("POST", "/api/admin/issue-types", { name: "Printer offline", severity: "minor", description: "The label printer stopped answering.",
     stepUpToken: await stepUp(boss, bossCookie, "issue_type.create", "fleet", { name: "Printer offline", severity: "minor", description: "The label printer stopped answering." }) }, bossCookie);

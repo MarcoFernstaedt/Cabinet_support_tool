@@ -2656,6 +2656,7 @@ export interface StepUpRequest {
     | "site.rename"
     | "site.remove"
     | "cabinet.role"
+    | "cabinet.rename"
     | "cabinet.sync_cabinet"
     | "cabinet.sync_address"
     | "issue_type.create"

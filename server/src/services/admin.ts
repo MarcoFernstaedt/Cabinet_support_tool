@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { audit, isUniqueViolation, transaction, type Pool, type Queryable } from "../db/db.js";
 import { consumeStepUpToken } from "../auth/stepup.js";
-import { changeCabinetRole } from "./cabinets.js";
+import { changeCabinetRole, renameCabinet } from "./cabinets.js";
 import { Refused } from "./errors.js";
 import { linkUnassigned, reportedAddress } from "./sync-cabinets.js";
 import { writeStatus } from "./writes.js";
@@ -136,6 +136,24 @@ export async function setCabinetRole(pool: Pool, adminId: string, id: string, ro
     const linked = await linkUnassigned(c, r.siteId);
     await audit(c, { actorKind: "user", actorId: adminId, action: "cabinet.role", targetKind: "cabinet", targetId: id, outcome: "succeeded",
       details: { before: r.oldRole, role, satellitesLinked: linked } });
+  });
+}
+
+/**
+ * Renames a cabinet, so a support engineer can make its name match the Windows host name of the PC, which is how the team
+ * identifies a cabinet when working on it one at a time. The write is cabinets.ts's, the table's owner (D127). A name already
+ * used by another cabinet at the same site is refused (the site keeps one name per cabinet); the before name is audited.
+ */
+export async function setCabinetName(pool: Pool, adminId: string, id: string, name: string, stepUpToken: string): Promise<void> {
+  await transaction(pool, async c => {
+    await consumeStepUpToken(c, stepUpToken, adminId, "cabinet.rename", id);
+    const before = (await c.query<{ name: string }>("SELECT name FROM cabinets WHERE id = $1 AND status = 'active'", [id])).rows[0];
+    if (!before) throw new Refused("not_found", 404, "no such active cabinet");
+    const ok = await renameCabinet(c, id, name)
+      .catch(e => { throw nameTaken(e) ? new Refused("name_taken", 409, "another cabinet at this site already has that name") : e; });
+    if (!ok) throw new Refused("not_found", 404, "no such active cabinet");
+    await audit(c, { actorKind: "user", actorId: adminId, action: "cabinet.rename", targetKind: "cabinet", targetId: id, outcome: "succeeded",
+      details: { before: before.name, name } });
   });
 }
 
