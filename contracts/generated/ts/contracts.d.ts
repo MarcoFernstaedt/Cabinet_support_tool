@@ -1809,7 +1809,7 @@ export interface LoginRequest {
 }
 
 /**
- * Creates or renames a client or site.
+ * Creates or renames a client, a site or a cabinet.
  */
 export interface NameChange {
   name: string;
@@ -2656,6 +2656,7 @@ export interface StepUpRequest {
     | "site.rename"
     | "site.remove"
     | "cabinet.role"
+    | "cabinet.rename"
     | "cabinet.sync_cabinet"
     | "cabinet.sync_address"
     | "issue_type.create"

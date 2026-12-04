@@ -172,6 +172,13 @@ export async function manageRoutes(app: FastifyInstance, o: ConsoleApiOptions & 
     return { ok: true };
   });
 
+  app.put("/api/admin/cabinets/:id/name", async request => {
+    const u = await asAdmin(request);
+    const b = consoleBodies.nameChange.parse(request.body);
+    await admin.setCabinetName(o.pool, u.userId, id(request), b.name, boundTo(b.stepUpToken, b));
+    return { ok: true };
+  });
+
   app.put("/api/admin/cabinets/:id/sync-cabinet", async request => {
     const u = await asAdmin(request);
     const b = consoleBodies.cabinetSyncCabinet.parse(request.body);
