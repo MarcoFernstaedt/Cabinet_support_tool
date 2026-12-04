@@ -6,6 +6,24 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D182. A cabinet not being assigned an IP address raises a tracked alert, on DHCP or a static address (2026-12-04)
+
+**Decision.** A network diagnosis that finds a connected adapter with no usable IPv4 address now raises a tracked alert
+(`no_ip`, major, issue type `…130`), so the cabinet shows in Alerts rather than only inside the diagnosis. It covers both of the
+owner's cases: DHCP did not answer (Windows self-assigned a 169.254 address) and a static address is missing. The alert is raised
+and closed exactly like the site-baseline alert — `reconcileNoIpAlert` raises it when any `ip-<index>` finding is a problem and
+closes it when every connected adapter has an address, settled before the diagnosis reports done. The drawer link is already
+excluded from these findings, so it never raises this.
+
+**Why.** The owner's answer (2026-12-04): cabinets have static addresses and at times DHCP, so the one thing to catch is a cabinet
+that is not being given an address at all. The diagnosis already detected this (the "No usable IP address" finding with its lease-
+renewal fix), but only someone who opened that cabinet's diagnosis would see it; an alert surfaces it across the fleet.
+
+**Observe-only, no new agent code.** Nothing is changed on a cabinet; this only reads the diagnosis the console already runs and
+opens or closes an alert from it. The fix (renew the lease, or set the static address) stays the operator's existing one-click
+action on the diagnosis. Scope is the IP-assignment findings; a disconnected adapter is the separate "No network link" finding and
+is not folded into this alert, so the cause a tech sees is the right one.
+
 ## D181. The drawer-link addresses are a console-managed fleet list, seeded 172.23.0.1/24, not a hard-coded constant (2026-12-04)
 
 **Decision.** The fixed addresses a cabinet's drawer adapter sits on are now a console-managed list, held in the settings table under
