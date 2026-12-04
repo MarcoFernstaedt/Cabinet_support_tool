@@ -337,6 +337,41 @@ test("a cabinet's role is changed by an Admin with step-up", async () => {
   assert.equal((await call("PUT", `/api/admin/cabinets/${cabinetId}/role`, { role: "primary", stepUpToken: "A".repeat(43) }, bossCookie)).status, 400);
 });
 
+test("the USB power policy keeps USB selective suspend off by fleet default, with client and site exceptions; an Admin sets it, others cannot", async () => {
+  // With nothing set anywhere, the built-in fleet default applies: keep off.
+  assert.deepEqual((await call("GET", "/api/cabinets/" + cabinetId + "/usb-power", undefined, bossCookie)).body, { site: null, client: null, fleet: null, keepOff: true, source: "default" });
+
+  // An Admin allows it at the fleet level; the cabinet then resolves to the fleet value.
+  assert.equal((await call("PUT", "/api/settings/usb-power", { keepOff: false }, bossCookie)).body.keepOff, false);
+  assert.deepEqual((await call("GET", "/api/cabinets/" + cabinetId + "/usb-power", undefined, bossCookie)).body, { site: null, client: null, fleet: false, keepOff: false, source: "fleet" });
+
+  // A client exception keeps it off for that client; a site exception is more specific still.
+  assert.equal((await call("PUT", "/api/clients/" + clientId + "/usb-power", { keepOff: true }, bossCookie)).status, 200);
+  assert.equal((await call("GET", "/api/cabinets/" + cabinetId + "/usb-power", undefined, bossCookie)).body.source, "client");
+  assert.equal((await call("PUT", "/api/sites/" + siteId + "/usb-power", { keepOff: false }, bossCookie)).status, 200);
+  assert.deepEqual((await call("GET", "/api/cabinets/" + cabinetId + "/usb-power", undefined, bossCookie)).body, { site: false, client: true, fleet: false, keepOff: false, source: "site" });
+
+  // Clearing the site exception (null) falls back to the client's value again.
+  assert.equal((await call("PUT", "/api/sites/" + siteId + "/usb-power", { keepOff: null }, bossCookie)).status, 200);
+  assert.equal((await call("GET", "/api/cabinets/" + cabinetId + "/usb-power", undefined, bossCookie)).body.source, "client");
+
+  // A non-Admin cannot change it, and a malformed body is refused by the schema.
+  const t2 = await account("tier2");
+  const t2Cookie = await signIn(t2);
+  assert.equal((await call("PUT", "/api/settings/usb-power", { keepOff: true }, t2Cookie)).status, 403);
+  assert.equal((await call("GET", "/api/settings/usb-power", undefined, t2Cookie)).status, 200, "Tier 1 and up may read it");
+  assert.equal((await call("PUT", "/api/settings/usb-power", { keepOff: "yes" }, bossCookie)).status, 400);
+  assert.equal((await call("PUT", "/api/clients/" + randomUUID() + "/usb-power", { keepOff: true }, bossCookie)).body.error, "not_found");
+
+  // The change is audited.
+  assert.ok(((await call("GET", "/api/admin/audit?action=power.usb_suspend", undefined, bossCookie)).body as any[]).some(a => a.action === "power.usb_suspend"));
+
+  // Put the fleet and client back to the default so later tests see a clean slate.
+  await call("PUT", "/api/settings/usb-power", { keepOff: null }, bossCookie);
+  await call("PUT", "/api/clients/" + clientId + "/usb-power", { keepOff: null }, bossCookie);
+  assert.deepEqual((await call("GET", "/api/settings/usb-power", undefined, bossCookie)).body, { fleet: null, keepOff: true, source: "default" });
+});
+
 test("an Admin renames a cabinet with step-up, so its name can match the PC's host name; a duplicate at the site, a bad name, a stranger and a non-Admin are refused", async () => {
   // A second cabinet at the same site, to prove the per-site unique name is enforced.
   const other = randomUUID();

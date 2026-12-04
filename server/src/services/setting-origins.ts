@@ -12,6 +12,7 @@ import { sitePolicy } from "./firewall-policy.js";
 import { siteClockTolerance, siteTimeZone } from "./time.js";
 import { checkStoredUsbPolicy } from "./usb-policy.js";
 import { usbPolicyLevels } from "./usb-store.js";
+import { usbPowerForCabinet } from "./power-policy.js";
 import { watchLevels } from "./watched-services.js";
 
 /** A level a setting can be set at. Not every setting has every level; `automatic` and `none` are what applies when no level sets it. */
@@ -20,7 +21,7 @@ export type OriginSource = OriginLevel | "default" | "automatic" | "none";
 
 /** The settings with a parent scope, in the order the console lists them. A setting added with a parent scope belongs here. */
 export const ORIGIN_SETTINGS = ["firewallPolicy", "networkBaseline", "timeZone", "clockTolerance", "syncPorts", "scannerUse", "scannerIds", "watchedServices", "approvedApps",
-  "usbWatch", "configBaseline"] as const;
+  "usbWatch", "usbSuspendOff", "configBaseline"] as const;
 export type OriginSetting = (typeof ORIGIN_SETTINGS)[number];
 
 export interface SettingOrigin {
@@ -94,6 +95,12 @@ export async function settingOrigins(db: Queryable, cabinetId: string): Promise<
   const usbValid = usbSet.filter(l => checkStoredUsbPolicy(l.stored).ok).map(l => l.level as OriginLevel);
   out.push({ setting: "usbWatch", source: inOrder(FOUR, usbValid)[0] ?? "none", setAt: inOrder(FOUR, usbSet.map(l => l.level as OriginLevel)),
     rejected: inOrder(FOUR, usbSet.filter(l => !checkStoredUsbPolicy(l.stored).ok).map(l => l.level as OriginLevel)), count: usbValid.length });
+
+  // The USB power policy keeps Windows' USB selective suspend off, set for the fleet with client and site exceptions; with nothing set
+  // anywhere the built-in fleet default (keep off) applies. The most specific level with a value wins.
+  const usbPower = await usbPowerForCabinet(db, cabinetId);
+  out.push({ setting: "usbSuspendOff", source: usbPower.source,
+    setAt: present({ site: usbPower.site, client: usbPower.client, fleet: usbPower.fleet }), rejected: [], count: null });
 
   // The configuration baseline layers: every approved baseline from the fleet's ("global") down to the cabinet's own applies, the most
   // specific winning item by item. The source is the most specific level with an approved baseline; a role or model baseline is below the client's.

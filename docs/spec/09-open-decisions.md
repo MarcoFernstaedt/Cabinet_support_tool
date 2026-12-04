@@ -360,6 +360,25 @@ The product owner asked that the scanner's hardware IDs and the sync ports be se
   - Cabinets still accept only a private address on their own network, and only the ports these settings list for the sync cabinet.
 - **Not made dynamic:** the platform server's address and port, and the TCP ports allowed for tests to other targets. They stay in the cabinet's local configuration. The first is how a cabinet finds the server at all. The second is the spec's guard against using tests to scan a client's network; only the sync cabinet's ports were relaxed, by the earlier client decision.
 
+## USB power policy (built; follow-ups to confirm)
+
+A USB power policy is built on `main` (decision-log D179). It records whether Windows' **USB selective suspend** must be kept off,
+set at the fleet, a client or a site, the most specific level winning, with a built-in fleet default of "keep off" when nothing is set
+anywhere. It reuses the already-approved `power.status` (reads the setting) and `power.set` (turns it off, `powercfg.exe`); no new agent
+operation was added. The cabinet view's Power panel shows the policy beside the live reading and the existing one-click turn-off applies
+it. Still to confirm:
+
+1. **Enforcement model.** Today the policy is the expected value shown beside the live reading, applied by hand with the existing
+   one-click turn-off (the section 5.1 "expected vs current, with Apply" model). Whether the agent should also correct a cabinet
+   automatically — issue `power.set` on its own when a cabinet reports USB selective suspend on under a keep-off policy — is left open.
+   That would be a new broker/monitor loop; the owner chose hand-applied for firewall policy drift (section 12), so hand-applied is the
+   default here too until the owner says otherwise.
+2. **Per-device "allow the computer to turn off this device" toggle.** Section 5.5 also lists the per-device power-management checkbox
+   (Device Manager → device → Power Management). The agent reads it per device today but has no operation to change it, so turning it off
+   per device is a follow-up agent build (a new fixed operation, schema and Windows-CI test), not part of this policy.
+3. **Fleet default.** The built-in default is "keep off" fleet-wide (USB selective suspend is a recurring cause of scanner and
+   peripheral drops). Confirm that default, or set it to "allowed" with keep-off only where a client or site asks for it.
+
 ## Load test (done; repeat before going wide)
 
 The build plan asks for a load test of the agent API with 8,000 simulated agents polling before going wide. `server/test/load/agents.ts` does it with real certificates, held long polls, heartbeats, events and command round trips.
