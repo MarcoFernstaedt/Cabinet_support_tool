@@ -35,6 +35,30 @@ off this device" toggle; the agent has no operation to set that yet (it only rea
 build. Whether the policy should also be enforced automatically (a correction issued when a cabinet reports suspend on under a
 keep-off policy), rather than applied by hand, is left open there too.
 
+## D178. A cabinet can be renamed to match its PC's Windows host name, from the cabinet view (2026-12-04)
+
+**Decision.** An Admin can now rename a cabinet from the cabinet view (`PUT /api/admin/cabinets/:id/name`, Admin-only, with a
+transaction-bound step-up token for the new `cabinet.rename` action, audited with the previous name). The write goes through
+`renameCabinet()` in `cabinets.ts`, the table's owner (D127), which already existed for cabinet replacement; the admin wrapper
+`setCabinetName()` reuses it and maps the per-site unique-name collision to a `name_taken` refusal. The body reuses the
+existing `name-change` contract schema (1–128 characters, no control characters or angle brackets). The cabinet view shows the
+PC's reported Windows host name as a first-class line under the heading, flags when it does not match the cabinet name
+(compared without case), and the Details panel offers an Admin a one-click "Use the PC name" that fills the reported host name
+into the rename field.
+
+**Why.** The support team identifies a cabinet by the PC's Windows host name when working on it one at a time, and their
+convention is that the cabinet name *is* the PC name. Until now a cabinet's name was fixed at enrollment with no way to change
+it afterwards (only replacement freed a name), and the reported host name was buried in a Details row, so a cabinet whose name
+had drifted from its PC name could not be put right and was hard to recognise. Surfacing the host name and allowing the rename
+makes the convention visible and enforceable.
+
+**Scope.** Display and rename only. The cabinet view already existed and is dense and desktop-only; this adds the host-name
+line, the mismatch flag and the rename control, and changes no other behaviour. The rename is Admin + step-up to match the
+adjacent role change (`cabinet.role`), which is the closest existing inline admin edit on the same panel; like that edit it is
+covered by a server-route test (`admin.test.ts`) rather than a separate browser test. Renaming is a label change only: the
+cabinet is keyed by id everywhere, and the per-site unique-name constraint (`cabinets_site_id_name_key`) still holds, so a name
+already used by another cabinet at the same site is refused.
+
 ## D177. A software-library package declares the Windows versions it is for; a cabinet on another Windows is left out of a rollout, never failed (2026-12-03)
 
 **Decision.** Every software-library package now carries a non-empty set of the Windows versions it supports — a subset of

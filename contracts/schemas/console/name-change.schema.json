@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/name-change.schema.json",
   "title": "name-change",
-  "description": "Creates or renames a client or site.",
+  "description": "Creates or renames a client, a site or a cabinet.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
