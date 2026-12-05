@@ -12,6 +12,7 @@ import { SiteClockTolerance, SiteFirewallPolicy, SiteNetwork, SiteTimeZone, Watc
 import { CabinetSyncLine, SiteSync } from "../../components/SyncCabinets";
 import { zoneName, type CabinetTime } from "./Time";
 import { Link } from "../../lib/router";
+import { Enforcement } from "./Enforcement";
 import type { CabinetDetail } from "./CabinetPage";
 
 interface CabinetPolicy { policy: Policy; source: "site" | "client" | "fleet"; reported: Record<"domain" | "private" | "public", boolean> | null; differs: boolean | null; readOnly: boolean | null }
@@ -176,6 +177,7 @@ export function Standards({ cabinet, onChanged }: { cabinet: CabinetDetail; onCh
   });
   const current = lines.find(l => l.key === open) ?? null;
   return (
+    <>
     <section className="panel" aria-labelledby="standards-heading">
       <h2 id="standards-heading">Standards for {cabinet.name}</h2>
       <table className="table clickable">
@@ -192,6 +194,8 @@ export function Standards({ cabinet, onChanged }: { cabinet: CabinetDetail; onCh
         {" "}<button className="btn small" onClick={reloadAll}>Try again</button></p>}
       <StandardDialog line={current} onClose={() => { setOpen(null); reloadAll(); }} />
     </section>
+    <Enforcement cabinetId={cabinet.id} onChanged={onChanged} />
+    </>
   );
 }
 

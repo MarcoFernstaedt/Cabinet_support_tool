@@ -1510,6 +1510,20 @@ export interface DrawerAddresses {
 }
 
 /**
+ * Sets one enforceable standard's mode at a scope (fleet, client, site or cabinet): "hold" has the agent put the setting back to its desired value, "observe" shows drift and alerts but changes nothing, null removes this scope's override so the level above (ultimately the built-in hold) applies again. An Admin. The category and scope are in the URL path; this is the body.
+ */
+export interface EnforcementMode {
+  /**
+   * Which enforceable standard. Network is deliberately not a value: no network standard is ever enforced.
+   */
+  category: "services.watched" | "services.disabled" | "firewall.policy" | "usb.suspendOff";
+  /**
+   * hold: the agent puts it back. observe: only watch and alert. null: remove this scope's override.
+   */
+  mode: "hold" | "observe" | null;
+}
+
+/**
  * Error trends (query string): the cabinets and events per day over the last 30 days for each issue type and each unrecognized error, marked new or rising. Filter by client, by mark, or to the unrecognized errors only.
  */
 export interface ErrorTrendQuery {
