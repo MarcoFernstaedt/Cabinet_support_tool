@@ -1588,6 +1588,17 @@ export interface DrawerAddresses {
 }
 
 /**
+ * Which cabinets to assemble enforcement policies for, ready to sign (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): one cabinet, a site's cabinets, a client's cabinets, or the whole fleet. The server resolves each cabinet's policy and stamps the exact bytes for any whose policy has drifted from the one in force. Admin only. A fleet-wide run over a very large fleet is a maintenance operation; scope it per client or site where the fleet is large.
+ */
+export interface EnforcementAssemble {
+  level: "fleet" | "client" | "site" | "cabinet";
+  /**
+   * The client, site or cabinet id; null for the fleet.
+   */
+  id: string | null;
+}
+
+/**
  * Sets one enforceable standard's mode at a scope (fleet, client, site or cabinet): "hold" has the agent put the setting back to its desired value, "observe" shows drift and alerts but changes nothing, null removes this scope's override so the level above (ultimately the built-in hold) applies again. An Admin. The category and scope are in the URL path; this is the body.
  */
 export interface EnforcementMode {
@@ -1599,6 +1610,21 @@ export interface EnforcementMode {
    * hold: the agent puts it back. observe: only watch and alert. null: remove this scope's override.
    */
   mode: "hold" | "observe" | null;
+}
+
+/**
+ * An Admin's signature for one cabinet's enforcement policy (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): the signature Sign-EnforcementPolicy.ps1 made over the exact document the server stamped for this cabinet and revision. The server checks it over those exact bytes, with a key the agents hold, before the policy goes into force. No step-up code: the signature is the Admin's confirmation, made on their own computer.
+ */
+export interface EnforcementSign {
+  /**
+   * The cabinet whose policy this signs; checked against the address.
+   */
+  cabinetId: string;
+  /**
+   * The policy revision the signature is for, as the server stamped it and offered it for signing.
+   */
+  revision: string;
+  signature: EnforcementPolicySignature;
 }
 
 /**

@@ -14,6 +14,7 @@ import { ListSigningKeys } from "../services/approved-list-signing.js";
 import { clientScanner, setClientScanner } from "../services/client-scanner.js";
 import { setWatched, watchLevels, type WatchLevel } from "../services/watched-services.js";
 import { disabledFleet, disabledForScope, disabledLevels, disabledRole, setDisabled, setDisabledRole, type DisableLevel } from "../services/disabled-services.js";
+import { assembleEnforcement, discardPendingEnforcement, enforcementPendingCount, enforcementSigningStatus, enforcementToSign, signEnforcement, type AssembleTarget } from "../services/enforcement-signing.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
@@ -234,5 +235,43 @@ export async function serviceRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     const scope = id(request);
     await setApprovedApps(o.pool, u, "cabinet", scope, b.entries ?? null, b.stepUpToken, appsConfirmed(b, "cabinet", scope), signing);
     return cabinetApps(scope);
+  });
+
+  // The enforcement-policy signing flow (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): the server stamps each changed
+  // cabinet's exact bytes (assemble), an Admin signs the batch on their own computer and uploads each signature, and a verified
+  // signature puts the policy in force. The policy a cabinet holds is per-cabinet and Admin-signed, not server-signed, so a hijacked
+  // server cannot mint a privileged auto-action. Reuses the same list-signing keys as the approved list.
+  app.post("/api/admin/enforcement/assemble", async request => {
+    const u = await o.guards.role(request, "admin");
+    const b = consoleBodies.enforcementAssemble.parse(request.body);
+    if (b.level !== "fleet" && !b.id) throw new Refused("invalid_request", 400, `the ${b.level} id is required`);
+    const target: AssembleTarget = b.level === "fleet" ? { level: "fleet" } : { level: b.level, id: b.id! };
+    return assembleEnforcement(o.pool, u, target);
+  });
+
+  app.get("/api/admin/enforcement/to-sign", async request => {
+    await o.guards.role(request, "admin");
+    const limit = Number((request.query as { limit?: string } | undefined)?.limit);
+    const policies = await enforcementToSign(o.pool, Number.isFinite(limit) && limit > 0 ? limit : undefined);
+    return { policies, pending: await enforcementPendingCount(o.pool), ...signingState };
+  });
+
+  app.get("/api/cabinets/:id/enforcement", async request => {
+    await o.guards.role(request, "tier1");
+    return { ...(await enforcementSigningStatus(o.pool, id(request))), ...signingState };
+  });
+
+  app.post("/api/cabinets/:id/enforcement/signature", async request => {
+    const u = await o.guards.role(request, "admin");
+    const b = consoleBodies.enforcementSign.parse(request.body);
+    const scope = id(request);
+    if (b.cabinetId.toLowerCase() !== scope) throw new Refused("invalid_request", 400, "the body names another cabinet than the address");
+    return signEnforcement(o.pool, u, scope, b.revision, b.signature, signing);
+  });
+
+  app.post("/api/cabinets/:id/enforcement/discard", async request => {
+    const u = await o.guards.role(request, "admin");
+    await discardPendingEnforcement(o.pool, u, id(request));
+    return { ok: true };
   });
 }

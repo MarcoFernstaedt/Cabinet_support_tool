@@ -9,6 +9,7 @@ import { isCanonicalIpv4, linkUnassigned } from "./sync-cabinets.js";
 import { effectiveScanner } from "./device-settings.js";
 import { effectiveWatched } from "./watched-services.js";
 import { rawEntry, resolveLevels, type ApprovedAppEntry, type SignedList } from "./approved-apps.js";
+import type { SignedEnforcement } from "./enforcement-signing.js";
 import { isPrivateIpv4, parseJson } from "./settings.js";
 import { noteRevocation, REVOCATION_CHANNEL } from "../agent-api/revocations.js";
 import { raiseSecurityAlert } from "./security.js";
@@ -61,6 +62,8 @@ export interface HeartbeatOutcome {
   scannerUsed: boolean;
   /** The same list as an Admin signed it, when it is signed (the agent checks it against its own list-signing key). */
   approvedSigned: SignedList | null;
+  /** The cabinet's enforcement policy as an Admin signed it, when one is in force (the broker checks it against its compiled-in keys). */
+  enforcementSigned: SignedEnforcement | null;
 }
 
 /**
@@ -74,7 +77,8 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
   // The settings columns are named ks, ss, … here, which the data layer does not parse as JSON, so they are parsed below.
   const r = (await db.query<{ was_offline: number; offline_open: number; firewall_changed: number; prev_uptime: string | null; prev_at: Date | null; time_check: number;
     ks: string | null; ss: string | null; cs: string | null; fs: string | null; kw: string | null; sw: string | null; cw: string | null; fw: string | null; rw: string | null;
-    ka: string | null; sa: string | null; ca: string | null; fa: string | null; scanner_used: boolean | number | null }>(
+    ka: string | null; sa: string | null; ca: string | null; fa: string | null; scanner_used: boolean | number | null;
+    ep_doc: string | null; ep_sig: string | null }>(
     // No table variable: on SQL Server each one declared by an ad-hoc batch is created in tempdb, and at 10,000 cabinets those creations
     // queued on tempdb's metadata pages. The previous values are read into scalar variables under an update lock instead, in one short
     // transaction (TRY/CATCH, not XACT_ABORT, so nothing is left set on the pooled connection).
@@ -102,7 +106,7 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
      END CATCH;
      -- Whether an offline alert is open, so the heartbeat after a silence resolves it only when there is one to resolve.
      SELECT r.was_offline, CAST(CASE WHEN r.was_offline = 1 AND EXISTS (SELECT 1 FROM alerts WITH (FORCESEEK) WHERE cabinet_id = $1 AND issue_type_id = $13 AND state <> 'resolved') THEN 1 ELSE 0 END AS bit) AS offline_open,
-            r.firewall_changed, r.prev_uptime, r.prev_at, r.time_check, x.ks, x.ss, x.cs, x.fs, x.kw, x.sw, x.cw, x.fw, x.rw, x.ka, x.sa, x.ca, x.fa, x.scanner_used
+            r.firewall_changed, r.prev_uptime, r.prev_at, r.time_check, x.ks, x.ss, x.cs, x.fs, x.kw, x.sw, x.cw, x.fw, x.rw, x.ka, x.sa, x.ca, x.fa, x.scanner_used, x.ep_doc, x.ep_sig
        FROM (SELECT CAST(CASE WHEN @hb IS NULL OR @hb < DATEADD(second, -$6, SYSUTCDATETIME()) THEN 1 ELSE 0 END AS bit) AS was_offline,
                     CAST(CASE WHEN CAST($7 AS nvarchar(max)) IS NOT NULL AND @fw IS DISTINCT FROM CAST($7 AS nvarchar(max)) THEN 1 ELSE 0 END AS bit) AS firewall_changed,
                     @up AS prev_uptime, @upat AS prev_at,
@@ -119,8 +123,10 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
                 (SELECT TOP (1) [value] FROM settings WHERE [key] = 'services.watched') AS fw,
                 (SELECT TOP (1) [value] FROM settings WHERE [key] = CONCAT('services.watched.role.', k.role)) AS rw,
                 k.approved_apps AS ka, s.approved_apps AS sa, c.approved_apps AS ca,
-                (SELECT TOP (1) [value] FROM settings WHERE [key] = 'apps.approved') AS fa, c.fingerprint_scanner AS scanner_used
-           FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients c ON c.id = s.client_id WHERE k.id = $1) x;`,
+                (SELECT TOP (1) [value] FROM settings WHERE [key] = 'apps.approved') AS fa, c.fingerprint_scanner AS scanner_used,
+                ep.[document] AS ep_doc, ep.[signature] AS ep_sig
+           FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients c ON c.id = s.client_id
+                LEFT JOIN enforcement_policies ep ON ep.cabinet_id = k.id WHERE k.id = $1) x;`,
     [cabinetId, h.agentVersion, h.uptimeSeconds, h.readOnlyMode, h.clockSkewSeconds ?? null, OFFLINE_AFTER_MS / 1000,
      h.firewallProfiles ? JSON.stringify(h.firewallProfiles) : null, h.timeZoneId ?? null, CLOCK_TOLERANCE_SECONDS,
      h.health?.cpuPercent ?? null, h.health?.memoryUsedPercent ?? null, h.health?.diskFreePercent ?? null, ISSUE.offline,
@@ -146,7 +152,20 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
   return { wasOffline: !!r?.was_offline && !!r?.offline_open, firewallChanged: !!r?.firewall_changed, timeCheck: !!r?.time_check,
     // A client that uses no scanner sends no IDs either: there is nothing to look for.
     scannerIds: scannerUsed && scanner && scanner.length > 0 ? [...new Set(scanner)].slice(0, 16) : null, watched: watchedApproved, scannerUsed,
-    approved: (apps?.effective?.entries ?? []).map(rawEntry), approvedSigned: apps?.effective?.signed ?? null };
+    approved: (apps?.effective?.entries ?? []).map(rawEntry), approvedSigned: apps?.effective?.signed ?? null,
+    enforcementSigned: enforcementSignedFrom(r?.ep_doc, r?.ep_sig) };
+}
+
+/**
+ * The cabinet's signed enforcement policy for the heartbeat answer, from the enforcement_policies row: the document base64 and its
+ * signature, only when both are present (a policy is in force). The signature was checked when it was uploaded and the broker checks it
+ * again; a stored value that is not a well-formed signature object is treated as none, so a damaged row never fails the heartbeat.
+ */
+function enforcementSignedFrom(doc: unknown, sig: unknown): SignedEnforcement | null {
+  if (typeof doc !== "string" || doc.length === 0 || typeof sig !== "string") return null;
+  const signature = parseJson<Record<string, unknown>>(sig);
+  if (!signature || typeof signature !== "object" || Array.isArray(signature)) return null;
+  return { document: doc, signature: signature as unknown as SignedEnforcement["signature"] };
 }
 
 /**

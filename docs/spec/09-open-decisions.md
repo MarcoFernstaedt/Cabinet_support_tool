@@ -596,6 +596,40 @@ for the broker to honour in PR 5.
    team). Network stays observe-only — never auto-changed — so this is the PR 8 "capture-on-deploy baseline + drift/change alert"
    build, sequenced immediately after PR 5, not folded into it.
 
+**Open question raised during the PR 5 server build (2026-12-05): what unit does the Admin sign?** The approved-list pattern we are
+reusing signs a small number of **per-level** documents (one each for the fleet, a client, a site, a cabinet that overrides) and the
+heartbeat hands each cabinet whichever level is *in force* for it — one signature covers thousands of cabinets. But the enforcement
+policy modelled in `enforcement.ts` is **per-cabinet**: it resolves four standards (watched, disabled, firewall, USB), each possibly
+in force at a different level, plus the per-cabinet mode (hold/observe), role and sync-cabinet flag, into one document. Signed as
+modelled, that is **one Admin signature per cabinet — 8,000+ signatures, re-triggered whenever any governing default moves** (a single
+fleet firewall-default flip re-signs the whole fleet). That collides with the owner's "can't manually do each" and must be settled
+before the server assembly and the C# broker are built on it, since the choice decides the signed document's shape and how much
+resolution logic lives on the agent:
+  - **(A) Per-cabinet document, signed in one automated batch.** Faithful to the model already built (the committed
+    `enforcement-policy` schema is per-cabinet). The server resolves every cabinet's exact policy; the Admin signs the batch in a
+    single offline ceremony on their own computer (P-256 signing is microseconds each; the human approves the run once, not each
+    cabinet). All trusted resolution (conflict/sync-cabinet gating, most-specific-wins) stays on the server, and the broker only
+    verifies and applies — the smallest, most auditable agent. Cost: a fleet-wide change needs a re-sign run before it reaches any
+    cabinet (the old signed policy stays in force until then, exactly as the approved list behaves today — arguably a feature, since
+    it keeps a second person in the loop). **Builder's recommendation**, as it keeps the agent minimal and matches the owner's
+    delegation ("look into which is best and proceed") while setting the fleet default in one place.
+  - **(B) Per-level standard documents, broker resolves.** Sign each level's standard lists (a handful of documents, exactly like the
+    approved list); the cabinet receives the signed level-documents that apply to it and the **broker** combines them and applies the
+    conflict/sync-cabinet gating. Fewest signatures and no re-sign on scale. Cost: moves trusted resolution logic into the C# broker,
+    and the per-cabinet mode (hold/observe) overrides still need their own signed per-level documents — more agent logic and a larger
+    Windows-tested surface.
+  - **(C)** Something else the owner prefers.
+This is logged per the "stop and ask rather than guessing" rule; the committed schema assumed (A) and would be revised for (B).
+
+**Decided (2026-12-05): (A) per-cabinet document, signed in one automated batch.** The owner confirmed the builder's recommendation.
+The server resolves and writes each cabinet's exact policy bytes; an Admin signs the batch in a single offline ceremony on their own
+computer (the signing tool iterates — P-256 signing is microseconds each — and the human approves the run once). All trusted
+resolution stays on the server and the broker only verifies the signature against its compiled-in keys and applies, keeping the agent
+minimal. A fleet-wide change re-emits the affected cabinets' documents for the next signing run; until the Admin signs, each cabinet
+holds its last signed policy (same behaviour as the approved list, and it keeps a second person in the loop before a new standard is
+enforced). The committed per-cabinet `enforcement-policy` schema stands; PR 5 builds the server assembly and the batch signing tool
+(`agent/install/Sign-EnforcementPolicy.ps1`, mirroring `Sign-ApprovedList.ps1`) on it.
+
 ### Which standards need an authenticator code (decided)
 
 The cabinet's **Standards** tab lists every setting a cabinet is held to (firewall policy, network baseline, time zone, sync cabinet, scanner IDs, watched services, configuration baseline, and since F6.R5 approved programs and USB watch) with the standard, the level it comes from, and what the cabinet reports; a line opens a window with every level and the editors.
