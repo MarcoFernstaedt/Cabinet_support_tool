@@ -149,6 +149,12 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
   // before the watcher asked the list (which starts whatever it is told to watch) never starts it either.
   const approvedServices = new Set((apps?.effective?.entries ?? []).filter(e => e.kind === "service" && e.serviceName).map(e => e.serviceName!.toLowerCase()));
   const watchedApproved = watched.filter(name => approvedServices.has(name.toLowerCase()));
+  // The broker's acknowledged policy revision, so the console can see when a cabinet has not yet picked up a newly signed policy. Written
+  // only when it changed (an agent from 0.4.0 sends it with every heartbeat), so the hot path writes nothing while it is steady. A policy
+  // the agent holds was delivered from a signed row, so the row exists; a heartbeat with no row to update changes nothing.
+  if (typeof h.enforcement?.revision === "string")
+    await db.query("UPDATE enforcement_policies SET [acked_revision] = $2, [acked_at] = SYSUTCDATETIME() WHERE cabinet_id = $1 AND ([acked_revision] IS NULL OR [acked_revision] <> $2)",
+      [cabinetId, h.enforcement.revision]);
   return { wasOffline: !!r?.was_offline && !!r?.offline_open, firewallChanged: !!r?.firewall_changed, timeCheck: !!r?.time_check,
     // A client that uses no scanner sends no IDs either: there is nothing to look for.
     scannerIds: scannerUsed && scanner && scanner.length > 0 ? [...new Set(scanner)].slice(0, 16) : null, watched: watchedApproved, scannerUsed,

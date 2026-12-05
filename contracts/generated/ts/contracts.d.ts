@@ -3764,7 +3764,7 @@ export interface EventBatch {
 }
 
 /**
- * Agent-originated event: detected errors and changes (docs/spec/03-protocol.md). kind scanner comes from the fingerprint scanner watcher and carries the device and its state instead of a log record. kind service comes from the broker's service watcher; detail.fields carries service (its name), change (restarted, failing, recovered, missing, disabled) and, when known, errorCode. kind change is a system change the agent records as it happens, so it is known even if the cabinet later cannot boot: an update installed, a driver or service installed, software installed or removed, Windows starting or shutting down, a restart and who asked for it. It carries its log record like error. kind crash_dump is a small crash dump that appeared in %SystemRoot%\Minidump since the agent last looked; detail.fields carries dump (its file name), writtenAt and, when its header could be read, stopCode (0x and eight hex digits) and parameter1 to parameter4. kind short_uptime is a start that followed a run shorter than the agent's short-uptime limit (decision-log D20); detail.fields carries startedAt (the new start), previousStartedAt, ranSeconds and how the run ended (clean, requested, unexpected or unknown) and, for an unexpected end, its cause.
+ * Agent-originated event: detected errors and changes (docs/spec/03-protocol.md). kind scanner comes from the fingerprint scanner watcher and carries the device and its state instead of a log record. kind service comes from the broker's service watcher; detail.fields carries service (its name), change (restarted, failing, recovered, missing, disabled) and, when known, errorCode. kind change is a system change the agent records as it happens, so it is known even if the cabinet later cannot boot: an update installed, a driver or service installed, software installed or removed, Windows starting or shutting down, a restart and who asked for it. It carries its log record like error. kind crash_dump is a small crash dump that appeared in %SystemRoot%\Minidump since the agent last looked; detail.fields carries dump (its file name), writtenAt and, when its header could be read, stopCode (0x and eight hex digits) and parameter1 to parameter4. kind short_uptime is a start that followed a run shorter than the agent's short-uptime limit (decision-log D20); detail.fields carries startedAt (the new start), previousStartedAt, ranSeconds and how the run ended (clean, requested, unexpected or unknown) and, for an unexpected end, its cause. kind enforcement is the broker putting an enforced setting back (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"); detail.fields carries category (services.watched, services.disabled, firewall.policy or usb.suspendOff), the revision of the policy it enforced, and what it put back (e.g. the service, or the firewall profiles it reopened). The server records each correction and raises an alert when one category keeps drifting.
  */
 export interface Event {
   eventId: string;
@@ -3778,7 +3778,8 @@ export interface Event {
     | "service"
     | "change"
     | "crash_dump"
-    | "short_uptime";
+    | "short_uptime"
+    | "enforcement";
   /**
    * UTC time, ISO 8601, always ending in Z.
    */
@@ -3998,6 +3999,15 @@ export interface Heartbeat {
    */
   capabilityDigest?: string;
   capabilities?: AgentCapabilities;
+  /**
+   * The enforcement policy the broker currently holds and enforces (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"), so the server can see when a cabinet has not yet picked up a newly signed policy. Absent from agents before 0.4.0, and from an agent that holds none.
+   */
+  enforcement?: {
+    /**
+     * The revision of the signed policy the broker is enforcing now.
+     */
+    revision: string;
+  };
 }
 
 /**

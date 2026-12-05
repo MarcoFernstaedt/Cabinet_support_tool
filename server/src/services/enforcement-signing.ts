@@ -32,6 +32,8 @@ export interface EnforcementSigningStatus {
   signedRevision: string | null;
   /** The revision the server has stamped and is waiting for an Admin to sign, or null when the policy in force is current. */
   pendingRevision: string | null;
+  /** The revision the broker last reported it is enforcing, or null before it has acknowledged one: lets the console see a lag. */
+  ackedRevision: string | null;
   /** The revision the resolver computes right now: equal to signedRevision when nothing has drifted since it was signed. */
   currentRevision: string;
 }
@@ -182,7 +184,8 @@ export async function discardPendingEnforcement(pool: Pool, user: { userId: stri
 /** One cabinet's signing state for the console: what is in force, what is stamped, and what the resolver computes now. */
 export async function enforcementSigningStatus(db: Queryable, cabinetId: string): Promise<EnforcementSigningStatus> {
   const resolved = await enforcementPolicy(db, cabinetId); // throws not_found for a removed/unknown cabinet
-  const row = (await db.query<{ revision: string | null; pending_revision: string | null }>(
-    "SELECT [revision], [pending_revision] FROM enforcement_policies WHERE cabinet_id = $1", [cabinetId])).rows[0];
-  return { cabinetId, signedRevision: row?.revision ?? null, pendingRevision: row?.pending_revision ?? null, currentRevision: resolved.revision };
+  const row = (await db.query<{ revision: string | null; pending_revision: string | null; acked_revision: string | null }>(
+    "SELECT [revision], [pending_revision], [acked_revision] FROM enforcement_policies WHERE cabinet_id = $1", [cabinetId])).rows[0];
+  return { cabinetId, signedRevision: row?.revision ?? null, pendingRevision: row?.pending_revision ?? null,
+    ackedRevision: row?.acked_revision ?? null, currentRevision: resolved.revision };
 }

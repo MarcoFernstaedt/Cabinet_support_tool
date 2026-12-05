@@ -15,6 +15,7 @@ import { clientScanner, setClientScanner } from "../services/client-scanner.js";
 import { setWatched, watchLevels, type WatchLevel } from "../services/watched-services.js";
 import { disabledFleet, disabledForScope, disabledLevels, disabledRole, setDisabled, setDisabledRole, type DisableLevel } from "../services/disabled-services.js";
 import { assembleEnforcement, discardPendingEnforcement, enforcementPendingCount, enforcementSigningStatus, enforcementToSign, signEnforcement, type AssembleTarget } from "../services/enforcement-signing.js";
+import { cabinetCorrections } from "../services/enforcement-corrections.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
@@ -258,7 +259,8 @@ export async function serviceRoutes(app: FastifyInstance, o: ConsoleApiOptions &
 
   app.get("/api/cabinets/:id/enforcement", async request => {
     await o.guards.role(request, "tier1");
-    return { ...(await enforcementSigningStatus(o.pool, id(request))), ...signingState };
+    const cabinetId = id(request);
+    return { ...(await enforcementSigningStatus(o.pool, cabinetId)), corrections: await cabinetCorrections(o.pool, cabinetId), ...signingState };
   });
 
   app.post("/api/cabinets/:id/enforcement/signature", async request => {

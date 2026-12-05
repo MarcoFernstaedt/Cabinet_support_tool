@@ -79,6 +79,18 @@
     "capabilities": {
       "description": "The full capability report, sent only after the server asked for it (heartbeat-response capabilitiesWanted). The server recomputes its digest and keeps it only when it matches capabilityDigest.",
       "$ref": "../common.schema.json#/$defs/agentCapabilities"
+    },
+    "enforcement": {
+      "description": "The enforcement policy the broker currently holds and enforces (docs/spec/09-open-decisions.md \"Enforcement engine (§5.4)\"), so the server can see when a cabinet has not yet picked up a newly signed policy. Absent from agents before 0.4.0, and from an agent that holds none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision"],
+      "properties": {
+        "revision": {
+          "description": "The revision of the signed policy the broker is enforcing now.",
+          "$ref": "../common.schema.json#/$defs/sha256"
+        }
+      }
     }
   },
   "required": [
