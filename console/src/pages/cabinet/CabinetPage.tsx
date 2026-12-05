@@ -247,7 +247,7 @@ function NameChange({ cabinet, onChanged }: { cabinet: CabinetDetail; onChanged:
       {trimmed.length > 0 && trimmed !== cabinet.name && <button className="btn small primary" onClick={() => step.ask("cabinet.rename", cabinet.id,
         <p>Rename <strong>{cabinet.name}</strong> to <strong>{trimmed}</strong>.</p>,
         async t => { await api("PUT", `/api/admin/cabinets/${cabinet.id}/name`, { name: trimmed, stepUpToken: t }); onChanged(); }, { name: trimmed })}>Save name</button>}
-      {host && name !== host && hostNameDiffers(cabinet) && <button className="btn small" onClick={() => setName(host)}>Use the PC name ({host})</button>}
+      {host && name !== host && hostNameDiffers(cabinet) && <button className="btn small wraps" onClick={() => setName(host)}>Use the PC name ({host})</button>}
       {step.dialog}
     </span>
   );
