@@ -520,6 +520,84 @@ export interface ApprovedList {
 }
 
 /**
+ * The detached signature over an enforcement-policy document's exact bytes: ECDSA P-256 over the SHA-256 of the document, DER-encoded, made with the Admin's list-signing key on the Admin's own computer. keyId names which of the agent's compiled-in list keys made it (the SHA-256 of that key's SubjectPublicKeyInfo). The same shape and keys as the approved-list signature, but the product field in the signed document keeps the two from ever being confused: a signature over an approved list cannot verify as an enforcement policy.
+ */
+export interface EnforcementPolicySignature {
+  /**
+   * Lower-case hex SHA-256 digest.
+   */
+  keyId: string;
+  algorithm: "ecdsa-p256-sha256";
+  /**
+   * Base64 of the DER-encoded ECDSA signature (at most 72 bytes).
+   */
+  signature: string;
+}
+
+/**
+ * One cabinet's enforcement policy as an Admin signs it (docs/spec/09-open-decisions.md, "Enforcement engine (§5.4)"). The server resolves the cabinet's enforceable standards and writes these exact bytes; an Admin signs them on their own computer with the list-signing key (the same key and ceremony as the approved list), and the cabinet's broker checks the signature against the keys compiled into the agent before it holds anything. The broker then enforces the items under mode "hold" even when it cannot reach the server, from the last document it stored. The product field keeps this signature from ever being mistaken for an approved list or a release. Identity (a rename) is not carried: the revision is a stable hash of what decides behaviour.
+ */
+export interface EnforcementPolicy {
+  product: "mashura-enforcement-policy";
+  /**
+   * The cabinet this policy is for; the agent applies it only to itself.
+   */
+  cabinetId: string;
+  /**
+   * The cabinet's role when the policy was issued.
+   */
+  role: "sync" | "satellite" | "standalone";
+  /**
+   * True when the role is sync: the broker never applies a kept-disabled list on a sync cabinet (the safeguard).
+   */
+  syncCabinet: boolean;
+  /**
+   * A stable SHA-256 over everything that decides behaviour (the held items, role, syncCabinet and conflicts). The agent acknowledges this revision, so it can never hold one policy while another is in force.
+   */
+  revision: string;
+  /**
+   * When the server assembled the policy for signing.
+   */
+  issuedAt: string;
+  /**
+   * The enforceable standards, each with its mode and desired value. Network is never here (no network standard is enforced).
+   *
+   * @maxItems 4
+   */
+  items: (
+    | {
+        category?: "services.watched" | "services.disabled";
+        mode?: "hold" | "observe";
+        /**
+         * The service key names kept running (services.watched) or kept disabled (services.disabled).
+         *
+         * @maxItems 16
+         */
+        desired?: string[];
+      }
+    | {
+        category?: "firewall.policy";
+        mode?: "hold" | "observe";
+        desired?: FirewallProfileSwitches;
+      }
+    | {
+        category?: "usb.suspendOff";
+        mode?: "hold" | "observe";
+        /**
+         * True when USB selective suspend is held off.
+         */
+        desired?: boolean;
+      }
+  )[];
+  /**
+   * Service key names that are both kept running and kept disabled: a contradiction the broker never enforces either way.
+   *
+   * @maxItems 16
+   */
+  conflicts: string[];
+}
+
+/**
  * What an agent release must be signed with, compiled into the agent (docs/spec/07-upgrade-channel.md): the public half of the release signing key, with room for one future key while the key is changed, and the code-signing publisher whose Authenticode signature every agent binary must carry. A publisher is trusted only when its certificate's common name and organization match exactly and its chain ends at the pinned root. Only a signed agent upgrade can change the agent's copy. An empty list means this build accepts no upgrades, and checks its own files against no one.
  */
 export interface UpgradeKeys {
@@ -3814,6 +3892,16 @@ export interface HeartbeatResponse {
       document: string;
       signature: ApprovedListSignature;
     };
+  };
+  /**
+   * This cabinet's enforcement policy as an Admin signed it (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): base64 of the signed document's exact bytes and the detached signature over them. The broker holds the items under mode "hold" only once the signature verifies against a key compiled into the agent, and keeps enforcing from the stored document even when it cannot reach the server. Sent only to agents from 0.4.0 on, since the answer's contract is closed and an older agent would refuse a field it does not know.
+   */
+  enforcement?: {
+    /**
+     * Base64 of the enforcement-policy document's exact bytes (at most 16 KB).
+     */
+    document: string;
+    signature: EnforcementPolicySignature;
   };
   /**
    * Server-directed pacing. The server raises these under load or for cabinets on poor links; the agent clamps them to the given ranges and uses its defaults when absent.

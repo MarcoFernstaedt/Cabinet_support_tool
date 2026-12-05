@@ -99,6 +99,8 @@ import type {
   ApprovedList,
   ApprovedListKeys,
   ApprovedListSignature,
+  EnforcementPolicy,
+  EnforcementPolicySignature,
   UpgradeManifest,
   UpgradeSignature,
   UpgradeStatus,
@@ -205,6 +207,12 @@ export const approvedListFiles = {
   document: validator<ApprovedList>("approved-list", ref("agent/approved-list.schema.json")),
   signature: validator<ApprovedListSignature>("approved-list-signature", ref("agent/approved-list-signature.schema.json")),
   keys: validator<ApprovedListKeys>("approved-list-keys", ref("agent/approved-list-keys.schema.json")),
+} as const;
+
+/** The signed enforcement policy (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"), checked against the same list-signing keys as the approved list. */
+export const enforcementPolicyFiles = {
+  document: validator<EnforcementPolicy>("enforcement-policy", ref("agent/enforcement-policy.schema.json")),
+  signature: validator<EnforcementPolicySignature>("enforcement-policy-signature", ref("agent/enforcement-policy-signature.schema.json")),
 } as const;
 
 /** Diagnostic modules (docs/spec/18-built-designs.md §2): server data, checked again by server/src/diagnose/module.ts. */

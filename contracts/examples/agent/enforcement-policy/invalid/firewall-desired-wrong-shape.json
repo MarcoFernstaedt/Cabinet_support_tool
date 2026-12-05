@@ -1,0 +1,16 @@
+{
+  "product": "mashura-enforcement-policy",
+  "cabinetId": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+  "role": "satellite",
+  "syncCabinet": false,
+  "revision": "9b74c9897bac770ffc029102a200c5de1cb9d5f6b2f3d2b2f5e8a1c0d3e4f5a6",
+  "issuedAt": "2026-12-05T09:30:00.000Z",
+  "items": [
+    {
+      "category": "firewall.policy",
+      "mode": "hold",
+      "desired": ["MashuraAgent"]
+    }
+  ],
+  "conflicts": []
+}
