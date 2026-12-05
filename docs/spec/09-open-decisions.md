@@ -574,12 +574,27 @@ share a revision. The kept-disabled
 safeguards already resolved (never on a sync cabinet; a service that is both kept-running and kept-disabled is a conflict) ride along
 for the broker to honour in PR 5.
 
-**Open parameters still to pin before PR 5's agent build (not blocking PR 4).**
-1. The age after which a *change* (as opposed to a put-back) is no longer enforced — §5.4 left this undefined. Proposed default: 14
-   days from the policy revision's issue, put-backs always continuing. Confirm the value.
-2. Whether a dedicated **role-level** kept-disabled list is wanted (watched-running already has one from the role baseline). Proposed:
-   add it in PR 5 mirroring `services.watched.role.<role>`, so "SQL disabled on satellites" is a role standard, not a per-site setting.
-3. The **handover** hold's exact mechanics (both agents acknowledging a durable hold before role-sensitive changes) — designed in PR 5.
+**Open parameters — confirmed with the owner (2026-12-05), PR 5's agent build proceeds on these.**
+1. **No change-age cutoff.** The agent always enforces the current desired state, however old the change; there is no staleness
+   window. The owner's words: a standing standard (e.g. the fleet firewall-off default, or a client whose firewall must be *on*)
+   "could always be like that unless we change it and [the] agent should enforce it". The put-back/change distinction is therefore
+   not built: the broker holds whatever the current signed policy says. **The agent enforces even when it cannot reach the server**
+   (§5.4's "even offline"): it holds from the last signed policy document it stored, with no server round trip, so a cabinet that
+   loses contact keeps its standards. This is why the policy is a *signed, self-contained document* the broker can trust on its own.
+2. **Yes, a role-level kept-disabled list.** PR 5 adds `services.disabled.role.<role>` mirroring `services.watched.role.<role>`, so
+   "SQL disabled on satellites" is one fleet-level standard, editable per client/site/cabinet where a cabinet needs it running
+   instead (the conflict and sync-cabinet safeguards still apply). The owner wants the fleet default set in one place and narrowed
+   as needed: some cabinets keep a service running, others disabled.
+3. **Rollout mode: Hold immediately.** When enforcement first reaches a cabinet already in service, each enforceable standard starts
+   in **Hold** (the recorded default), not an Observe-first rollout — the fleet is 8,000+ cabinets and cannot be promoted by hand.
+   Observe stays available per scope (fleet/client/site/cabinet) for anything the owner wants to watch rather than hold.
+4. **Handover hold — deferred to a follow-up PR (PR 5b).** The old/new-agent durable-hold mechanics are still underspecified; PR 5
+   ships the testable core (broker put-back for the four categories, revision acknowledgement, signature verification, offline
+   enforcement, and the server-side correction recording + repeated-correction alert) and the handover hold follows once designed.
+5. **Capture-on-deploy stays PR 8 (next).** The owner also wants, when enforcement first reaches an *existing* cabinet, its current
+   network/DNS/IP setup captured as the baseline with an alert on later change (to revert, edit config, or work with the client's
+   team). Network stays observe-only — never auto-changed — so this is the PR 8 "capture-on-deploy baseline + drift/change alert"
+   build, sequenced immediately after PR 5, not folded into it.
 
 ### Which standards need an authenticator code (decided)
 

@@ -13,7 +13,7 @@ import { serviceEntryChecks } from "../services/approved-apps-match.js";
 import { ListSigningKeys } from "../services/approved-list-signing.js";
 import { clientScanner, setClientScanner } from "../services/client-scanner.js";
 import { setWatched, watchLevels, type WatchLevel } from "../services/watched-services.js";
-import { disabledFleet, disabledForScope, disabledLevels, setDisabled, type DisableLevel } from "../services/disabled-services.js";
+import { disabledFleet, disabledForScope, disabledLevels, disabledRole, setDisabled, setDisabledRole, type DisableLevel } from "../services/disabled-services.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
@@ -122,6 +122,20 @@ export async function serviceRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     const u = await o.guards.role(request, "admin");
     const b = consoleBodies.disabledServices.parse(request.body);
     await setDisabled(o.pool, u.userId, "fleet", "fleet", b.names ?? null);
+    return { ok: true };
+  });
+
+  // The role-level kept-disabled list (services.disabled.role.<role>): the fleet-wide-but-role-scoped default, Admin only. The role name
+  // is validated in the service (sync, satellite or standalone); anything else is a 404 on read, a 400 on write.
+  app.get<{ Params: { role: string } }>("/api/admin/disabled-services/role/:role", async request => {
+    await o.guards.role(request, "tier1");
+    return disabledRole(o.pool, request.params.role);
+  });
+
+  app.put<{ Params: { role: string } }>("/api/admin/disabled-services/role/:role", async request => {
+    const u = await o.guards.role(request, "admin");
+    const b = consoleBodies.disabledServices.parse(request.body);
+    await setDisabledRole(o.pool, u.userId, request.params.role, b.names ?? null);
     return { ok: true };
   });
 
