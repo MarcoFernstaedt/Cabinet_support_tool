@@ -562,12 +562,15 @@ specifics ("look into which is best and proceed") and asked to test the agent on
 Windows-tested PR 5 serves that intent. The agent's C# and the DB-backed suite cannot be built or run in the build container either,
 so the agent half is isolated to the PR that is tested on Windows regardless.
 
-**The desired-state model (PR 4).** `enforcement.ts` resolves, per cabinet, the enforceable standards from the resolvers already in
-`setting-origins.ts` — kept-running services, kept-disabled services, the firewall policy, and USB selective-suspend-off — each with
+**The desired-state model (PR 4).** `enforcement.ts` resolves, per cabinet, the enforceable standards from the existing standards
+resolvers (`watched-services.ts`, `disabled-services.ts`, `firewall-policy.ts`, `power-policy.ts`) — kept-running services,
+kept-disabled services, the firewall policy, and USB selective-suspend-off — each with
 its desired value, the level it comes from, and a **mode**. The mode is **`hold` by default** (enforce: put the setting back) and can
 be set to **`observe`** (show drift and alert, do not put back) per category at the fleet, a client, a site or a cabinet, most specific
 winning (`enforcement.mode.<category>` in the settings table, no migration). Network is not in the model at all. A content hash over
-the resolved items is the policy **revision** the signed document carries and the agent will acknowledge (PR 5). The kept-disabled
+everything the signed document carries — the resolved items, the role, the sync-cabinet flag and the conflicts — is the policy
+**revision** the document carries and the agent will acknowledge (PR 5), so two documents the agent should treat differently never
+share a revision. The kept-disabled
 safeguards already resolved (never on a sync cabinet; a service that is both kept-running and kept-disabled is a conflict) ride along
 for the broker to honour in PR 5.
 

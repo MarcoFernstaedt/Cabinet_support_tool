@@ -12,8 +12,9 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 services, kept-disabled services, the firewall policy, and USB selective-suspend-off — each with its desired value, where that value
 comes from, and a **mode**: `hold` (the agent puts a drifted setting back) or `observe` (watch and alert only, change nothing). The
 mode defaults to **hold** and can be overridden per category at the fleet, a client, a site or a cabinet, most specific winning,
-stored as `enforcement.mode.<category>` keys in the settings table (no migration). A content hash over the held standards and their
-desired values is the policy **revision**. `server/src/services/enforcement.ts` is the resolver; `GET /api/cabinets/:id/enforcement`
+stored as `enforcement.mode.<category>` keys in the settings table (no migration). A content hash over everything the signed document
+will carry — the held standards (category, mode, desired value), the cabinet role, the sync-cabinet flag and the conflicts — is the
+policy **revision**, so two policies the agent should treat differently can never share a revision. `server/src/services/enforcement.ts` is the resolver; `GET /api/cabinets/:id/enforcement`
 reads the policy (any signed-in role), and `PUT .../enforcement/mode` (and the client/site/fleet equivalents) set a mode (Admin,
 audited `enforcement.mode.set`). The cabinet's **Standards** tab shows the policy and, for an Admin, the hold/observe control.
 **Network is deliberately not in the model** — no network standard is ever enforced — enforced by the body schema's `category`
@@ -22,8 +23,9 @@ enum, which has no network value.
 **Why.** Fleet-management PR 4, and the §5.4 enforcement engine the spec had deferred as "underspecified and risky". The owner
 (2026-12-05) chose **genuine automatic agent-side put-back** for these standards, reversing the earlier "the platform never applies
 it on its own" default (recorded at the firewall and USB-power decisions). This PR builds the server-side desired-state foundation
-only; the agent does not act on it yet. It reuses the resolvers already in `setting-origins.ts` (watched/disabled services, firewall,
-USB power) rather than re-deriving any standard, so there is one source of truth for what each cabinet's value should be.
+only; the agent does not act on it yet. It reuses the existing standards resolvers (`watched-services.ts`, `disabled-services.ts`,
+`firewall-policy.ts`, `power-policy.ts`) rather than re-deriving any standard, so there is one source of truth for what each cabinet's
+value should be.
 
 **What it is not, and the PR 4 / PR 5 split.** No agent change and no change to the agent-facing wire contract. The heartbeat
 *delivery* of the signed policy and the Admin-signing of it (reusing the approved-list signing pattern — no key ever on the server)

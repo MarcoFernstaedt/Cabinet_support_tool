@@ -17,6 +17,9 @@ test.before(async () => {
   await db.app.query("INSERT INTO users (id, username, name, role) VALUES ($1, 'enf.admin', 'Enf Admin', 'admin')", [admin]);
 });
 test.after(async () => { await db?.drop(); });
+// The fleet-level mode keys are global, shared by every test here; scoped keys use unique ids but cost nothing to clear too. Reset them
+// before each test so a test can never inherit a fleet mode a previous one set (which would make it pass alone but fail as the file runs).
+test.beforeEach(async () => { await db.app.query("DELETE FROM settings WHERE [key] LIKE 'enforcement.mode.%'"); });
 
 async function place(role = "standalone"): Promise<{ client: string; site: string; cabinet: string }> {
   const client = randomUUID(), site = randomUUID(), cabinet = randomUUID();
@@ -75,13 +78,21 @@ test("the resolved policy carries every enforceable standard with its desired va
   assert.match(policy.revision, /^[0-9a-f]{64}$/);
   assert.equal(policy.syncCabinet, false);
   assert.deepEqual(policy.conflicts, []);
-  // Reading it again gives the same revision; a mode change does not change the revision (mode is part of the hash, so it does).
+  // Reading it again gives the same revision (the resolution is stable).
   assert.equal((await enforcementPolicy(db.app, p.cabinet)).revision, policy.revision);
 });
 
-test("a sync cabinet is flagged so the broker never applies a kept-disabled list there", async () => {
-  const p = await place("sync");
-  assert.equal((await enforcementPolicy(db.app, p.cabinet)).syncCabinet, true);
+test("a sync cabinet is flagged so the broker never applies a kept-disabled list there, and the flag is in the revision", async () => {
+  const p = await place("standalone");
+  await setDisabled(db.app, admin, "cabinet", p.cabinet, ["Fax"]);
+  const before = await enforcementPolicy(db.app, p.cabinet);
+  assert.equal(before.syncCabinet, false);
+  // Changing only the role to sync flips syncCabinet; the revision must change too, or the agent could acknowledge the old document
+  // while a materially different policy (kept-disabled no longer applied) is in force.
+  await db.app.query("UPDATE cabinets SET role = 'sync' WHERE id = $1", [p.cabinet]);
+  const after = await enforcementPolicy(db.app, p.cabinet);
+  assert.equal(after.syncCabinet, true);
+  assert.notEqual(after.revision, before.revision, "the revision covers the sync-cabinet flag");
 });
 
 test("a service both kept running and kept disabled is reported as a conflict, enforced neither way", async () => {

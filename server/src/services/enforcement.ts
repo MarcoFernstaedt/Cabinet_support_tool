@@ -1,10 +1,12 @@
 // The enforcement engine's desired-state foundation (fleet-management plan, PR 4; docs/spec/09-open-decisions.md "Enforcement engine
 // (§5.4)"). It resolves, per cabinet, the enforceable standards — the ones the agent will be told to hold at their desired value — from
-// the resolvers already in setting-origins.ts, each with its desired value, the level it comes from, and a mode.
+// the standards resolvers already in the codebase (watched-services.ts, disabled-services.ts, firewall-policy.ts, power-policy.ts),
+// each with its desired value, the level it comes from, and a mode.
 //
 // The mode is "hold" by default (the agent puts the setting back) and can be set to "observe" (show drift and alert, do not put back)
 // per category at the fleet, a client, a site or a cabinet, the most specific level winning, in the settings table (no migration). A
-// content hash over the resolved items is the policy revision the signed document carries and the agent acknowledges (PR 5).
+// content hash over everything the signed document will carry — the resolved items, the sync-cabinet flag and the conflicts — is the
+// policy revision the document carries and the agent acknowledges (PR 5), so two documents that differ in any of those hash differently.
 //
 // Network is not in this model at all: no network standard is ever enforced (the owner's observe-only decision). This module only reads
 // and resolves; nothing here changes a cabinet, signs a document, or touches the agent — that is PR 5.
@@ -88,9 +90,21 @@ export async function enforcementModes(db: Queryable, cabinetId: string): Promis
   return out;
 }
 
-/** A stable revision hash over the held standards and their desired values: the order of items is fixed, so the same policy hashes the same. */
-export function policyRevision(items: readonly EnforceItem[]): string {
-  const canonical = items.map(i => ({ category: i.category, mode: i.mode, desired: i.desired }));
+/**
+ * A stable revision hash over everything the signed document carries that decides what the agent does: the held standards (category,
+ * mode, desired value), the cabinet role, the sync-cabinet flag (it gates whether a kept-disabled list is applied) and the conflicts
+ * (they gate which services are enforced). Identity (the cabinet's id and name) is deliberately not hashed — a rename is not a policy
+ * change. The item order is fixed by the caller, so the same policy hashes the same; any change to a hashed field changes the revision,
+ * so the agent can never acknowledge one policy while another is in force.
+ */
+export function policyRevision(p: { items: readonly EnforceItem[]; role: string; syncCabinet: boolean; conflicts: readonly string[] }): string {
+  const canonical = {
+    network: "observe-only" as const,
+    role: p.role,
+    syncCabinet: p.syncCabinet,
+    conflicts: [...p.conflicts],
+    items: p.items.map(i => ({ category: i.category, mode: i.mode, desired: i.desired })),
+  };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
@@ -111,7 +125,8 @@ export async function enforcementPolicy(db: Queryable, cabinetId: string): Promi
     item("usb.suspendOff", usb.keepOff, usb.source),
   ];
   return { cabinet: { id: cabinetId, name: k.name, role: k.role }, network: "observe-only", items,
-    syncCabinet: disabled.syncCabinet, conflicts: disabled.conflicts, revision: policyRevision(items) };
+    syncCabinet: disabled.syncCabinet, conflicts: disabled.conflicts,
+    revision: policyRevision({ items, role: k.role, syncCabinet: disabled.syncCabinet, conflicts: disabled.conflicts }) };
 }
 
 /**
