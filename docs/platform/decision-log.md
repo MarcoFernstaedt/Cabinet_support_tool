@@ -6,6 +6,47 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D184. Enforcement engine, server-side foundation: a cabinet's enforceable standards resolved to a desired state with a per-category hold/observe mode (2026-12-05)
+
+**Decision.** The server now resolves, per cabinet, the standards the agent will be told to hold at their value — kept-running
+services, kept-disabled services, the firewall policy, and USB selective-suspend-off — each with its desired value, where that value
+comes from, and a **mode**: `hold` (the agent puts a drifted setting back) or `observe` (watch and alert only, change nothing). The
+mode defaults to **hold** and can be overridden per category at the fleet, a client, a site or a cabinet, most specific winning,
+stored as `enforcement.mode.<category>` keys in the settings table (no migration). A content hash over everything the signed document
+will carry — the held standards (category, mode, desired value), the cabinet role, the sync-cabinet flag and the conflicts — is the
+policy **revision**, so two policies the agent should treat differently can never share a revision. `server/src/services/enforcement.ts` is the resolver; `GET /api/cabinets/:id/enforcement`
+reads the policy (any signed-in role), and `PUT .../enforcement/mode` (and the client/site/fleet equivalents) set a mode (Admin,
+audited `enforcement.mode.set`). The cabinet's **Standards** tab shows the policy and, for an Admin, the hold/observe control.
+**Network is deliberately not in the model** — no network standard is ever enforced — enforced by the body schema's `category`
+enum, which has no network value.
+
+**Why.** Fleet-management PR 4, and the §5.4 enforcement engine the spec had deferred as "underspecified and risky". The owner
+(2026-12-05) chose **genuine automatic agent-side put-back** for these standards, reversing the earlier "the platform never applies
+it on its own" default (recorded at the firewall and USB-power decisions). This PR builds the server-side desired-state foundation
+only; the agent does not act on it yet. It reuses the existing standards resolvers (`watched-services.ts`, `disabled-services.ts`,
+`firewall-policy.ts`, `power-policy.ts`) rather than re-deriving any standard, so there is one source of truth for what each cabinet's
+value should be.
+
+**What it is not, and the PR 4 / PR 5 split.** No agent change and no change to the agent-facing wire contract. The heartbeat
+*delivery* of the signed policy and the Admin-signing of it (reusing the approved-list signing pattern — no key ever on the server)
+were moved to PR 5, to ship atomically with the agent that consumes them: the heartbeat answer's contract is closed
+(`additionalProperties: false`), so a new field must be version-gated together with the agent version that parses it, and a signature
+with no verifier buys nothing until the broker checks it — both of which are the PR 5 agent build the owner will test on a real
+Windows machine. So PR 4 is purely server-side and fully testable here; PR 5 adds the broker generalising its existing put-back (it
+already restarts watched services) to the enforced categories, the revision acknowledgement, the handover hold, and the
+repeated-correction alert. The reasoning is recorded in `docs/spec/09-open-decisions.md` under "Enforcement engine (§5.4)".
+
+**Safeguards carried, not re-derived.** The kept-disabled resolver's existing guards ride along for the broker to honour in PR 5: a
+kept-disabled list is never applied on a sync cabinet (surfaced as `syncCabinet`), and a service that is both kept running and kept
+disabled is a contradiction enforced neither way (surfaced as `conflicts`, matched case-insensitively).
+
+**Tested.** The revision hash is unit-tested pure (deterministic, order-sensitive, changes on any desired-value or mode change,
+independent of where a value comes from). DB-backed tests cover the most-specific-wins mode resolution across all four levels and
+categories, the default-hold fallback, policy composition (desired/source/mode per item, network observe-only, revision present, the
+sync-cabinet and conflict flags), the audit row, null-removes-the-override, and that `setEnforcementMode` refuses a non-enforceable
+category, a bad mode, a non-uuid scope and a scope that does not exist. The contract has valid and hostile example vectors
+(a network category and a bogus mode are both rejected).
+
 ## D183. A driver for a broken device installs from the Devices tab, reusing the library install (2026-12-04)
 
 **Decision.** The Devices and drivers tab now offers, beneath the device table, the approved driver packages from the software

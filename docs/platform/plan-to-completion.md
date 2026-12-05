@@ -367,10 +367,21 @@ Every command honours the abilities (1.1) and approvals (1.2).
   its own recovery timer). The server records each correction. Repeated corrections raise an alert naming the
   service, the cabinet and what keeps changing it.
 - **What is new is that enforcement becomes role-dependent, and a role can change.** The agent holds a
-  server-signed policy record with the role and the revision it came from, and acknowledges the revision it has
+  signed policy record with the role and the revision it came from, and acknowledges the revision it has
   applied. The record is not enforced for *changes* after a stated age; put-backs continue, because a stopped
   service is a clinical problem. During a handover both agents acknowledge a durable hold before role-sensitive
   changes start, and a server transaction alone never stands in for an offline agent's acknowledgement.
+
+> **Status and two decisions (2026-12-05; decision-log D184, `docs/spec/09-open-decisions.md` "Enforcement engine (§5.4)").**
+> The owner confirmed **genuine automatic agent-side put-back** for the enforceable standards (kept-running/kept-disabled services,
+> firewall policy, USB selective-suspend-off), reversing the earlier "the platform never applies it on its own" default. Each
+> standard carries a per-scope **mode**, `hold` (put back) or `observe` (alert only), defaulting to hold. **Network stays
+> observe-only — no network standard is ever enforced.** The policy is **Admin-signed, not server-signed** (reusing the approved-list
+> pattern, so no signing key ever lives on the server; a server-held key would let a server compromise mint privileged auto-actions on
+> clinical cabinets). Built in two PRs: **PR 4 (done)** is the server-side desired-state foundation — the resolver, the per-scope
+> mode surface, the content-hash revision, the Standards read view, tests and docs, with no agent change; **PR 5** adds the agent half
+> tested on a real Windows machine — the broker generalising its put-back to these categories, the heartbeat delivery of the
+> Admin-signed policy, the revision acknowledgement, the handover hold, and the repeated-correction alert.
 
 Safeguards:
 - never disable a service on a cabinet the server or the agent records as a sync cabinet;

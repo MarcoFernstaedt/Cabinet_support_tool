@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/enforcement-mode.schema.json",
+  "title": "enforcement-mode",
+  "description": "Sets one enforceable standard's mode at a scope (fleet, client, site or cabinet): \"hold\" has the agent put the setting back to its desired value, \"observe\" shows drift and alerts but changes nothing, null removes this scope's override so the level above (ultimately the built-in hold) applies again. An Admin. The category and scope are in the URL path; this is the body.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "category",
+    "mode"
+  ],
+  "properties": {
+    "category": {
+      "description": "Which enforceable standard. Network is deliberately not a value: no network standard is ever enforced.",
+      "type": "string",
+      "enum": [
+        "services.watched",
+        "services.disabled",
+        "firewall.policy",
+        "usb.suspendOff"
+      ]
+    },
+    "mode": {
+      "description": "hold: the agent puts it back. observe: only watch and alert. null: remove this scope's override.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "hold",
+        "observe",
+        null
+      ]
+    }
+  }
+}

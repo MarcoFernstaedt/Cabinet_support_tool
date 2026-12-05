@@ -523,6 +523,64 @@ applied there) and any service that is also watched-running (a contradiction). S
    tab lists (firewall policy, watched services, …). Adding it there is a small follow-up once the resolver is wired into
    `setting-origins.ts`; left out of this change to keep it focused.
 
+### Enforcement engine (§5.4): the owner's decision and the confirmed design (2026-12-05)
+
+**The decision.** The owner (2026-12-05) chose **genuine automatic agent-side enforcement** for the enforceable standards — the agent
+puts a drifted setting back by itself, the way the watcher already restarts a kept-running service. This **reverses** the earlier
+product-owner choice recorded above and at "Firewall default" ("the platform never applies it on its own") and at the USB-power item
+("hand-applied is the default … until the owner says otherwise"): the owner has now said otherwise, for the enforceable standards
+only. Network stays observe-only (no network standard is ever enforced; PR 2's no-IP alert is the only network action, and it only
+alerts). This is the build §5.4 deferred as "underspecified and risky"; the design below is what the spec asked be confirmed first.
+
+**Signing (decided by the builder, as the owner asked — "look into which is best").** The enforcement policy is **Admin-signed, not
+server-signed**, reusing the approved-list pattern (`approved-list-signing.ts`, `agent/install/Sign-ApprovedList.ps1`): the server
+assembles the policy document, an Admin signs those exact bytes on their own computer, and the broker checks the signature against the
+public keys compiled into the agent before it obeys. No signing key ever lives on the server. §5.4's words were "server-signed", but a
+server-held key would let a server compromise mint privileged auto-actions (stopping or disabling services, closing firewall profiles)
+on clinical cabinets — the exact power the agent's two-process split and the signed approved list exist to deny it. Admin-signing keeps
+that guarantee. The cost is that a policy change takes an Admin's signature, the same as the approved list; acceptable, and it keeps a
+second person in the loop before a cabinet is told to enforce something new.
+
+**The PR 4 / PR 5 split (confirmed with the owner; delivery/signing boundary refined by the builder, 2026-12-05).** PR 4 is the
+**server-side desired-state foundation only**, with no change to the agent and no change to the agent-facing wire contract: the
+`enforcement.ts` resolver (every enforceable standard's desired value, source and mode, with the conflict and sync-cabinet
+safeguards), the per-scope `hold`/`observe` mode surface (contract, routes, console read view), the content-hash revision, and the
+server tests and docs. PR 5 adds the agent half the owner will test on a real Windows machine: the broker generalising its put-back
+to the enforced categories, the revision acknowledgement, the handover hold, and the server recording each correction and raising the
+repeated-correction alert.
+
+The signed policy document and its **delivery in the heartbeat** were originally grouped into PR 4. The builder moved them into PR 5
+with their consumer, for two reasons that make PR 4 safer and more testable, not less complete: (1) the heartbeat answer's contract is
+closed (`additionalProperties: false`), so an older agent refuses the whole answer — every setting and upgrade offer it carries — if
+it sees a field it does not know; a new answer field must therefore ship **version-gated together with the agent version that parses
+it** (as `approvedApps.signed` and `scanner.watch` already are), which is the PR 5 agent build. (2) A signature with no verifier is
+security theatre: the Admin-signing burden only buys anything once the broker checks the signature before obeying, and that check —
+and the end-to-end Windows test that proves it — is PR 5. So the server→agent contract (the heartbeat `enforcement` field and the
+Admin-signed document, reusing the approved-list pattern) lands atomically with the agent that consumes it and is tested on Windows in
+one piece, rather than being split across two PRs with an untested, unused half sitting in PR 4. The owner delegated the signing
+specifics ("look into which is best and proceed") and asked to test the agent on Windows, so folding delivery and signing into the
+Windows-tested PR 5 serves that intent. The agent's C# and the DB-backed suite cannot be built or run in the build container either,
+so the agent half is isolated to the PR that is tested on Windows regardless.
+
+**The desired-state model (PR 4).** `enforcement.ts` resolves, per cabinet, the enforceable standards from the existing standards
+resolvers (`watched-services.ts`, `disabled-services.ts`, `firewall-policy.ts`, `power-policy.ts`) — kept-running services,
+kept-disabled services, the firewall policy, and USB selective-suspend-off — each with
+its desired value, the level it comes from, and a **mode**. The mode is **`hold` by default** (enforce: put the setting back) and can
+be set to **`observe`** (show drift and alert, do not put back) per category at the fleet, a client, a site or a cabinet, most specific
+winning (`enforcement.mode.<category>` in the settings table, no migration). Network is not in the model at all. A content hash over
+everything the signed document carries — the resolved items, the role, the sync-cabinet flag and the conflicts — is the policy
+**revision** the document carries and the agent will acknowledge (PR 5), so two documents the agent should treat differently never
+share a revision. The kept-disabled
+safeguards already resolved (never on a sync cabinet; a service that is both kept-running and kept-disabled is a conflict) ride along
+for the broker to honour in PR 5.
+
+**Open parameters still to pin before PR 5's agent build (not blocking PR 4).**
+1. The age after which a *change* (as opposed to a put-back) is no longer enforced — §5.4 left this undefined. Proposed default: 14
+   days from the policy revision's issue, put-backs always continuing. Confirm the value.
+2. Whether a dedicated **role-level** kept-disabled list is wanted (watched-running already has one from the role baseline). Proposed:
+   add it in PR 5 mirroring `services.watched.role.<role>`, so "SQL disabled on satellites" is a role standard, not a per-site setting.
+3. The **handover** hold's exact mechanics (both agents acknowledging a durable hold before role-sensitive changes) — designed in PR 5.
+
 ### Which standards need an authenticator code (decided)
 
 The cabinet's **Standards** tab lists every setting a cabinet is held to (firewall policy, network baseline, time zone, sync cabinet, scanner IDs, watched services, configuration baseline, and since F6.R5 approved programs and USB watch) with the standard, the level it comes from, and what the cabinet reports; a line opens a window with every level and the editors.
