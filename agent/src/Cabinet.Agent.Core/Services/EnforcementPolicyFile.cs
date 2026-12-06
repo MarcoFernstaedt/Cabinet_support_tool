@@ -4,10 +4,10 @@ using Cabinet.Agent.Contracts;
 namespace Cabinet.Agent.Core.Services;
 
 /// <summary>
-/// The enforcement policy in force, resolved from the signed document the network service keeps in the heartbeat-answer file
-/// (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"). Only the standards whose mode is Hold are actionable; the
-/// sync-cabinet safeguard drops any kept-disabled list on a sync cabinet, and a service that is both kept running and kept disabled
-/// (a conflict) is enforced neither way. An observe-only standard is carried as reportable drift, never put back.
+/// The enforcement policy the broker is holding (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"). Only the standards whose
+/// mode is Hold are actionable; the sync-cabinet safeguard drops any kept-disabled list on a sync cabinet, and a service that is both
+/// kept running and kept disabled (a conflict) is enforced neither way. Keeping watched services running is the service watcher's job,
+/// not this engine's, so it is not carried here. An observe-only standard is reportable drift, never put back.
 /// </summary>
 public sealed record HeldPolicy
 {
@@ -15,8 +15,6 @@ public sealed record HeldPolicy
 
     /// <summary>The revision the broker is holding, acknowledged to the server; null when nothing is held.</summary>
     public required string? Revision { get; init; }
-    /// <summary>Services kept running (Hold), minus any in conflict. Empty when none is held.</summary>
-    public IReadOnlyList<string> KeepRunning { get; init; } = [];
     /// <summary>Services kept disabled (Hold), minus any in conflict; always empty on a sync cabinet. Empty when none is held.</summary>
     public IReadOnlyList<string> KeepDisabled { get; init; } = [];
     /// <summary>The firewall profiles to hold on/off (Hold), or null when the firewall policy is not held.</summary>
@@ -26,94 +24,157 @@ public sealed record HeldPolicy
 }
 
 /// <summary>
-/// Reads the enforcement policy from the heartbeat-answer file the network service keeps (the same file the approved list is read
-/// from), verifies its signature against the list-signing keys compiled into this agent, and resolves what the broker holds. The
-/// broker reads this with no network, so it keeps enforcing from the last signed policy even while the server is unreachable (the
-/// offline hold). A policy that is not signed, whose signature does not verify, or that is for another cabinet, holds nothing. An
-/// agent built with no list key holds nothing. The same reading and limits as <see cref="ApprovedAppsFile"/>.
+/// The enforcement policy in force on the broker. The hold lives in the broker's own folder, never in the file the network service
+/// writes: the broker keeps the last document it verified and holds it until a <em>different, newer</em> verified document replaces it.
+/// So the untrusted network service can neither lift a signed standard by sending a heartbeat answer without the enforcement field, nor
+/// put an older signed document back over a newer one — the broker ignores a document whose issuedAt is not strictly newer than the one
+/// it holds. The broker reads with no network, so it keeps enforcing the stored policy even while the server is unreachable (the offline
+/// hold), and across a restart. A policy that is not signed, whose signature does not verify, or that is for another cabinet, is never
+/// taken; an agent built with no list key holds nothing. The same reading and limits as <see cref="ApprovedAppsFile"/>.
 /// </summary>
 public sealed class EnforcementPolicyFile
 {
     /// <summary>The largest settings file the broker reads; anything larger holds nothing and is not read at all.</summary>
     public const int MostBytes = 256 * 1024;
 
-    private readonly string? _file;
+    private readonly string? _answerFile;
+    private readonly string? _store;
     private readonly Guid _cabinetId;
     private readonly Action<string> _log;
     private readonly EnforcementPolicyTrust _trust;
     private readonly object _gate = new();
-    private HeldPolicy _current = HeldPolicy.None;
-    private (bool Exists, long Length, DateTime Written)? _read;
+    private Held? _held;
+    private bool _storeLoaded;
+    private (bool Exists, long Length, DateTime Written)? _answerRead;
 
-    /// <param name="file">The heartbeat answer the network service keeps, or null when the broker has none.</param>
+    /// <summary>What the broker holds now: the verified signed envelope, its document (for the issuedAt floor), and the resolved standards.</summary>
+    private sealed record Held(SignedEnforcementPolicy Signed, EnforcementPolicyDocument Doc, HeldPolicy Resolved);
+
+    /// <param name="answerFile">The heartbeat answer the network service keeps, or null when the broker has none.</param>
+    /// <param name="store">The broker's own copy of the held document, in a folder only SYSTEM and administrators can write; null in tests that pass none.</param>
     /// <param name="cabinetId">This cabinet's id; a policy issued for another cabinet is never held.</param>
     /// <param name="trust">The list-signing keys; the ones compiled into this agent unless a test names others.</param>
-    public EnforcementPolicyFile(string? file, Guid cabinetId, Action<string> log, EnforcementPolicyTrust? trust = null)
+    public EnforcementPolicyFile(string? answerFile, string? store, Guid cabinetId, Action<string> log, EnforcementPolicyTrust? trust = null)
     {
-        _file = file;
+        _answerFile = answerFile;
+        _store = store;
         _cabinetId = cabinetId;
         _log = log;
         _trust = trust ?? EnforcementPolicyTrust.Compiled;
     }
 
-    /// <summary>The policy in force now.</summary>
+    /// <summary>The policy in force now: the broker's stored hold, advanced to a newer verified document when the network service has delivered one.</summary>
     public HeldPolicy Current
     {
-        get { lock (_gate) { Refresh(); return _current; } }
+        get { lock (_gate) { EnsureStoreLoaded(); TakeNewerFromAnswer(); return _held?.Resolved ?? HeldPolicy.None; } }
     }
 
-    private void Refresh()
+    /// <summary>Loads the broker's stored hold once, re-verifying its signature; a missing or bad store simply holds nothing until a document arrives.</summary>
+    private void EnsureStoreLoaded()
     {
-        if (_file is null) { _current = HeldPolicy.None; return; }
+        if (_storeLoaded) return;
+        _storeLoaded = true;
+        if (_store is null || !_trust.HasKeys) return;
         try
         {
-            var info = new FileInfo(_file);
+            var info = new FileInfo(_store);
+            if (!info.Exists) return;
+            if (info.Length > MostBytes) { _log($"{_store} is over the {MostBytes} byte limit; the stored enforcement hold is ignored."); return; }
+            byte[]? bytes = ReadCapped(_store);
+            if (bytes is null) { _log($"{_store} grew past the {MostBytes} byte limit while it was read; the stored enforcement hold is ignored."); return; }
+            SignedEnforcementPolicy? signed;
+            try { signed = JsonSerializer.Deserialize<SignedEnforcementPolicy>(bytes, ContractJson.Options); }
+            catch (JsonException) { _log($"{_store} is not a signed enforcement policy; the stored hold is ignored."); return; }
+            if (signed is null) return;
+            _held = Verify(signed, "the stored enforcement hold");
+            if (_held is { } h) _log($"Enforcement: holding the stored policy, revision {h.Doc.Revision[..Math.Min(16, h.Doc.Revision.Length)]}.");
+        }
+        catch (Exception e)
+        {
+            _log($"The stored enforcement hold could not be read ({e.GetType().Name}); nothing is held from it.");
+        }
+    }
+
+    /// <summary>Advances the hold to the document in the network service's answer file, but only when it verifies and is strictly newer than the one held.</summary>
+    private void TakeNewerFromAnswer()
+    {
+        if (_answerFile is null || !_trust.HasKeys) return;
+        try
+        {
+            var info = new FileInfo(_answerFile);
             (bool, long, DateTime) seen = info.Exists ? (true, info.Length, info.LastWriteTimeUtc) : (false, -1L, DateTime.MinValue);
-            if (seen == _read) return;
-            _read = seen;
-            _current = HeldPolicy.None; // whatever happens below, the policy read before is gone
-            if (!info.Exists) { _log($"{_file} is not there; no enforcement policy is held."); return; }
-            if (info.Length > MostBytes) { _log($"{_file} is {info.Length} bytes, over the {MostBytes} byte limit; no enforcement policy is held."); return; }
-            byte[]? bytes = ReadCapped(_file);
-            if (bytes is null) { _log($"{_file} grew past the {MostBytes} byte limit while it was read; no enforcement policy is held."); return; }
-            if (!StrictJson.TryParse(bytes, MostBytes, out JsonDocument? document)) { _log($"{_file} is not JSON; no enforcement policy is held."); return; }
+            if (seen == _answerRead) return;
+            _answerRead = seen;
+            if (!info.Exists) return;                                   // the answer file going away never drops the hold
+            if (info.Length > MostBytes) { _log($"{_answerFile} is over the {MostBytes} byte limit; the held policy is unchanged."); return; }
+            byte[]? bytes = ReadCapped(_answerFile);
+            if (bytes is null) { _log($"{_answerFile} grew past the {MostBytes} byte limit while it was read; the held policy is unchanged."); return; }
+            if (!StrictJson.TryParse(bytes, MostBytes, out JsonDocument? document)) { _log($"{_answerFile} is not JSON; the held policy is unchanged."); return; }
             using (document)
             {
                 if (!ContractSchemas.Instance.IsValid(ContractSchemas.Envelope("heartbeat-response"), document!.RootElement))
-                { _log($"{_file} is not a heartbeat answer; no enforcement policy is held."); return; }
-                var answer = document.RootElement.Deserialize<HeartbeatResponse>(ContractJson.Options)!;
-                if (!_trust.HasKeys) { _log("This agent has no list-signing key; no enforcement policy is held."); return; }
-                _current = FromSigned(answer.Enforcement);
+                { _log($"{_answerFile} is not a heartbeat answer; the held policy is unchanged."); return; }
+                SignedEnforcementPolicy? signed = document.RootElement.Deserialize<HeartbeatResponse>(ContractJson.Options)!.Enforcement;
+                if (signed is null) return;                             // no signed policy delivered: the stored hold stays in force
+                Held? candidate = Verify(signed, "the delivered enforcement policy");
+                if (candidate is null) return;                          // unverifiable or for another cabinet: the held policy is unchanged
+                if (_held is { } held && candidate.Doc.IssuedAt <= held.Doc.IssuedAt)
+                {
+                    if (candidate.Doc.Revision != held.Doc.Revision)
+                        _log($"The delivered enforcement policy (issued {candidate.Doc.IssuedAt:o}) is not newer than the one held (issued {held.Doc.IssuedAt:o}); it is ignored.");
+                    return;
+                }
+                _held = candidate;
+                Persist(signed);
+                _log($"Enforcement: now holding revision {candidate.Doc.Revision[..Math.Min(16, candidate.Doc.Revision.Length)]} (issued {candidate.Doc.IssuedAt:o}).");
             }
         }
         catch (Exception e)
         {
-            _current = HeldPolicy.None;
-            _read = null; // read again next time rather than remember a file that could not be read
-            _log($"The enforcement policy could not be read ({e.GetType().Name}); no enforcement policy is held.");
+            _answerRead = null; // read again next time rather than remember a file that could not be read
+            _log($"The delivered enforcement policy could not be read ({e.GetType().Name}); the held policy is unchanged.");
         }
     }
 
-    private HeldPolicy FromSigned(SignedEnforcementPolicy? signed)
+    /// <summary>Checks a signed envelope against the compiled-in keys and this cabinet's id, and resolves it; null when it is not ours to hold.</summary>
+    private Held? Verify(SignedEnforcementPolicy signed, string what)
     {
-        if (signed is null) { _log("No enforcement policy is signed; nothing is held until an Admin signs it."); return HeldPolicy.None; }
         byte[] bytes;
         try { bytes = Convert.FromBase64String(signed.Document); }
-        catch (FormatException) { _log("The signed enforcement policy is not base64; nothing is held."); return HeldPolicy.None; }
+        catch (FormatException) { _log($"{what} is not base64; it is not held."); return null; }
         EnforcementPolicyTrust.Refusal refusal = _trust.Open(bytes, signed.Signature, out EnforcementPolicyDocument? policy, out string problem);
-        if (refusal != EnforcementPolicyTrust.Refusal.None || policy is null) { _log($"The enforcement policy was refused: {problem} Nothing is held."); return HeldPolicy.None; }
-        if (policy.CabinetId != _cabinetId) { _log("The signed enforcement policy is for another cabinet; nothing is held."); return HeldPolicy.None; }
-        return Resolve(policy);
+        if (refusal != EnforcementPolicyTrust.Refusal.None || policy is null) { _log($"{what} was refused: {problem} It is not held."); return null; }
+        if (policy.CabinetId != _cabinetId) { _log($"{what} is for another cabinet; it is not held."); return null; }
+        return new Held(signed, policy, Resolve(policy));
+    }
+
+    /// <summary>Writes the broker's own copy of the held document, so the hold survives a restart and does not depend on the network service's file.</summary>
+    private void Persist(SignedEnforcementPolicy signed)
+    {
+        if (_store is null) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_store)!);
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(signed, ContractJson.Options);
+            string temp = _store + ".tmp";
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, _store, overwrite: true);
+        }
+        catch (Exception e)
+        {
+            _log($"The held enforcement policy could not be stored ({e.GetType().Name}); it is held in memory until the next delivery.");
+        }
     }
 
     /// <summary>
-    /// What the broker holds, from a verified policy: the Hold items only, with the sync-cabinet and conflict safeguards applied.
-    /// A malformed desired value for a category drops that one standard rather than the whole policy.
+    /// What the broker holds, from a verified policy: the Hold items only, with the sync-cabinet and conflict safeguards applied. Keeping
+    /// watched services running is the service watcher's job, so services.watched is read but not held here. A malformed desired value for
+    /// a category drops that one standard rather than the whole policy.
     /// </summary>
     internal static HeldPolicy Resolve(EnforcementPolicyDocument policy)
     {
         var conflicts = new HashSet<string>(policy.Conflicts, StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<string> keepRunning = [], keepDisabled = [];
+        IReadOnlyList<string> keepDisabled = [];
         FirewallProfileSwitches? firewall = null;
         bool? usb = null;
         foreach (EnforcementItem item in policy.Items)
@@ -121,9 +182,6 @@ public sealed class EnforcementPolicyFile
             if (item.Mode != EnforcementMode.Hold) continue; // observe-only: reported elsewhere, never put back
             switch (item.Category)
             {
-                case "services.watched":
-                    keepRunning = ServiceNames(item.Desired).Where(n => !conflicts.Contains(n)).ToList();
-                    break;
                 case "services.disabled":
                     // The safeguard: never a kept-disabled list on a sync cabinet.
                     keepDisabled = policy.SyncCabinet ? [] : ServiceNames(item.Desired).Where(n => !conflicts.Contains(n)).ToList();
@@ -134,9 +192,10 @@ public sealed class EnforcementPolicyFile
                 case "usb.suspendOff":
                     usb = item.Desired.ValueKind == JsonValueKind.True ? true : item.Desired.ValueKind == JsonValueKind.False ? false : null;
                     break;
+                // services.watched is always enforced by the service watcher, never by this engine, so it is not held here.
             }
         }
-        return new HeldPolicy { Revision = policy.Revision, KeepRunning = keepRunning, KeepDisabled = keepDisabled, Firewall = firewall, UsbSuspendOff = usb };
+        return new HeldPolicy { Revision = policy.Revision, KeepDisabled = keepDisabled, Firewall = firewall, UsbSuspendOff = usb };
     }
 
     private static IReadOnlyList<string> ServiceNames(JsonElement desired)

@@ -68,9 +68,10 @@ public sealed class BrokerService : ServiceBase
         // unreachable. The revision it holds and each correction it makes are written to the journal, which the network service reads.
         Guid cabinetId = new IdentityStore(AgentPaths.State).LoadIdentity()?.CabinetId
             ?? AgentConfigLoader.Load(AgentPaths.Config).CabinetId ?? Guid.Empty;
-        var enforcementPolicy = new EnforcementPolicyFile(Path.Combine(AgentPaths.State, "monitor-settings.json"), cabinetId, _log.Write, EnforcementPolicyTrust.Compiled);
+        var enforcementPolicy = new EnforcementPolicyFile(Path.Combine(AgentPaths.State, "monitor-settings.json"), AgentPaths.EnforcementHeld, cabinetId, _log.Write, EnforcementPolicyTrust.Compiled);
         var enforcementJournal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(AgentPaths.EnforcementJournal));
-        var enforcementWatcher = new EnforcementWatcher(servicePlatform, firewall, new WindowsUsbSuspend(), () => enforcementPolicy.Current, enforcementJournal, clock, _log.Write);
+        var enforcementWatcher = new EnforcementWatcher(servicePlatform, firewall, new WindowsUsbSuspend(), () => enforcementPolicy.Current, enforcementJournal,
+            () => AgentConfigLoader.Load(AgentPaths.Config).ReadOnlyMode, clock, _log.Write);
         // Time zone and clock (module 21): time.status, time.setZone, time.sync.
         var time = new TimeOperations(new WindowsTimePlatform(), _log.Write);
         // The support actions, with process.end put behind the approved list: ActionOperations registers it as it always

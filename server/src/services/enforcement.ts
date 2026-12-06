@@ -4,7 +4,9 @@
 // each with its desired value, the level it comes from, and a mode.
 //
 // The mode is "hold" by default (the agent puts the setting back) and can be set to "observe" (show drift and alert, do not put back)
-// per category at the fleet, a client, a site or a cabinet, the most specific level winning, in the settings table (no migration). A
+// per category at the fleet, a client, a site or a cabinet, the most specific level winning, in the settings table (no migration).
+// Kept-running services (services.watched) are the one exception: the service watcher keeps them running and the broker never puts them
+// back, so that category has no hold/observe choice — it stays in the resolved policy for the console to show, but its mode is fixed. A
 // content hash over everything the signed document will carry — the resolved items, the sync-cabinet flag and the conflicts — is the
 // policy revision the document carries and the agent acknowledges (PR 5), so two documents that differ in any of those hash differently.
 //
@@ -25,6 +27,14 @@ export type EnforceCategory = (typeof ENFORCEABLE)[number];
 export type Mode = "hold" | "observe";
 export type ModeLevel = "fleet" | "client" | "site" | "cabinet";
 export const DEFAULT_MODE: Mode = "hold";
+
+/**
+ * The categories whose mode an Admin can switch between hold and observe. Kept-running services (services.watched) are deliberately not
+ * here: the service watcher keeps them running and the broker never puts them back, so there is no hold/observe choice to make. The
+ * category stays in ENFORCEABLE (and in the signed document) so the console can show its desired value, but its mode is fixed at the
+ * default and setEnforcementMode refuses it.
+ */
+export const MODE_SETTABLE: readonly EnforceCategory[] = ["services.disabled", "firewall.policy", "usb.suspendOff"];
 
 /** One resolved standard: its desired value, where that value comes from, and whether it is held or only observed. */
 export interface EnforceItem {
@@ -71,8 +81,8 @@ export async function enforcementModes(db: Queryable, cabinetId: string): Promis
     "SELECT s.id AS site_id, s.client_id FROM cabinets k JOIN sites s ON s.id = k.site_id WHERE k.id = $1 AND k.status <> 'removed'", [cabinetId])).rows[0];
   if (!k) throw new Refused("not_found", 404, "no such cabinet");
   const order: ModeLevel[] = ["cabinet", "site", "client", "fleet"];
-  // All the keys that could set a mode here (at most 4 categories x 4 levels); the lower-casing matches each key's own builder.
-  const keys = ENFORCEABLE.flatMap(c => order.map(l => modeKeyAt(c, l, cabinetId, k.site_id, k.client_id)));
+  // All the keys that could set a mode here (only the settable categories x 4 levels); the lower-casing matches each key's own builder.
+  const keys = MODE_SETTABLE.flatMap(c => order.map(l => modeKeyAt(c, l, cabinetId, k.site_id, k.client_id)));
   const params = keys.map((_, i) => `$${i + 1}`).join(", ");
   // The data layer parses the settings `value` column itself (db/json-columns.ts), so a stored "hold"/"observe" arrives as that string.
   const rows = (await db.query<{ key: string; value: unknown }>(
@@ -80,11 +90,13 @@ export async function enforcementModes(db: Queryable, cabinetId: string): Promis
   const modeByKey = new Map(rows.map(r => [r.key, asMode(r.value)]));
   const out = {} as Record<EnforceCategory, { mode: Mode; source: ModeLevel | "default" }>;
   for (const category of ENFORCEABLE) {
+    // services.watched has no settable mode (the service watcher holds it, not the broker), so it is always the default.
     let chosen: { mode: Mode; source: ModeLevel } | null = null;
-    for (const level of order) {
-      const mode = modeByKey.get(modeKeyAt(category, level, cabinetId, k.site_id, k.client_id));
-      if (mode && !chosen) chosen = { mode, source: level };
-    }
+    if (MODE_SETTABLE.includes(category))
+      for (const level of order) {
+        const mode = modeByKey.get(modeKeyAt(category, level, cabinetId, k.site_id, k.client_id));
+        if (mode && !chosen) chosen = { mode, source: level };
+      }
     out[category] = chosen ?? { mode: DEFAULT_MODE, source: "default" };
   }
   return out;
@@ -135,6 +147,7 @@ export async function enforcementPolicy(db: Queryable, cabinetId: string): Promi
  */
 export async function setEnforcementMode(pool: Pool, userId: string, category: EnforceCategory, mode: Mode | null, level: ModeLevel, id: string | null): Promise<void> {
   if (!ENFORCEABLE.includes(category)) throw new Refused("invalid_request", 400, "not an enforceable category");
+  if (!MODE_SETTABLE.includes(category)) throw new Refused("invalid_request", 400, "kept-running services are held by the service watcher, not the broker; this standard has no settable mode");
   if (mode !== null && mode !== "hold" && mode !== "observe") throw new Refused("invalid_request", 400, "a mode is hold or observe");
   if (level !== "fleet" && (typeof id !== "string" || !LEVEL_ID.test(id))) throw new Refused("invalid_request", 400, `the ${level} must be a uuid`);
   await transaction(pool, async c => {

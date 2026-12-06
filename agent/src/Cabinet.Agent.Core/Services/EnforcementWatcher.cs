@@ -18,7 +18,7 @@ namespace Cabinet.Agent.Core.Services;
 /// </summary>
 public sealed class EnforcementWatcher(
     IServicePlatform services, IFirewallControl firewall, IUsbSuspend usb,
-    Func<HeldPolicy> policy, EnforcementJournal journal, TimeProvider clock, Action<string> log)
+    Func<HeldPolicy> policy, EnforcementJournal journal, Func<bool> readOnly, TimeProvider clock, Action<string> log)
 {
     public static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(30);
 
@@ -31,6 +31,13 @@ public sealed class EnforcementWatcher(
 
         journal.SetHeld(held.Revision);
         if (held.Revision is not { } revision) return; // nothing is held
+
+        // A read-only cabinet rejects every write (docs/spec/04-agent-spec.md), so nothing is put back there; the revision held is still
+        // reported, and the drift is still observed and alerted on the server. The hold resumes the moment read-only is turned off.
+        bool readOnlyNow;
+        try { readOnlyNow = readOnly(); }
+        catch (Exception e) { log($"Enforcement: read-only could not be read ({e.GetType().Name}); nothing enforced this time."); return; }
+        if (readOnlyNow) return;
 
         DateTimeOffset now = clock.GetUtcNow();
         foreach (string name in held.KeepDisabled)

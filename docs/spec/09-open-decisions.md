@@ -647,6 +647,12 @@ enforced). The committed per-cabinet `enforcement-policy` schema stands; PR 5 bu
 
 **Still deferred:** the handover hold (PR 5b) and capture-on-deploy (PR 8), as scoped above.
 
+**PR 5 review (2026-12-06, owner).** Four refinements from the owner's review of the PR, confirmed and built:
+- **Read-only cabinets are never put back.** The broker still acknowledges the held revision and records drift, but on a cabinet the client runs read-only it changes nothing (`EnforcementWatcher` checks the agent's read-only flag and holds its hand). A read-only cabinet shows drift for the client's team to act on rather than being corrected.
+- **Kept-running services have no hold/observe mode.** They are kept running by the service watcher, never a broker put-back, so `services.watched` carries no settable mode: the server refuses to set one, the console shows it as the service watcher's rather than a Hold/Observe choice. The other three standards keep the mode.
+- **A stale-role signed policy is not served.** The signed document carries the role it was signed for (it is in the revision hash); when a cabinet's role changes the server stops serving the old document until it is re-signed at the new role, and the console flags the mismatch — the broker would otherwise hold a wrong-role policy.
+- **The firewall-vs-network split.** Firewall on/off is enforced; networking (static/DHCP, DNS) stays observe-only and is never changed — its drift and last working value are shown so the client's team can set a cabinet up. That capture is the PR 8 build above; pointing satellites at the sync cabinet is a later step.
+
 ### Which standards need an authenticator code (decided)
 
 The cabinet's **Standards** tab lists every setting a cabinet is held to (firewall policy, network baseline, time zone, sync cabinet, scanner IDs, watched services, configuration baseline, and since F6.R5 approved programs and USB watch) with the standard, the level it comes from, and what the cabinet reports; a line opens a window with every level and the editors.

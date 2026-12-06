@@ -135,6 +135,18 @@ test("signing the enforcement policy: stamped, offered, signed, carried, re-stam
   // A signature over bytes naming another cabinet cannot be uploaded here: the stored bytes are this cabinet's, so it fails to verify.
   await refused(signEnforcement(db.app, admin, id.cabinet, other.revision, signWith(key, forgedB64), key.keys), "signature_invalid");
 
+  // A role change makes the signed policy stale: the document carries the role it was signed for, so the server stops serving it until
+  // it is re-signed at the new role (the console sees it because the role is in the revision, so the current revision has moved too).
+  assert.equal((await beat()).enforcementSigned?.document, next.document, "the satellite policy is served before the role changes");
+  await db.app.query("UPDATE cabinets SET role = 'standalone' WHERE id = $1", [id.cabinet]);
+  assert.equal((await beat()).enforcementSigned, null, "a signed policy for the old role is not served after a role change");
+  // Re-assemble and re-sign at the new role: the freshly signed standalone policy is served again.
+  await assembleEnforcement(db.app, admin, { level: "cabinet", id: id.cabinet });
+  const reRole = (await enforcementToSign(db.app))[0]!;
+  assert.equal(JSON.parse(Buffer.from(reRole.document, "base64").toString("utf8")).role, "standalone", "the re-stamped policy carries the new role");
+  await signEnforcement(db.app, admin, id.cabinet, reRole.revision, signWith(key, reRole.document), key.keys);
+  assert.equal((await beat()).enforcementSigned?.document, reRole.document, "the re-signed policy at the new role is served again");
+
   // An unknown cabinet has no signing state.
   await refused(enforcementSigningStatus(db.app, randomUUID()), "not_found");
   await refused(assembleEnforcement(db.app, admin, { level: "cabinet", id: randomUUID() }), "not_found");

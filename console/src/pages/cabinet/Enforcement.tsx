@@ -73,9 +73,10 @@ export function Enforcement({ cabinetId, onChanged }: { cabinetId: string; onCha
   return (
     <section className="panel" aria-labelledby="enforcement-heading">
       <h2 id="enforcement-heading">Enforcement</h2>
-      <p className="muted small">The standards the agent will be told to hold at their value. <strong>Hold</strong> puts a drifted setting
-        back; <strong>Observe</strong> watches and alerts but changes nothing. The agent does not act on this yet — put-back arrives in a
-        later release; today this records the intent and the mode. No network standard is ever enforced.</p>
+      <p className="muted small">The standards the agent holds at their value. <strong>Hold</strong> puts a drifted setting back (from agent
+        0.4.0: the firewall policy, USB selective suspend and kept-disabled services; kept-running stays the service watcher's job);
+        <strong>Observe</strong> watches and alerts but changes nothing. A read-only cabinet is never put back. No network standard is ever
+        enforced.</p>
       {problem && <p className="error" role="alert">{problem} <button className="btn small" onClick={reload}>Try again</button></p>}
       {error && <p className="error" role="alert">{error}</p>}
       {data && (
@@ -84,6 +85,8 @@ export function Enforcement({ cabinetId, onChanged }: { cabinetId: string; onCha
           <thead><tr><th scope="col">Standard</th><th scope="col">Desired</th><th scope="col">Comes from</th><th scope="col">Mode</th>
             {canWrite && <th scope="col">Change</th>}</tr></thead>
           <tbody>{data.items.map(item => {
+            // Kept-running services are held by the service watcher, not the broker, so they carry no hold/observe choice here.
+            const watched = item.category === "services.watched";
             const disabledOnSync = item.category === "services.disabled" && data.syncCabinet;
             return (
               <tr key={item.category}>
@@ -91,18 +94,26 @@ export function Enforcement({ cabinetId, onChanged }: { cabinetId: string; onCha
                 <td className="small wrap">{describeDesired(item)}</td>
                 <td className="small">{SOURCE[item.source] ?? item.source}</td>
                 <td>
-                  <Badge tone={item.mode === "hold" ? "ok" : "info"}>{item.mode === "hold" ? "Hold" : "Observe"}</Badge>
-                  {item.modeSource !== "default" && item.modeSource !== "cabinet" &&
-                    <span className="muted small"> (from {SOURCE[item.modeSource]?.toLowerCase() ?? item.modeSource})</span>}
+                  {watched
+                    ? <span className="muted small">Service watcher</span>
+                    : <>
+                        <Badge tone={item.mode === "hold" ? "ok" : "info"}>{item.mode === "hold" ? "Hold" : "Observe"}</Badge>
+                        {item.modeSource !== "default" && item.modeSource !== "cabinet" &&
+                          <span className="muted small"> (from {SOURCE[item.modeSource]?.toLowerCase() ?? item.modeSource})</span>}
+                      </>}
                 </td>
                 {canWrite && <td>
-                  <div className="row gap">
-                    <button className="btn small" disabled={busy === item.category || item.mode === "hold"}
-                      onClick={() => setMode(item.category, "hold")}>Hold</button>
-                    <button className="btn small" disabled={busy === item.category || item.mode === "observe"}
-                      onClick={() => setMode(item.category, "observe")}>Observe</button>
-                  </div>
-                  {disabledOnSync && <p className="muted small" role="note">Not applied on a sync cabinet.</p>}
+                  {watched
+                    ? <span className="muted small" role="note">Kept running by the service watcher.</span>
+                    : <>
+                        <div className="row gap">
+                          <button className="btn small" disabled={busy === item.category || item.mode === "hold"}
+                            onClick={() => setMode(item.category, "hold")}>Hold</button>
+                          <button className="btn small" disabled={busy === item.category || item.mode === "observe"}
+                            onClick={() => setMode(item.category, "observe")}>Observe</button>
+                        </div>
+                        {disabledOnSync && <p className="muted small" role="note">Not applied on a sync cabinet.</p>}
+                      </>}
                 </td>}
               </tr>
             );

@@ -1603,9 +1603,9 @@ export interface EnforcementAssemble {
  */
 export interface EnforcementMode {
   /**
-   * Which enforceable standard. Network is deliberately not a value: no network standard is ever enforced.
+   * Which enforceable standard's mode to set. Network is deliberately not a value (no network standard is ever enforced), and neither is services.watched (kept-running services are held by the service watcher, not the broker, so they have no settable mode).
    */
-  category: "services.watched" | "services.disabled" | "firewall.policy" | "usb.suspendOff";
+  category: "services.disabled" | "firewall.policy" | "usb.suspendOff";
   /**
    * hold: the agent puts it back. observe: only watch and alert. null: remove this scope's override.
    */

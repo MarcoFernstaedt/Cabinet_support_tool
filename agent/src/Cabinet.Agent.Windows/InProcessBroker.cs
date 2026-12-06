@@ -97,6 +97,8 @@ public static class AgentPaths
 
     /// <summary>The broker's enforcement journal (§5.4): the revision it holds and the put-backs it has made. Written by the broker, read by the network service.</summary>
     public static string EnforcementJournal => Path.Combine(Broker, "enforcement.json");
+    /// <summary>The broker's own copy of the enforcement policy it holds: in the broker folder, so the untrusted network service cannot write it.</summary>
+    public static string EnforcementHeld => Path.Combine(Broker, "enforcement-held.json");
     /// <summary>The updater runs from a copy here, so it can replace the program folder it came from.</summary>
     public static string UpdaterCopy => Path.Combine(Broker, "updater", "Cabinet.Agent.Updater.exe");
     /// <summary>Written by the network service after each heartbeat that reaches the server; read by the updater.</summary>

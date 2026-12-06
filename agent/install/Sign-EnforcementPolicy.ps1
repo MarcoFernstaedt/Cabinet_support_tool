@@ -53,7 +53,69 @@ if (-not $batch.PSObject.Properties['policies']) { throw "$BatchFile is not a to
 $policies = @($batch.policies)
 if ($policies.Count -eq 0) { Write-Host 'Nothing to sign: the batch is empty (no cabinet is waiting for a signature).'; return }
 
-# 2. What is being signed, in full, and one typed yes for the whole run. A signature is the Admin's decision.
+# 2. What is being signed, validated in full against the policy contract and shown so the Admin sees exactly what each signature
+#    enforces before a single one is made. The server already stamped these bytes against the real JSON Schema, but the signing
+#    computer is offline and holds no contracts folder, so the document's shape is re-checked here from the contract's own rules
+#    (agent/.../enforcement-policy.schema.json): a required field, an unknown category, a bad mode, an out-of-shape desired value or
+#    an over-long list stops the whole run. Cabinets with identical settings share a revision (it is the hash of exactly those
+#    settings), so the display groups by revision — one full rendering per distinct policy, however many cabinets share it.
+$categories = 'services.watched', 'services.disabled', 'firewall.policy', 'usb.suspendOff'
+function ConvertTo-PolicyLines($doc, [string] $cabinetId) {
+    foreach ($f in 'product', 'cabinetId', 'role', 'syncCabinet', 'revision', 'issuedAt', 'items', 'conflicts') {
+        if (-not $doc.PSObject.Properties[$f]) { throw "Cabinet ${cabinetId}: the document has no '$f'." }
+    }
+    if ($doc.role -notin 'sync', 'satellite', 'standalone') { throw "Cabinet ${cabinetId}: role '$($doc.role)' is not sync, satellite or standalone." }
+    if ($doc.syncCabinet -isnot [bool]) { throw "Cabinet ${cabinetId}: syncCabinet is not true or false." }
+    $items = @($doc.items)
+    if ($items.Count -gt 4) { throw "Cabinet ${cabinetId}: more than four enforced standards." }
+    $byCat = @{}
+    foreach ($it in $items) {
+        foreach ($f in 'category', 'mode', 'desired') { if (-not $it.PSObject.Properties[$f]) { throw "Cabinet ${cabinetId}: an item has no '$f'." } }
+        if ($it.category -notin $categories) { throw "Cabinet ${cabinetId}: '$($it.category)' is not an enforceable standard." }
+        if ($byCat.ContainsKey($it.category)) { throw "Cabinet ${cabinetId}: '$($it.category)' appears twice." }
+        if ($it.mode -notin 'hold', 'observe') { throw "Cabinet ${cabinetId}: '$($it.category)' has mode '$($it.mode)', not hold or observe." }
+        $byCat[$it.category] = $it
+    }
+    $conf = @($doc.conflicts)
+    if ($conf.Count -gt 16) { throw "Cabinet ${cabinetId}: more than sixteen conflicts." }
+    foreach ($c in $conf) { if ($c -isnot [string] -or [string]::IsNullOrWhiteSpace($c)) { throw "Cabinet ${cabinetId}: a conflict name is not a service name." } }
+
+    # Render, checking each desired value's shape as it is read, so the printed line and the validation never disagree.
+    $lines = [Collections.Generic.List[string]]::new()
+    $sync = if ($doc.syncCabinet) { '  (sync safeguard: no kept-disabled list is applied)' } else { '' }
+    $lines.Add("Role: $($doc.role)$sync")
+    $fw = $byCat['firewall.policy']
+    if ($fw) {
+        foreach ($p in 'domain', 'private', 'public') { if ($fw.desired.$p -isnot [bool]) { throw "Cabinet ${cabinetId}: the firewall '$p' switch is not true or false." } }
+        $onOff = { param($b) if ($b) { 'on' } else { 'off' } }
+        $lines.Add("Firewall: Domain $(& $onOff $fw.desired.domain), Private $(& $onOff $fw.desired.private), Public $(& $onOff $fw.desired.public)  [$($fw.mode)]")
+    }
+    $usb = $byCat['usb.suspendOff']
+    if ($usb) {
+        if ($usb.desired -isnot [bool]) { throw "Cabinet ${cabinetId}: USB selective suspend is not true or false." }
+        $lines.Add("USB selective suspend: $(if ($usb.desired) { 'kept off' } else { 'allowed' })  [$($usb.mode)]")
+    }
+    # services.disabled is a broker put-back (its mode counts). services.watched is kept running by the service watcher, not the broker,
+    # so its mode does not gate a put-back — it is labelled as such rather than shown as hold/observe.
+    $disabled = $byCat['services.disabled']
+    if ($disabled) {
+        $names = @($disabled.desired)
+        if ($names.Count -gt 16) { throw "Cabinet ${cabinetId}: 'services.disabled' lists more than sixteen services." }
+        foreach ($n in $names) { if ($n -isnot [string] -or [string]::IsNullOrWhiteSpace($n)) { throw "Cabinet ${cabinetId}: 'services.disabled' has a name that is not a service name." } }
+        $lines.Add("Services kept disabled: $(if ($names.Count) { $names -join ', ' } else { 'none' })  [$($disabled.mode)]")
+    }
+    $watched = $byCat['services.watched']
+    if ($watched) {
+        $names = @($watched.desired)
+        if ($names.Count -gt 16) { throw "Cabinet ${cabinetId}: 'services.watched' lists more than sixteen services." }
+        foreach ($n in $names) { if ($n -isnot [string] -or [string]::IsNullOrWhiteSpace($n)) { throw "Cabinet ${cabinetId}: 'services.watched' has a name that is not a service name." } }
+        $lines.Add("Services kept running: $(if ($names.Count) { $names -join ', ' } else { 'none' })  (service watcher, never broker put-back)")
+    }
+    $lines.Add("Conflicts (never enforced either way): $(if ($conf.Count) { $conf -join ', ' } else { 'none' })")
+    return $lines
+}
+
+$byRevision = [ordered]@{}
 foreach ($p in $policies) {
     foreach ($f in 'cabinetId', 'revision', 'document') { if (-not $p.PSObject.Properties[$f]) { throw "$BatchFile has a policy with no $f." } }
     $docBytes = try { [Convert]::FromBase64String($p.document) } catch { throw "Cabinet $($p.cabinetId): its document is not base64." }
@@ -62,12 +124,23 @@ foreach ($p in $policies) {
     if ($doc.product -ne 'mashura-enforcement-policy') { throw "Cabinet $($p.cabinetId): its document is not an enforcement policy (product '$($doc.product)')." }
     if ("$($doc.cabinetId)" -ne "$($p.cabinetId)") { throw "Cabinet $($p.cabinetId): its document is for another cabinet ($($doc.cabinetId))." }
     if ("$($doc.revision)" -ne "$($p.revision)") { throw "Cabinet $($p.cabinetId): its document's revision does not match the batch." }
+    $lines = ConvertTo-PolicyLines $doc "$($p.cabinetId)"
+    $rev = "$($p.revision)"
+    if (-not $byRevision.Contains($rev)) { $byRevision[$rev] = [ordered]@{ count = 0; example = "$($p.cabinetId)"; lines = $lines } }
+    $byRevision[$rev].count++
 }
-$revisions = @($policies | ForEach-Object { $_.revision } | Sort-Object -Unique)
+$revisions = @($byRevision.Keys)
 Write-Host ''
-Write-Host "Enforcement policies to sign: $($policies.Count) cabinet$(if ($policies.Count -ne 1) { 's' }), $($revisions.Count) distinct revision$(if ($revisions.Count -ne 1) { 's' })."
-foreach ($p in $policies | Select-Object -First 10) { Write-Host ("  {0}  revision {1}" -f $p.cabinetId, $p.revision.Substring(0, 16)) }
-if ($policies.Count -gt 10) { Write-Host "  … and $($policies.Count - 10) more." }
+Write-Host "Enforcement policies to sign: $($policies.Count) cabinet$(if ($policies.Count -ne 1) { 's' }), $($revisions.Count) distinct policy revision$(if ($revisions.Count -ne 1) { 's' })."
+$shownRev = 0
+foreach ($rev in $revisions) {
+    if ($shownRev -ge 25) { Write-Host ''; Write-Host "  … and $($revisions.Count - 25) more distinct revisions (all validated)."; break }
+    $g = $byRevision[$rev]
+    Write-Host ''
+    Write-Host ("  revision {0}  —  {1} cabinet{2} (e.g. {3})" -f $rev.Substring(0, 16), $g.count, $(if ($g.count -ne 1) { 's' }), $g.example)
+    foreach ($l in $g.lines) { Write-Host "      $l" }
+    $shownRev++
+}
 Write-Host ''
 if (-not $Yes) {
     $answer = Read-Host "Type SIGN to sign all $($policies.Count) policies with the list-signing key"
