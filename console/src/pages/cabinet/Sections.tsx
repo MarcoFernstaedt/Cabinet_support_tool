@@ -14,6 +14,9 @@ import { bytes, fullTime } from "../../lib/time";
 import { Badge, Empty, KeyValues, OperationPanel } from "../../components/ui";
 import type { CabinetDetail } from "./CabinetPage";
 import { AdapterEdit, Countdown, FirewallHistory, FirewallPolicyPanel, ProfileControl, Snapshots, useAdapterWrites, useCanWrite, useDriverUninstall, useProfileWrite, useRuleWrites, useUpdateRollback, useFlushDns } from "./Writes";
+import { PackageList, type LibraryPackage } from "./Software";
+import { driverFixes } from "../../lib/driver-fixes";
+import { useLoad } from "../../lib/useLoad";
 
 /** Pages a list of rows: the children draw the table for the rows of the current page. */
 function PagedRows<T>({ rows, label, children }: { rows: readonly T[]; label: string; children: (page: T[]) => ReactNode }) {
@@ -58,6 +61,7 @@ export function DevicesDrivers({ cabinet }: { cabinet: CabinetDetail }) {
         </>);
       }}
     </OperationPanel>
+    <DeviceDriverFixes cabinet={cabinet} devices={devices.result?.output ?? null} />
     <OperationPanel title="Installed drivers" run={drivers} onRun={() => void drivers.start()} buttonLabel="List drivers">
       {out => (
         <PagedRows rows={out.drivers} label="drivers">{page => (<table className="table compact">
@@ -71,6 +75,33 @@ export function DevicesDrivers({ cabinet }: { cabinet: CabinetDetail }) {
     </OperationPanel>
     {uninstall.outcome}{uninstall.dialog}
   </>);
+}
+
+/**
+ * One-click driver install from the software library, beside the device that needs it. For each device Windows reports with an
+ * error or with no driver, the approved driver packages whose hardware IDs match that device are offered with Install (Tier 2 and
+ * Admin, through the same `package.install` as Software and the scanner: the cabinet checks hash, signature and publisher itself).
+ * No general file transfer and no new operation — only a shortcut to the package the tech would otherwise find in the Software tab.
+ */
+function DeviceDriverFixes({ cabinet, devices }: { cabinet: CabinetDetail; devices: DevicesListOutput | null }) {
+  const { data, problem } = useLoad<LibraryPackage[]>("/api/packages");
+  const rows = useMemo(() => driverFixes(devices?.devices ?? [], data ?? []), [devices, data]);
+  if (!devices || (rows.length === 0 && !problem)) return null;
+  return (
+    <section className="panel" aria-labelledby="device-driver-fixes">
+      <h2 id="device-driver-fixes">Install a driver for a device</h2>
+      <p className="muted small">Approved driver packages from the software library that match a device above with an error or no driver.
+        The cabinet downloads each package and checks its hash, signature and trusted publisher before it installs.</p>
+      {problem && <p className="error" role="alert">{problem}</p>}
+      {rows.map(({ device, packages }) => (
+        <div key={device.instanceId} className="group">
+          <h3>{device.name}{" "}
+            {device.errorCode !== null ? <Badge tone="crit">Code {device.errorCode}</Badge> : <Badge tone="warn">No driver</Badge>}</h3>
+          <div className="muted small wrap">{device.hardwareIds.join(", ") || device.instanceId}</div>
+          <PackageList cabinet={cabinet} packages={packages} empty="" />
+        </div>))}
+    </section>
+  );
 }
 
 const RESULT_TONE: Record<string, "ok" | "warn" | "crit" | "info" | "off"> = { succeeded: "ok", succeeded_with_errors: "warn", failed: "crit", aborted: "warn", in_progress: "info", unknown: "off" };

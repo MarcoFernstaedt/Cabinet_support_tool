@@ -107,7 +107,7 @@ function SyncAddress({ cabinet, sync, admin, onChanged }: {
   return (
     <span className="stack">
       <span>{addressText(sync.address, sync.addressSource)} · {sync.satellites === 1 ? "1 satellite" : `${sync.satellites} satellites`}</span>
-      {admin && !editing && <span className="row gap">
+      {admin && !editing && <span className="row gap wrap">
         <button className="btn small" onClick={() => setEditing(true)}>Set address</button>
         {sync.addressSource === "admin" && <button className="btn small" onClick={() => save(null)}>Use reported address</button>}
       </span>}

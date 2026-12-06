@@ -6,6 +6,128 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D184. Enforcement engine, server-side foundation: a cabinet's enforceable standards resolved to a desired state with a per-category hold/observe mode (2026-12-05)
+
+**Decision.** The server now resolves, per cabinet, the standards the agent will be told to hold at their value — kept-running
+services, kept-disabled services, the firewall policy, and USB selective-suspend-off — each with its desired value, where that value
+comes from, and a **mode**: `hold` (the agent puts a drifted setting back) or `observe` (watch and alert only, change nothing). The
+mode defaults to **hold** and can be overridden per category at the fleet, a client, a site or a cabinet, most specific winning,
+stored as `enforcement.mode.<category>` keys in the settings table (no migration). A content hash over everything the signed document
+will carry — the held standards (category, mode, desired value), the cabinet role, the sync-cabinet flag and the conflicts — is the
+policy **revision**, so two policies the agent should treat differently can never share a revision. `server/src/services/enforcement.ts` is the resolver; `GET /api/cabinets/:id/enforcement`
+reads the policy (any signed-in role), and `PUT .../enforcement/mode` (and the client/site/fleet equivalents) set a mode (Admin,
+audited `enforcement.mode.set`). The cabinet's **Standards** tab shows the policy and, for an Admin, the hold/observe control.
+**Network is deliberately not in the model** — no network standard is ever enforced — enforced by the body schema's `category`
+enum, which has no network value.
+
+**Why.** Fleet-management PR 4, and the §5.4 enforcement engine the spec had deferred as "underspecified and risky". The owner
+(2026-12-05) chose **genuine automatic agent-side put-back** for these standards, reversing the earlier "the platform never applies
+it on its own" default (recorded at the firewall and USB-power decisions). This PR builds the server-side desired-state foundation
+only; the agent does not act on it yet. It reuses the existing standards resolvers (`watched-services.ts`, `disabled-services.ts`,
+`firewall-policy.ts`, `power-policy.ts`) rather than re-deriving any standard, so there is one source of truth for what each cabinet's
+value should be.
+
+**What it is not, and the PR 4 / PR 5 split.** No agent change and no change to the agent-facing wire contract. The heartbeat
+*delivery* of the signed policy and the Admin-signing of it (reusing the approved-list signing pattern — no key ever on the server)
+were moved to PR 5, to ship atomically with the agent that consumes them: the heartbeat answer's contract is closed
+(`additionalProperties: false`), so a new field must be version-gated together with the agent version that parses it, and a signature
+with no verifier buys nothing until the broker checks it — both of which are the PR 5 agent build the owner will test on a real
+Windows machine. So PR 4 is purely server-side and fully testable here; PR 5 adds the broker generalising its existing put-back (it
+already restarts watched services) to the enforced categories, the revision acknowledgement, the handover hold, and the
+repeated-correction alert. The reasoning is recorded in `docs/spec/09-open-decisions.md` under "Enforcement engine (§5.4)".
+
+**Safeguards carried, not re-derived.** The kept-disabled resolver's existing guards ride along for the broker to honour in PR 5: a
+kept-disabled list is never applied on a sync cabinet (surfaced as `syncCabinet`), and a service that is both kept running and kept
+disabled is a contradiction enforced neither way (surfaced as `conflicts`, matched case-insensitively).
+
+**Tested.** The revision hash is unit-tested pure (deterministic, order-sensitive, changes on any desired-value or mode change,
+independent of where a value comes from). DB-backed tests cover the most-specific-wins mode resolution across all four levels and
+categories, the default-hold fallback, policy composition (desired/source/mode per item, network observe-only, revision present, the
+sync-cabinet and conflict flags), the audit row, null-removes-the-override, and that `setEnforcementMode` refuses a non-enforceable
+category, a bad mode, a non-uuid scope and a scope that does not exist. The contract has valid and hostile example vectors
+(a network category and a bogus mode are both rejected).
+
+## D183. A driver for a broken device installs from the Devices tab, reusing the library install (2026-12-04)
+
+**Decision.** The Devices and drivers tab now offers, beneath the device table, the approved driver packages from the software
+library whose hardware IDs match a device that Windows reports with an error code or with no driver bound, each with the existing
+**Install** (Tier 2 and Admin), confirmed with the person's authenticator code. It is the *same* `package.install` operation the Software and Fingerprint scanner sections
+already use — the cabinet downloads the package and verifies its hash, signature and trusted publisher itself — surfaced beside the
+device that needs it. The matching (a device needs a driver when `errorCode !== null` or `driver === null`; a package matches on a
+case-insensitive hardware-ID intersection, MSI installers and no-hardware-ID packages excluded) is a pure helper,
+`console/src/lib/driver-fixes.ts`, unit-tested on its own.
+
+**Why.** Fleet-management PR 3. A tech looking at a device stuck on *Code 28 (no driver)* previously had to go to the Software tab
+and match hardware IDs by eye to find the right package. Putting the matching package beside the broken device removes that step —
+the common fleet repair — without adding any new way for files to reach a cabinet.
+
+**What it is not.** No general file transfer, no new operation, no contract or server change: console-only, reusing `PackageList`
+and `/api/packages` (which already returns only approved packages). A device reporting no hardware IDs matches nothing. The
+Software tab's cabinet-wide, hardware-matched install stays; this is the same mechanism keyed to one device.
+
+**Tested on a page, not only in the helper.** The matching helper is unit-tested, including a device and a package that match on
+their *second* hardware ID (so comparing only the first would fail). A new demo scenario, `device_driver_missing`, has a cabinet
+report a device Windows cannot start for want of a driver (Code 28) with its hardware IDs — it is not in the seeded fleet, so one
+browser test sets it on a single cabinet, adds a matching approved package and one whose IDs match nothing, and opens the Devices and drivers tab to see the panel,
+the hardware-ID line and the package: the Install button for a Tier 2 person, no Install button for a Tier 1 one (the same gate the
+Software section uses). The scenario's simulated answers are schema-checked by the demo test like every other scenario's.
+
+## D182. A cabinet not being assigned an IP address raises a tracked alert, on DHCP or a static address (2026-12-04)
+
+**Decision.** A network diagnosis that finds a connected adapter with no usable IPv4 address now raises a tracked alert
+(`no_ip`, major, issue type `…130`), so the cabinet shows in Alerts rather than only inside the diagnosis. It covers both of the
+owner's cases: DHCP did not answer (Windows self-assigned a 169.254 address) and a static address is missing. `reconcileNoIpAlert`
+raises it when any `ip-<index>` finding is a problem, settled before the diagnosis reports done, and the close it verifies is recorded
+against the lease-renewal or static-address fix (F18.R1, `fixingOperations`).
+
+**Closing on positive evidence, not on silence.** The alert closes only when an adapter was read and has an address (an `ok` `ip-`
+finding) and none is unaddressed. The absence of an `ip-` problem is not enough: a cabinet with its cable pulled reports only the
+`link` problem and no `ip-` finding at all, and that must neither close nor raise this — the alert stays as it was, because nothing
+about the address was verified. Closing it then would store "every connected adapter has an address" as a resolution that is false
+while the cabinet still has none.
+
+**The drawer exclusion is by address.** An adapter on one of the fleet's drawer networks is left out of the `ip-` findings, so a
+healthy drawer link never raises this. A drawer adapter that has *lost* its address, or holds only a 169.254 one, is **not** excluded:
+it cannot be told apart from any other unaddressed adapter (both show as an unidentified network with no gateway), and the
+"unidentified network" heuristic the replacement re-apply uses would, applied here, suppress exactly the case this alert exists for —
+a lone main adapter that failed to get an address. So an unaddressed drawer counts like any other adapter and does raise it; a drawer
+that has lost a static address that never normally changes is itself a real fault worth surfacing.
+
+**Why.** The owner's answer (2026-12-04): cabinets have static addresses and at times DHCP, so the one thing to catch is a cabinet
+that is not being given an address at all. The diagnosis already detected this (the "No usable IP address" finding with its lease-
+renewal fix), but only someone who opened that cabinet's diagnosis would see it; an alert surfaces it across the fleet.
+
+**Observe-only, no new agent code.** Nothing is changed on a cabinet; this only reads the diagnosis the console already runs and
+opens or closes an alert from it. The fix (renew the lease, or set the static address) stays the operator's existing one-click
+action on the diagnosis. Scope is the IP-assignment findings; a disconnected adapter is the separate "No network link" finding and
+is not folded into this alert, so the cause a tech sees is the right one.
+
+## D181. The drawer-link addresses are a console-managed fleet list, seeded 172.23.0.1/24, not a hard-coded constant (2026-12-04)
+
+**Decision.** The fixed addresses a cabinet's drawer adapter sits on are now a console-managed list, held in the settings table under
+one fleet key (`drawer.addresses`, value `[{ address, prefixLength }]`), so no migration was needed — the same approach as the USB
+watch, USB power and kept-disabled policies. `drawer-addresses.ts` stores and resolves it; `getDrawerAddresses` returns the stored
+list, or the built-in default `[172.23.0.1/24]` when nothing is set, so the fleet is correct before an Admin touches it. The drawer
+check (`console/src/lib/drawer.ts`) and the network diagnosis (`network-findings.ts`) read the list to decide what counts as the
+drawer link; a cabinet whose Ethernet adapter holds one of the listed addresses exactly is green, an address on a drawer network with
+the wrong mask is a "check", and anything else is a problem. An Admin edits the list on the device-defaults page (one entry per line,
+`172.23.0.1/24` or `172.23.0.1 255.255.255.0`; empty restores the default); it changes nothing on a cabinet, so no authenticator code,
+and every change is audited (`drawer.addresses.set`).
+
+**Why.** The owner's answer (2026-12-04): the drawer adapter reads an unrecognised-network address — 172.23.0.1, mask 255.255.255.0 —
+that never changes, but there is a second address a cabinet may have instead, and the set may grow. The earlier build hard-coded a
+single drawer address (172.20.1.0/32, from a 2026-10-28 answer that has since been corrected) in two places, so neither the second
+address nor a future one could be recognised without a code change. A console list makes "green if the drawer holds one of ours" a
+setting, and corrects the address and mask to the real ones.
+
+**Replacement re-apply now uses the old cabinet's own drawer address.** `planNetwork` previously forced the one hard-coded address
+onto a replacement's drawer; with a list it instead re-applies the exact address the replaced cabinet reported (one of the fleet's),
+so a cabinet on the second address keeps it. Nothing is guessed from the list: an old reading on no drawer network skips the step.
+
+**Cost and scope.** Detection and display only; no agent code, no enforcement. The demo's simulated drawer moved to 172.23.0.1/24 to
+match. Server, console and contracts tests cover the resolver, the routes (Admin-only set, Tier 1 read, malformed/duplicate refused),
+the drawer analysis (green / wrong-mask / off-network / found-by-unidentified) and the editor's parser (hostile and duplicate lines).
+
 ## D180. Services can be kept disabled, set for the fleet with client, site and cabinet exceptions; shown and applied by hand, never on a sync cabinet (2026-12-04)
 
 **Decision.** There is now a kept-disabled services policy, the "off" side of keep-services-on/off and the counterpart of watched

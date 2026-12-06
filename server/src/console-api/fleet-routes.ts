@@ -5,6 +5,7 @@ import { cabinetTime, clientClockTolerance, fleetClockTolerance, fleetTimeZone, 
 import { applySiteStandards, siteStandards, type StandardPart } from "../services/site-standards.js";
 import { settingOrigins } from "../services/setting-origins.js";
 import { setUsbPower, usbPowerFleet, usbPowerForCabinet, usbPowerForClient, usbPowerForSite } from "../services/power-policy.js";
+import { drawerAddresses, setDrawerAddresses } from "../services/drawer-addresses.js";
 import { setNetworkBaseline } from "../services/network-baseline.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { consoleBodies } from "../contracts.js";
@@ -240,6 +241,19 @@ export async function fleetRoutes(app: FastifyInstance, o: ConsoleApiOptions & {
     return usbPowerFleet(o.pool);
   });
   app.get("/api/cabinets/:id/usb-power", async request => { await o.guards.role(request, "tier1"); return usbPowerForCabinet(o.pool, id(request)); });
+
+  /**
+   * The fleet's drawer-link addresses (fleet-management plan, PR 1): the known set of fixed addresses a cabinet's drawer adapter uses,
+   * so one of them on an Ethernet adapter counts as the drawer. Read by anyone signed in, set by an Admin. It changes nothing on a
+   * cabinet, so no authenticator code; an empty list restores the built-in default.
+   */
+  app.get("/api/settings/drawer-addresses", async request => { await o.guards.role(request, "tier1"); return drawerAddresses(o.pool); });
+  app.put("/api/settings/drawer-addresses", async request => {
+    const u = await o.guards.role(request, "admin");
+    const body = consoleBodies.drawerAddresses.parse(request.body);
+    await setDrawerAddresses(o.pool, u.userId, body.addresses);
+    return drawerAddresses(o.pool);
+  });
 
   app.put("/api/sites/:id/sync", async request => {
     const u = await o.guards.role(request, "admin");

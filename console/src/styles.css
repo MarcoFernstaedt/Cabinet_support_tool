@@ -94,6 +94,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn.ghost:hover { background: var(--surface-3); color: var(--text); }
 .btn.small { min-height: var(--control-h-sm); padding: 0 var(--s-2); font-size: var(--fs-sm); }
+/* A button whose label carries arbitrary text (e.g. a machine's host name): let it wrap inside its cell instead of widening the row.
+   overflow-wrap does nothing while white-space is nowrap, so this sets both; min-height keeps it tappable when the label wraps. */
+.btn.wraps { white-space: normal; overflow-wrap: anywhere; }
 .btn.wide { width: 100%; }
 .stack > .btn:not(.wide), form > .btn:not(.wide) { align-self: flex-start; }
 .form > .btn { justify-self: start; }

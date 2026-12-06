@@ -136,8 +136,29 @@ test("device settings in the console: a client's scanner and sync ports set once
     const queued = (await db.app.query("SELECT operation, params, bulk_id FROM commands WHERE cabinet_id = $1 AND operation = 'firewall.applyPolicy'", [cabinet])).rows;
     assert.deepEqual(queued.map(q => [q.operation, q.params, !!q.bulk_id]), [["firewall.applyPolicy", { profiles: { domain: false, private: false, public: false } }, true]]);
 
-    const audited = (await db.app.query<{ action: string }>("SELECT action FROM audit_log WHERE action IN ('client.scanner','client.sync','site.sync') ORDER BY seq")).rows.map(r => r.action);
-    assert.deepEqual(audited, ["client.scanner", "client.sync", "site.sync"]);
+    // ---- The fleet's drawer addresses on Device defaults: a custom list saved, then reset to the built-in default ----
+    await page.goto(`${origin}/admin/scanner`);
+    const drawer = page.getByRole("region", { name: "Drawer addresses" });
+    await drawer.getByText(/In use: 172\.23\.0\.1\/24 \(the built-in default/).waitFor();
+    await drawer.getByLabel(/Drawer addresses/).fill("172.23.0.1/24\n172.24.5.1 255.255.255.0");
+    await drawer.getByRole("button", { name: "Save" }).click();
+    // No authenticator code: it changes what counts as the drawer link, on no cabinet.
+    assert.equal(await page.getByRole("dialog", { name: "Confirm with your authenticator" }).count(), 0);
+    await page.getByRole("dialog", { name: "Confirm the change" }).getByText(/172\.24\.5\.1\/24/).waitFor();
+    await page.getByRole("dialog", { name: "Confirm the change" }).getByRole("button", { name: "Make the change" }).click();
+    await drawer.getByText(/In use: 172\.23\.0\.1\/24, 172\.24\.5\.1\/24 \(set here/).waitFor();
+    assert.deepEqual((await db.app.query("SELECT [value] FROM settings WHERE [key] = 'drawer.addresses'")).rows[0].value,
+      [{ address: "172.23.0.1", prefixLength: 24 }, { address: "172.24.5.1", prefixLength: 24 }]);
+    // Reset: an empty list removes the fleet's own and restores the default.
+    await drawer.getByLabel(/Drawer addresses/).fill("");
+    await drawer.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("dialog", { name: "Confirm the change" }).getByText(/Clear the drawer-address list/).waitFor();
+    await page.getByRole("dialog", { name: "Confirm the change" }).getByRole("button", { name: "Make the change" }).click();
+    await drawer.getByText(/In use: 172\.23\.0\.1\/24 \(the built-in default/).waitFor();
+    assert.equal((await db.app.query("SELECT [value] FROM settings WHERE [key] = 'drawer.addresses'")).rows.length, 0);
+
+    const audited = (await db.app.query<{ action: string }>("SELECT action FROM audit_log WHERE action IN ('client.scanner','client.sync','site.sync','drawer.addresses.set') ORDER BY seq")).rows.map(r => r.action);
+    assert.deepEqual(audited, ["client.scanner", "client.sync", "site.sync", "drawer.addresses.set", "drawer.addresses.set"]);
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

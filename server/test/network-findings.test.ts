@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { NetworkConfigOutput } from "@mashura/cabinet-contracts/types";
-import { layerStates, networkFindings, sameSubnet, type NetworkEvidence, type TestRun } from "../src/diagnose/network-findings.js";
+import { layerStates, networkFindings, noIpAlertAction, sameSubnet, type Finding, type NetworkEvidence, type TestRun } from "../src/diagnose/network-findings.js";
 
 const OFF = { domain: false, private: false, public: false };
 const adapter = (over: Partial<NetworkConfigOutput["adapters"][number]> = {}): NetworkConfigOutput["adapters"][number] => ({
@@ -211,9 +211,39 @@ test("layers: each cabinet's path from the link up to the firewall, worst findin
 });
 
 test("the drawer link is not judged against the site's network or gateway", () => {
-  const drawer = adapter({ interfaceIndex: 13, name: "Ethernet 2", ipv4: { dhcp: false, addresses: [{ address: "172.20.1.12", prefixLength: 24 }], gateways: [] }, dns: { automatic: false, servers: [] } });
+  const drawer = adapter({ interfaceIndex: 13, name: "Ethernet 2", ipv4: { dhcp: false, addresses: [{ address: "172.23.0.12", prefixLength: 24 }], gateways: [] }, dns: { automatic: false, servers: [] } });
   const e = evidence({ config: { adapters: [adapter(), drawer] }, baseline: { addressing: "dhcp", gateway: "10.21.4.1", prefixLength: 24, dnsServers: ["10.21.4.10", "10.21.4.11"] } as never });
   const f = networkFindings(e);
   assert.ok(f.every(x => !x.id.endsWith("-13")), JSON.stringify(f.filter(x => x.id.endsWith("-13"))));
   assert.ok(f.every(x => x.severity === "ok"), JSON.stringify(f.filter(x => x.severity !== "ok")));
+});
+
+// The no-IP alert's decision (fleet-management plan, PR 2; decision-log D182). noIpAlertAction reads only the ip- findings:
+// raise on an unaddressed adapter, close only on the positive evidence of an addressed one, otherwise leave the alert untouched.
+const finding = (id: string, severity: Finding["severity"]): Finding => ({ id, layer: "address", severity, certainty: "confirmed", title: id, evidence: [], fix: null });
+
+test("the no-IP alert raises on an unaddressed adapter and closes only when one was read with an address", () => {
+  assert.equal(noIpAlertAction([finding("ip-12", "problem")]), "raise");
+  assert.equal(noIpAlertAction([finding("ip-12", "ok")]), "close");
+  // A mix still raises: any connected adapter without an address is the fault.
+  assert.equal(noIpAlertAction([finding("ip-12", "ok"), finding("ip-13", "problem")]), "raise");
+});
+
+test("a cabinet with its cable pulled neither raises nor closes the no-IP alert: nothing about an address was read", () => {
+  const e = evidence({ config: { adapters: [adapter({ connected: false })] } });
+  const f = networkFindings(e);
+  assert.ok(f.some(x => x.id === "link" && x.severity === "problem"), "the link problem is there");
+  assert.ok(!f.some(x => x.id.startsWith("ip-")), "no ip- finding when nothing is connected");
+  // So the alert is left exactly as it was, rather than being closed on the mere absence of an ip- problem.
+  assert.equal(noIpAlertAction(f), "leave");
+});
+
+test("a drawer adapter that has lost its address is not excluded, so it raises the no-IP alert like any other", () => {
+  // A healthy main adapter, and the drawer adapter (static, on an unidentified network) with no address at all.
+  const drawer = adapter({ interfaceIndex: 13, name: "Ethernet 2", description: "USB Ethernet", type: "ethernet",
+    ipv4: { dhcp: false, addresses: [], gateways: [] }, dns: { automatic: false, servers: [] } });
+  const f = networkFindings(evidence({ config: { adapters: [adapter(), drawer] } }));
+  // isDrawerLink matches by address, so an unaddressed drawer is read as an ordinary adapter: it gets the ip- problem.
+  assert.ok(f.some(x => x.id === "ip-13" && x.severity === "problem"), JSON.stringify(f.filter(x => x.id.endsWith("-13"))));
+  assert.equal(noIpAlertAction(f), "raise");
 });

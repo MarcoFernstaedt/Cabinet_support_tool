@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from "react";
 import { api, describeError } from "../lib/api";
 import { parseSyncPorts, SYNC_PORTS_RULE } from "../lib/ports";
+import { parseDrawerAddresses, type DrawerAddress } from "../lib/drawer";
 import { ConfirmDialog, StepUpDialog } from "./ui";
 
 export const SCANNER_SOURCE: Record<string, string> = {
@@ -13,6 +14,41 @@ export const SCANNER_SOURCE: Record<string, string> = {
 export const PORTS_SOURCE: Record<string, string> = { site: "this site's own setting", client: "the client's default", fleet: "the fleet default", none: "no setting (no ports set)" };
 
 const parseIds = (text: string) => text.split(/\s+/).map(s => s.trim()).filter(Boolean);
+
+/** The fleet's drawer-link addresses (fleet-management plan, PR 1): one of them on a cabinet's Ethernet adapter counts as the drawer. */
+export function DrawerAddressesEditor({ current, source, editable, onSaved }: {
+  current: DrawerAddress[]; source: "fleet" | "default"; editable: boolean; onSaved: () => void;
+}) {
+  const [text, setText] = useState(current.map(a => `${a.address}/${a.prefixLength}`).join("\n"));
+  const [pending, setPending] = useState<DrawerAddress[] | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const { list, valid } = parseDrawerAddresses(text);
+  return (
+    <div className="stack">
+      <p>In use: <strong>{current.map(a => `${a.address}/${a.prefixLength}`).join(", ") || "none"}</strong>{" "}
+        {source === "default" ? "(the built-in default; no list has been set)." : "(set here)."}</p>
+      {editable && (
+        <form className="stack" onSubmit={e => { e.preventDefault(); setProblem(null); setSaved(false); setPending(list); }}>
+          <label className="field"><span>Drawer addresses (one per line, <code>172.23.0.1/24</code> or <code>172.23.0.1 255.255.255.0</code>; empty to restore the default)</span>
+            <textarea rows={3} value={text} onChange={e => setText(e.target.value)} placeholder={"172.23.0.1/24"} /></label>
+          <div className="row gap"><button className="btn" disabled={!valid || list.length > 16}>Save</button>
+            {!valid && <span className="error">Each line is an IPv4 address with an optional /prefix or mask; no duplicates.</span>}
+            {list.length > 16 && <span className="error">At most 16 addresses.</span>}
+            {saved && <span className="ok" role="status">Saved. Drawer checks use it right away.</span>}</div>
+          {problem && <p className="error" role="alert">{problem}</p>}
+        </form>)}
+      {/* No authenticator code: this only changes what counts as the drawer link, on no cabinet; it is Admin-only and audited. */}
+      <ConfirmDialog open={pending !== undefined} onClose={() => setPending(undefined)}
+        description={<p>{pending && pending.length ? <>Use <code>{pending.map(a => `${a.address}/${a.prefixLength}`).join(", ")}</code> as the fleet's drawer addresses.</>
+          : <>Clear the drawer-address list, so the built-in default applies again.</>}{" "}This changes what the drawer check treats as the drawer link; nothing changes on the cabinets themselves.</p>}
+        onConfirm={async () => {
+          try { await api("PUT", "/api/settings/drawer-addresses", { addresses: pending ?? [] }); setSaved(true); onSaved(); }
+          catch (e) { setProblem(describeError(e)); throw e; }
+        }} />
+    </div>
+  );
+}
 
 /** One level's scanner hardware IDs. */
 export function ScannerIdsEditor({ label, current, inherited, endpoint, action, target, what, editable, onSaved }: {

@@ -94,11 +94,11 @@ test("restart, end a process, power settings, DHCP release, a static address wit
     await page.getByRole("button", { name: "Check drawer" }).click();
     const form = page.getByRole("form", { name: "Set the drawer address" });
     await form.waitFor({ timeout: 60_000 });
-    // Nothing to type: every drawer adapter has the one standard address.
-    await form.getByRole("button", { name: "Set the drawer address (172.20.1.0)" }).click();
-    await page.getByRole("dialog").getByText("172.20.1.0/32").waitFor();
+    // Nothing to type: the drawer adapter is set to the fleet's primary drawer address.
+    await form.getByRole("button", { name: "Set the drawer address" }).click();
+    await page.getByRole("dialog").getByText("172.23.0.1/24").waitFor();
     await c.confirmWithCode(page);
-    await page.getByRole("row", { name: /^IPv4/ }).getByText(/172\.20\.1\.0\/32, the drawer address/).waitFor({ timeout: 60_000 });
+    await page.getByRole("row", { name: /^IPv4/ }).getByText(/172\.23\.0\.1\/24, a drawer address/).waitFor({ timeout: 60_000 });
     await page.getByRole("row", { name: /^Gateway/ }).getByText(/None, as it should be/).waitFor();
 
     // The sync database check: on a satellite it finds SQL Server on its sync cabinet, before any sign-in.

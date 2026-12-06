@@ -25,6 +25,8 @@ export interface Finding {
   causedBy?: string;
 }
 export interface NetworkBaseline { addressing: "dhcp" | "static"; prefixLength: number; gateway: string; dnsServers: string[] }
+/** One of the fleet's drawer-link addresses (fleet-management plan, PR 1). The console-managed list; see server/src/services/drawer-addresses.ts. */
+export interface DrawerAddress { address: string; prefixLength: number }
 
 export interface TestRun { key: string; label: string; params: Record<string, unknown>; output?: NetworkTestOutput; failure?: string }
 export interface Profiles { domain: boolean; private: boolean; public: boolean }
@@ -36,6 +38,8 @@ export interface NetworkEvidence {
   policy: Profiles;
   /** What the site's network should look like; null when nobody has set it. */
   baseline?: NetworkBaseline | null;
+  /** The fleet's drawer-link addresses, so the drawer link is told apart from the site network; the built-in default when absent. */
+  drawerAddresses?: readonly DrawerAddress[];
   sync: { address: string | null; ports: number[]; cabinet: { id: string; name: string; online: boolean; minutesSilent: number | null; profiles: Profiles | null } | null };
   tests: TestRun[];
   /** The routes to the sync cabinet and the platform server, hop by hop (absent from diagnoses made before traces existed). */
@@ -49,12 +53,13 @@ export interface NetworkEvidence {
 const PROFILE_NAMES = ["domain", "private", "public"] as const;
 const onOff = (p: Profiles) => PROFILE_NAMES.map(k => `${k[0]!.toUpperCase()}${k.slice(1)} ${p[k] ? "on" : "off"}`).join(", ");
 const differs = (want: Profiles, have: Profiles) => PROFILE_NAMES.some(k => want[k] !== have[k]);
-/** An address on the drawer link: in 172.20.1.0/24 (the same network as console/src/lib/drawer.ts). */
-export const isDrawerAddress = (address: string) => address.startsWith("172.20.1.");
-/** The drawer adapter's own address and mask, the same on every cabinet (the owner's answer, 2026-10-28; console/src/lib/drawer.ts). */
-export const DRAWER_ADDRESS = { address: "172.20.1.0", prefixLength: 32 } as const;
-/** The drawer link: an adapter with an address on it. */
-const isDrawerLink = (a: { ipv4: { addresses: { address: string }[] } }) => a.ipv4.addresses.some(x => isDrawerAddress(x.address));
+/** With nothing stored, the known primary drawer address (the owner's answer, 2026-12-04; console/src/lib/drawer.ts mirrors it). */
+export const DEFAULT_DRAWER_ADDRESSES: readonly DrawerAddress[] = [{ address: "172.23.0.1", prefixLength: 24 }];
+/** An address on a drawer link: on one of the fleet's drawer networks (the console-managed list, or the default when none is passed). */
+export const isDrawerAddress = (address: string, nets: readonly DrawerAddress[] = DEFAULT_DRAWER_ADDRESSES): boolean =>
+  nets.some(n => sameSubnet(address, n.address, n.prefixLength));
+/** The drawer link: an adapter with an address on one of the drawer networks. */
+const isDrawerLink = (a: { ipv4: { addresses: { address: string }[] } }, nets: readonly DrawerAddress[]) => a.ipv4.addresses.some(x => isDrawerAddress(x.address, nets));
 const isApipa = (a: string) => a.startsWith("169.254.");
 const octets = (a: string): number | null => {
   const p = a.split(".");
@@ -101,8 +106,9 @@ export function networkFindings(e: NetworkEvidence): Finding[] {
     add({ id: "config", severity: "info", certainty: "not_checked", title: "Could not read the network settings", evidence: [e.configFailure ?? "No answer from the cabinet."], fix: "Run the diagnosis again; if it keeps failing, check the cabinet is online." });
   } else {
     const adapters = e.config.adapters.filter(a => a.type !== "other");
+    const drawerNets = e.drawerAddresses ?? DEFAULT_DRAWER_ADDRESSES;
     // The drawer link is its own small network with no gateway; the site checks below do not apply to it (the cabinet's Network tab has a drawer check).
-    const connected = adapters.filter(a => a.connected && !isDrawerLink(a));
+    const connected = adapters.filter(a => a.connected && !isDrawerLink(a, drawerNets));
     if (connected.length === 0)
       add({ id: "link", severity: "problem", certainty: "confirmed", title: "No network link on any adapter",
         evidence: adapters.map(a => `${a.name}${a.description ? ` (${a.description})` : ""}: disconnected`),
@@ -274,6 +280,22 @@ export function networkFindings(e: NetworkEvidence): Finding[] {
   link(["dns-all", "dns-dns", "platform-dns"], ["dns"]);
   observations(e, e.traces ?? [], add, e.now);
   return f.sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+}
+
+/**
+ * From one diagnosis's findings, what the no-IP alert (fleet-management plan, PR 2; decision-log D182) should do:
+ * - **raise** when a connected adapter has no usable IPv4 address (an `ip-<index>` problem: no address, or only a 169.254 one);
+ * - **close** only on the positive evidence of an adapter that was read and has an address (an `ok` `ip-` finding) with none unaddressed;
+ * - **leave** the alert as it is otherwise — no `ip-` finding was produced at all (the cable is out, so only the `link` problem is
+ *   there, or nothing is connected), so nothing about an address was verified and the alert must not be closed as if it were.
+ * The drawer link is excluded from the `ip-` findings only by address, so a drawer that has lost its address is not special here.
+ */
+export type NoIpAction = "raise" | "close" | "leave";
+export function noIpAlertAction(findings: readonly Finding[]): NoIpAction {
+  const ip = findings.filter(f => f.id.startsWith("ip-"));
+  if (ip.some(f => f.severity === "problem")) return "raise";
+  if (ip.some(f => f.severity === "ok")) return "close";
+  return "leave";
 }
 
 /** One word per layer for a cabinet: how its path looks from the link up to the firewall. "unknown" when nothing there could be checked. */

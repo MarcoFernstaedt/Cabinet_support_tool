@@ -134,6 +134,13 @@ export function demoOutput(operation: string, params: Record<string, any>, ctx: 
         { instanceId: "USB\\ROOT_HUB30\\4&2A1B3C4D&0&0", class: "USB", name: "USB Root Hub (USB 3.0)", status: "OK", errorCode: null, errorText: null,
           hardwareIds: ["USB\\ROOT_HUB30"], driver: { name: "usbhub3.inf", version: "10.0.19041.4355", provider: "Microsoft" } },
       ].map(d => ({ ...d, driver: { ...scanner.driver, ...d.driver } }));
+      if (ctx.scenario === "device_driver_missing") {
+        // A device Windows cannot start for want of a driver, keeping the example's two hardware IDs, so the Devices and drivers tab can
+        // offer the matching approved driver package (fleet-management plan, PR 3). It shows under the problems filter.
+        const broken = { ...scanner, class: "Biometric", name: "Fingerprint Reader", status: "Error", errorCode: 28,
+          errorText: "The drivers for this device are not installed. (Code 28)", driver: null };
+        return { devices: params.problemsOnly ? [broken] : [broken, ...others], truncated: false };
+      }
       if (ctx.scenario === "scanner_disconnected" || ctx.scenario === "scanner_flapping" || ctx.scenario === "usb_missing") return { devices: others, truncated: false };
       if (params.problemsOnly) return { devices: [], truncated: false };
       return { devices: [ok, ...others], truncated: false };
@@ -304,7 +311,7 @@ export function demoOutput(operation: string, params: Record<string, any>, ctx: 
         o.adapters.push({ ...JSON.parse(JSON.stringify(a)), interfaceIndex: a.interfaceIndex + 1, name: "Ethernet 2", description: "USB Ethernet Adapter (drawer link)",
           connected: true, linkSpeedBps: 100_000_000, macAddress: `00-E0-4C-68-${(16 + ctx.index).toString(16).toUpperCase().padStart(2, "0")}-A1`, ipv6Addresses: [],
           ipv4: ctx.drawer === "unset" ? { dhcp: true, addresses: [{ address: `169.254.${20 + ctx.index}.7`, prefixLength: 16 }], gateways: [] }
-            : { dhcp: false, addresses: [{ address: ctx.drawer ?? "172.20.1.0", prefixLength: 32 }], gateways: [] }, dns: { automatic: false, servers: [] }, dnsSuffix: null,
+            : { dhcp: false, addresses: [{ address: ctx.drawer ?? "172.23.0.1", prefixLength: 24 }], gateways: [] }, dns: { automatic: false, servers: [] }, dnsSuffix: null,
           details: { dhcpServer: null, leaseObtained: null, leaseExpires: null, mtu: 1500, interfaceMetric: 50, adminStatus: "up", netbios: "default",
             driver: { provider: "Realtek", version: "10.50.0.1", date: "2021-06-09T00:00:00Z" }, networkProfile: { name: "Unidentified network", category: "public" },
             statistics: { bytesReceived: 40_000_000 + secs * 900, bytesSent: 12_000_000 + secs * 400, receiveErrors: 0, sendErrors: 0, receiveDiscards: 0, sendDiscards: 0 } } });

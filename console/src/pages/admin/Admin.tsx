@@ -1,7 +1,8 @@
 // Admin home, pending cabinets, installing a cabinet and the scanner default. The other admin screens are in their own files.
 import { PolicyEditor, type Policy } from "../../components/FirewallPolicy";
 import { useEffect, useMemo, useState } from "react";
-import { PortsEditor, ScannerIdsEditor } from "../../components/DeviceSettings";
+import { DrawerAddressesEditor, PortsEditor, ScannerIdsEditor } from "../../components/DeviceSettings";
+import type { DrawerAddress } from "../../lib/drawer";
 import { api, describeError } from "../../lib/api";
 import { Link } from "../../lib/router";
 import { fullTime } from "../../lib/time";
@@ -318,6 +319,7 @@ export function ScannerDefault() {
   const ports = useLoad<{ ports: number[] | null }>("/api/settings/sync-ports");
   const watched = useLoad<{ names: string[] | null }>("/api/admin/watched-services");
   const disabled = useLoad<{ names: string[] | null }>("/api/admin/disabled-services");
+  const drawer = useLoad<{ addresses: DrawerAddress[]; source: "fleet" | "default" }>("/api/settings/drawer-addresses");
   return (
     <div className="page">
       <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Device defaults" }]} />
@@ -352,6 +354,11 @@ export function ScannerDefault() {
         <h2 id="fleet-disabled">Services kept disabled (fleet default)</h2>
         {disabled.data && <DisabledListEditor endpoint="/api/admin/disabled-services" own={disabled.data.names} inherited="no services are kept disabled."
           what="every cabinet without its own list" editable onSaved={disabled.reload} />}
+      </section>
+      <section className="panel" aria-labelledby="fleet-drawer">
+        <h2 id="fleet-drawer">Drawer addresses</h2>
+        <p className="muted small">The fixed addresses a cabinet's drawer adapter uses. A cabinet whose Ethernet adapter holds one of these is green. Across the whole fleet.</p>
+        {drawer.data && <DrawerAddressesEditor current={drawer.data.addresses} source={drawer.data.source} editable onSaved={drawer.reload} />}
       </section>
     </div>
   );
