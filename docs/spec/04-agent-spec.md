@@ -151,6 +151,17 @@ When the agent changes the firewall itself, the resulting firewall_changed event
 - Drive health check: reads SMART data once a day and queues a smart_warning when failure is predicted or a counter crosses its threshold. Retired on the platform (D152): the server ignores both; the check leaves the agent in 4.16.
 - New crash dumps: every 5 minutes runs crash.list and queues a crash_dump event for each small dump not seen before, with its stop code and parameters (the first look after install sends only the last day's). Decision-log D20.
 - Short uptimes: every 5 minutes runs boot.history for 2 days and queues a short_uptime event for each new start that followed a run under 20 minutes, with how that run ended. Decision-log D20.
+- Enforcement corrections: every 30 seconds reads the broker's enforcement journal and queues one enforcement event for each new put-back the broker made, carrying the category and the policy revision. The put-back itself is the broker's; this watcher only reports it.
+
+## Enforcement (§5.4, from agent 0.4.0)
+
+The broker holds the cabinet to an **Admin-signed enforcement policy** and puts back a setting that drifts, the way the service watcher already keeps a service running. The policy is for one cabinet; the server resolves it and an Admin signs the exact bytes on their own computer with the list-signing key (the same key and ceremony as the approved list — no signing key ever lives on the server). It reaches the cabinet in the heartbeat answer, which the network service persists; the broker reads it from that file, so it keeps enforcing from the last signed policy even while the server is unreachable.
+
+- The broker **verifies the signature against the keys compiled into the agent** before it reads a byte of the policy, rejects a document whose product field is not `mashura-enforcement-policy`, and ignores a policy issued for another cabinet.
+- Every 30 seconds it puts back each held standard whose mode is `hold`: **kept-disabled services** (start type set to Disabled and stopped), the **firewall policy** (each profile on or off as the policy says, keeping its default actions), and **USB selective-suspend-off**. Keeping watched services *running* stays the service watcher's job; network is never enforced.
+- Trusted resolution — which level wins, and the conflict and sync-cabinet safeguards (never a kept-disabled list on a sync cabinet; a service both kept-running and kept-disabled is enforced neither way) — is done on the server and fixed in the signed document. The one guard kept on the agent is the compiled-in refused list: the agent's own services and remote-access services are never disabled, whatever a policy says.
+- The broker records the revision it holds and each correction in a journal in its own folder; the network service reports the held revision in the heartbeat (the acknowledgement, so the console can see a cabinet that has not yet picked up a newly signed policy) and turns each correction into an enforcement event. The server records the correction and raises an alert when one category keeps drifting.
+- The handover hold (holding during an old/new-agent handover) is not yet built; it follows in a later PR.
 
 ## Local storage
 
@@ -158,6 +169,7 @@ When the agent changes the firewall itself, the resulting firewall_changed event
 - The event queue, size-capped, oldest dropped first if full
 - Firewall snapshots and running firewall timers
 - Saved settings for the safety net
+- The enforcement journal (the revision held and the corrections made), written by the broker and read by the network service
 - Private key and certificate in the Windows machine certificate store, with the key marked non-exportable
 
 ## Logging

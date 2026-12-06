@@ -1,0 +1,14 @@
+{
+  "eventId": "7b2f3c4d-5e6f-4a70-9b81-c2d3e4f5a608",
+  "kind": "enforcement",
+  "occurredAt": "2026-12-05T10:15:00Z",
+  "severityHint": "minor",
+  "detail": {
+    "message": "Reopened the firewall profiles the policy requires on.",
+    "fields": {
+      "category": "firewall.policy",
+      "revision": "9b74c9897bac770ffc029102a200c5de1cb9d5f6b2f3d2b2f5e8a1c0d3e4f5a6",
+      "putBack": "domain,private,public"
+    }
+  }
+}

@@ -39,7 +39,7 @@ public sealed record Result
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ResultError? Error { get; init; }
 }
 
-public enum EventKind { Error, FirewallChanged, SmartWarning, AgentStatus, Security, Scanner, Service, Change, CrashDump, ShortUptime }
+public enum EventKind { Error, FirewallChanged, SmartWarning, AgentStatus, Security, Scanner, Service, Change, CrashDump, ShortUptime, Enforcement }
 
 public enum ScannerState { Disconnected, DeviceError, DriverMissing, Recovered }
 
@@ -108,6 +108,14 @@ public sealed record Heartbeat
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? UnsignedUpgrades { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? CapabilityDigest { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AgentCapabilities? Capabilities { get; init; }
+    /// <summary>The enforcement policy the broker is holding now (§5.4), so the server can see a cabinet that has not yet picked up a newly signed one; absent from agents before 0.4.0 and from one holding none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HeartbeatEnforcement? Enforcement { get; init; }
+}
+
+/// <summary>The policy revision the broker is enforcing now, acknowledged in the heartbeat (§5.4).</summary>
+public sealed record HeartbeatEnforcement
+{
+    public required string Revision { get; init; }
 }
 
 public sealed record AgentCapabilities
@@ -157,6 +165,8 @@ public sealed record HeartbeatResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HeartbeatWatchedServices? WatchedServices { get; init; }
     /// <summary>The programs this cabinet may be asked to start, stop or restart (milestone 10); absent from servers before it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HeartbeatApprovedApps? ApprovedApps { get; init; }
+    /// <summary>This cabinet's enforcement policy as an Admin signed it (§5.4); absent from servers before it, and from answers to agents before 0.4.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SignedEnforcementPolicy? Enforcement { get; init; }
     /// <summary>Server-directed pacing (protocol 1.1); the agent clamps each value to its range and uses its defaults when absent.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ServerIntervals? Intervals { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? CapabilitiesWanted { get; init; }

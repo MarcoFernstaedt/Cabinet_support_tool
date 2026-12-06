@@ -520,6 +520,84 @@ export interface ApprovedList {
 }
 
 /**
+ * The detached signature over an enforcement-policy document's exact bytes: ECDSA P-256 over the SHA-256 of the document, DER-encoded, made with the Admin's list-signing key on the Admin's own computer. keyId names which of the agent's compiled-in list keys made it (the SHA-256 of that key's SubjectPublicKeyInfo). The same shape and keys as the approved-list signature, but the product field in the signed document keeps the two from ever being confused: a signature over an approved list cannot verify as an enforcement policy.
+ */
+export interface EnforcementPolicySignature {
+  /**
+   * Lower-case hex SHA-256 digest.
+   */
+  keyId: string;
+  algorithm: "ecdsa-p256-sha256";
+  /**
+   * Base64 of the DER-encoded ECDSA signature (at most 72 bytes).
+   */
+  signature: string;
+}
+
+/**
+ * One cabinet's enforcement policy as an Admin signs it (docs/spec/09-open-decisions.md, "Enforcement engine (§5.4)"). The server resolves the cabinet's enforceable standards and writes these exact bytes; an Admin signs them on their own computer with the list-signing key (the same key and ceremony as the approved list), and the cabinet's broker checks the signature against the keys compiled into the agent before it holds anything. The broker then enforces the items under mode "hold" even when it cannot reach the server, from the last document it stored. The product field keeps this signature from ever being mistaken for an approved list or a release. Identity (a rename) is not carried: the revision is a stable hash of what decides behaviour.
+ */
+export interface EnforcementPolicy {
+  product: "mashura-enforcement-policy";
+  /**
+   * The cabinet this policy is for; the agent applies it only to itself.
+   */
+  cabinetId: string;
+  /**
+   * The cabinet's role when the policy was issued.
+   */
+  role: "sync" | "satellite" | "standalone";
+  /**
+   * True when the role is sync: the broker never applies a kept-disabled list on a sync cabinet (the safeguard).
+   */
+  syncCabinet: boolean;
+  /**
+   * A stable SHA-256 over everything that decides behaviour (the held items, role, syncCabinet and conflicts). The agent acknowledges this revision, so it can never hold one policy while another is in force.
+   */
+  revision: string;
+  /**
+   * When the server assembled the policy for signing.
+   */
+  issuedAt: string;
+  /**
+   * The enforceable standards, each with its mode and desired value. Network is never here (no network standard is enforced).
+   *
+   * @maxItems 4
+   */
+  items: (
+    | {
+        category?: "services.watched" | "services.disabled";
+        mode?: "hold" | "observe";
+        /**
+         * The service key names kept running (services.watched) or kept disabled (services.disabled).
+         *
+         * @maxItems 16
+         */
+        desired?: string[];
+      }
+    | {
+        category?: "firewall.policy";
+        mode?: "hold" | "observe";
+        desired?: FirewallProfileSwitches;
+      }
+    | {
+        category?: "usb.suspendOff";
+        mode?: "hold" | "observe";
+        /**
+         * True when USB selective suspend is held off.
+         */
+        desired?: boolean;
+      }
+  )[];
+  /**
+   * Service key names that are both kept running and kept disabled: a contradiction the broker never enforces either way.
+   *
+   * @maxItems 16
+   */
+  conflicts: string[];
+}
+
+/**
  * What an agent release must be signed with, compiled into the agent (docs/spec/07-upgrade-channel.md): the public half of the release signing key, with room for one future key while the key is changed, and the code-signing publisher whose Authenticode signature every agent binary must carry. A publisher is trusted only when its certificate's common name and organization match exactly and its chain ends at the pinned root. Only a signed agent upgrade can change the agent's copy. An empty list means this build accepts no upgrades, and checks its own files against no one.
  */
 export interface UpgradeKeys {
@@ -1510,6 +1588,17 @@ export interface DrawerAddresses {
 }
 
 /**
+ * Which cabinets to assemble enforcement policies for, ready to sign (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): one cabinet, a site's cabinets, a client's cabinets, or the whole fleet. The server resolves each cabinet's policy and stamps the exact bytes for any whose policy has drifted from the one in force. Admin only. A fleet-wide run over a very large fleet is a maintenance operation; scope it per client or site where the fleet is large.
+ */
+export interface EnforcementAssemble {
+  level: "fleet" | "client" | "site" | "cabinet";
+  /**
+   * The client, site or cabinet id; null for the fleet.
+   */
+  id: string | null;
+}
+
+/**
  * Sets one enforceable standard's mode at a scope (fleet, client, site or cabinet): "hold" has the agent put the setting back to its desired value, "observe" shows drift and alerts but changes nothing, null removes this scope's override so the level above (ultimately the built-in hold) applies again. An Admin. The category and scope are in the URL path; this is the body.
  */
 export interface EnforcementMode {
@@ -1521,6 +1610,21 @@ export interface EnforcementMode {
    * hold: the agent puts it back. observe: only watch and alert. null: remove this scope's override.
    */
   mode: "hold" | "observe" | null;
+}
+
+/**
+ * An Admin's signature for one cabinet's enforcement policy (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): the signature Sign-EnforcementPolicy.ps1 made over the exact document the server stamped for this cabinet and revision. The server checks it over those exact bytes, with a key the agents hold, before the policy goes into force. No step-up code: the signature is the Admin's confirmation, made on their own computer.
+ */
+export interface EnforcementSign {
+  /**
+   * The cabinet whose policy this signs; checked against the address.
+   */
+  cabinetId: string;
+  /**
+   * The policy revision the signature is for, as the server stamped it and offered it for signing.
+   */
+  revision: string;
+  signature: EnforcementPolicySignature;
 }
 
 /**
@@ -3660,7 +3764,7 @@ export interface EventBatch {
 }
 
 /**
- * Agent-originated event: detected errors and changes (docs/spec/03-protocol.md). kind scanner comes from the fingerprint scanner watcher and carries the device and its state instead of a log record. kind service comes from the broker's service watcher; detail.fields carries service (its name), change (restarted, failing, recovered, missing, disabled) and, when known, errorCode. kind change is a system change the agent records as it happens, so it is known even if the cabinet later cannot boot: an update installed, a driver or service installed, software installed or removed, Windows starting or shutting down, a restart and who asked for it. It carries its log record like error. kind crash_dump is a small crash dump that appeared in %SystemRoot%\Minidump since the agent last looked; detail.fields carries dump (its file name), writtenAt and, when its header could be read, stopCode (0x and eight hex digits) and parameter1 to parameter4. kind short_uptime is a start that followed a run shorter than the agent's short-uptime limit (decision-log D20); detail.fields carries startedAt (the new start), previousStartedAt, ranSeconds and how the run ended (clean, requested, unexpected or unknown) and, for an unexpected end, its cause.
+ * Agent-originated event: detected errors and changes (docs/spec/03-protocol.md). kind scanner comes from the fingerprint scanner watcher and carries the device and its state instead of a log record. kind service comes from the broker's service watcher; detail.fields carries service (its name), change (restarted, failing, recovered, missing, disabled) and, when known, errorCode. kind change is a system change the agent records as it happens, so it is known even if the cabinet later cannot boot: an update installed, a driver or service installed, software installed or removed, Windows starting or shutting down, a restart and who asked for it. It carries its log record like error. kind crash_dump is a small crash dump that appeared in %SystemRoot%\Minidump since the agent last looked; detail.fields carries dump (its file name), writtenAt and, when its header could be read, stopCode (0x and eight hex digits) and parameter1 to parameter4. kind short_uptime is a start that followed a run shorter than the agent's short-uptime limit (decision-log D20); detail.fields carries startedAt (the new start), previousStartedAt, ranSeconds and how the run ended (clean, requested, unexpected or unknown) and, for an unexpected end, its cause. kind enforcement is the broker putting an enforced setting back (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"); detail.fields carries category (services.watched, services.disabled, firewall.policy or usb.suspendOff), the revision of the policy it enforced, and what it put back (e.g. the service, or the firewall profiles it reopened). The server records each correction and raises an alert when one category keeps drifting.
  */
 export interface Event {
   eventId: string;
@@ -3674,7 +3778,8 @@ export interface Event {
     | "service"
     | "change"
     | "crash_dump"
-    | "short_uptime";
+    | "short_uptime"
+    | "enforcement";
   /**
    * UTC time, ISO 8601, always ending in Z.
    */
@@ -3816,6 +3921,16 @@ export interface HeartbeatResponse {
     };
   };
   /**
+   * This cabinet's enforcement policy as an Admin signed it (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): base64 of the signed document's exact bytes and the detached signature over them. The broker holds the items under mode "hold" only once the signature verifies against a key compiled into the agent, and keeps enforcing from the stored document even when it cannot reach the server. Sent only to agents from 0.4.0 on, since the answer's contract is closed and an older agent would refuse a field it does not know.
+   */
+  enforcement?: {
+    /**
+     * Base64 of the enforcement-policy document's exact bytes (at most 16 KB).
+     */
+    document: string;
+    signature: EnforcementPolicySignature;
+  };
+  /**
    * Server-directed pacing. The server raises these under load or for cabinets on poor links; the agent clamps them to the given ranges and uses its defaults when absent.
    */
   intervals?: {
@@ -3884,6 +3999,15 @@ export interface Heartbeat {
    */
   capabilityDigest?: string;
   capabilities?: AgentCapabilities;
+  /**
+   * The enforcement policy the broker currently holds and enforces (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"), so the server can see when a cabinet has not yet picked up a newly signed policy. Absent from agents before 0.4.0, and from an agent that holds none.
+   */
+  enforcement?: {
+    /**
+     * The revision of the signed policy the broker is enforcing now.
+     */
+    revision: string;
+  };
 }
 
 /**

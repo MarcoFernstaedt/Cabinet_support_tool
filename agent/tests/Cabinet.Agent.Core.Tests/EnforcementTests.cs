@@ -1,0 +1,358 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Cabinet.Agent.Contracts;
+using Cabinet.Agent.Core.Monitoring;
+using Cabinet.Agent.Core.Services;
+using Cabinet.Agent.Core.Writes;
+
+namespace Cabinet.Agent.Core.Tests;
+
+/// <summary>A USB selective-suspend control in memory: the test sets what it reads and sees what the watcher set.</summary>
+public sealed class FakeUsb : IUsbSuspend
+{
+    /// <summary>What a read returns: true = off on both sources, false = on, null = cannot be read.</summary>
+    public bool? Current;
+    public List<bool> Sets { get; } = [];
+    public bool? SuspendOff() => Current;
+    public void SetSuspendOff(bool off) { Sets.Add(off); Current = off; }
+}
+
+/// <summary>Signs enforcement policies with a throwaway list-signing key, the way the Admin ceremony does.</summary>
+public sealed class EnforcementSigner : IDisposable
+{
+    public ECDsa Key { get; } = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    public string KeyId => Convert.ToHexString(SHA256.HashData(Key.ExportSubjectPublicKeyInfo())).ToLowerInvariant();
+
+    public EnforcementPolicyTrust Trust => new(new ApprovedListKeys
+    {
+        Version = 1,
+        Keys = [new ApprovedListKey { KeyId = KeyId, Name = "Test", PublicKey = Convert.ToBase64String(Key.ExportSubjectPublicKeyInfo()) }],
+    });
+
+    public EnforcementPolicySignature Sign(byte[] bytes, ECDsa? by = null) => new()
+    {
+        KeyId = KeyId, Algorithm = EnforcementPolicyTrust.Algorithm,
+        Signature = Convert.ToBase64String((by ?? Key).SignData(bytes, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)),
+    };
+
+    public SignedEnforcementPolicy Signed(byte[] bytes, ECDsa? by = null) => new() { Document = Convert.ToBase64String(bytes), Signature = Sign(bytes, by) };
+
+    public void Dispose() => Key.Dispose();
+}
+
+/// <summary>
+/// The enforcement engine's agent half (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): the Admin-signed policy's
+/// check before the broker obeys, resolving it to only the held standards with the safeguards, the broker's put-back of each
+/// enforced category, and the journal the network service reads for the acknowledgement and the correction events.
+/// </summary>
+public class EnforcementTests
+{
+    private const string Rev = "9b74c9897bac770ffc029102a200c5de1cb9d5f6b2f3d2b2f5e8a1c0d3e4f5a6";
+    private const string OtherCabinet = "11111111-2222-4333-8444-555555555555";
+
+    private static byte[] Document(Guid cabinet, string role, bool sync, string revision, object[] items, string[]? conflicts = null) =>
+        Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            product = "mashura-enforcement-policy", cabinetId = cabinet, role, syncCabinet = sync, revision,
+            issuedAt = "2026-10-06T12:00:00.000Z", items, conflicts = conflicts ?? [],
+        }, ContractJson.Options));
+
+    private static object Disabled(params string[] names) => new { category = "services.disabled", mode = "hold", desired = names };
+    private static object Watched(params string[] names) => new { category = "services.watched", mode = "hold", desired = names };
+    private static object FirewallAllOff() => new { category = "firewall.policy", mode = "hold", desired = new { domain = false, @private = false, @public = false } };
+    private static object UsbOff() => new { category = "usb.suspendOff", mode = "hold", desired = true };
+
+    private static string WriteAnswer(TempDir dir, SignedEnforcementPolicy? signed)
+    {
+        string file = Path.Combine(dir.Path, "monitor-settings.json");
+        new MonitorSettings(file).Apply(new HeartbeatResponse { ServerTime = Fixtures.Start, Scanner = new HeartbeatScanner { HardwareIds = null }, Enforcement = signed });
+        return file;
+    }
+
+    // ---- The signature check (mirrors the server's, and the agent's stricter parse) ----------------------------------
+
+    [Fact]
+    public void A_validly_signed_policy_opens_and_is_read_whole()
+    {
+        using var signer = new EnforcementSigner();
+        byte[] doc = Document(Fixtures.Cabinet, "satellite", false, Rev, [Disabled("DisabledSvc"), UsbOff()]);
+        EnforcementPolicyTrust.Refusal r = signer.Trust.Open(doc, signer.Sign(doc), out EnforcementPolicyDocument? opened, out string problem);
+        Assert.True(r == EnforcementPolicyTrust.Refusal.None, problem);
+        Assert.Equal(Fixtures.Cabinet, opened!.CabinetId);
+        Assert.Equal(Rev, opened.Revision);
+        Assert.Equal(2, opened.Items.Count);
+    }
+
+    [Fact]
+    public void A_document_that_is_not_an_enforcement_policy_is_refused_even_with_a_good_signature()
+    {
+        using var signer = new EnforcementSigner();
+        // The product of the approved list, validly signed with a list key: refused, so a signature can never be replayed across document kinds.
+        byte[] notPolicy = Encoding.UTF8.GetBytes("""{"product":"mashura-approved-list","level":"fleet","scopeId":null,"version":1,"issuedAt":"2026-10-06T12:00:00Z","entries":[]}""");
+        Assert.Equal(EnforcementPolicyTrust.Refusal.Document, signer.Trust.Open(notPolicy, signer.Sign(notPolicy), out EnforcementPolicyDocument? opened, out _));
+        Assert.Null(opened);
+    }
+
+    [Fact]
+    public void Hostile_signatures_sizes_and_keys_are_refused_before_the_document_is_read()
+    {
+        using var signer = new EnforcementSigner();
+        byte[] doc = Document(Fixtures.Cabinet, "standalone", false, Rev, []);
+        EnforcementPolicySignature good = signer.Sign(doc);
+        Assert.Equal(EnforcementPolicyTrust.Refusal.None, signer.Trust.Open(doc, good, out _, out _));
+        Assert.Equal(EnforcementPolicyTrust.Refusal.Signature, signer.Trust.Open(doc, good with { Algorithm = "rsa-pss-sha256" }, out _, out _));
+        Assert.Equal(EnforcementPolicyTrust.Refusal.Signature, signer.Trust.Open(doc, good with { Signature = "not base64!" }, out _, out _));
+        Assert.Equal(EnforcementPolicyTrust.Refusal.Signature, signer.Trust.Open(doc, good with { Signature = Convert.ToBase64String(new byte[8]) }, out _, out _));
+        Assert.Equal(EnforcementPolicyTrust.Refusal.Key, signer.Trust.Open(doc, good with { KeyId = new string('0', 64) }, out _, out _));
+        Assert.Equal(EnforcementPolicyTrust.Refusal.Document, signer.Trust.Open([], good, out _, out _));
+        Assert.Equal(EnforcementPolicyTrust.Refusal.Document, signer.Trust.Open(new byte[EnforcementPolicyTrust.MostBytes + 1], good, out _, out _));
+        // A policy signed with a key this agent does not hold for lists is refused.
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        Assert.Equal(EnforcementPolicyTrust.Refusal.Signature, signer.Trust.Open(doc, signer.Sign(doc, other), out _, out _));
+    }
+
+    // ---- Reading the held policy from the persisted heartbeat answer (the offline hold) ------------------------------
+
+    [Fact]
+    public void A_signed_policy_for_this_cabinet_is_held_and_resolved()
+    {
+        using var dir = new TempDir();
+        using var signer = new EnforcementSigner();
+        byte[] doc = Document(Fixtures.Cabinet, "satellite", false, Rev, [Disabled("DisabledSvc"), FirewallAllOff(), UsbOff()]);
+        var file = new EnforcementPolicyFile(WriteAnswer(dir, signer.Signed(doc)), Fixtures.Cabinet, _ => { }, signer.Trust);
+        HeldPolicy held = file.Current;
+        Assert.Equal(Rev, held.Revision);
+        Assert.Equal(["DisabledSvc"], held.KeepDisabled);
+        Assert.NotNull(held.Firewall);
+        Assert.False(held.Firewall!.Public);
+        Assert.Equal(true, held.UsbSuspendOff);
+    }
+
+    [Fact]
+    public void A_policy_for_another_cabinet_an_unsigned_one_or_a_bad_signature_holds_nothing()
+    {
+        using var signer = new EnforcementSigner();
+        byte[] mine = Document(Fixtures.Cabinet, "satellite", false, Rev, [Disabled("DisabledSvc")]);
+        byte[] other = Document(Guid.Parse(OtherCabinet), "satellite", false, Rev, [Disabled("DisabledSvc")]);
+        using (var dir = new TempDir())
+            Assert.Null(new EnforcementPolicyFile(WriteAnswer(dir, signer.Signed(other)), Fixtures.Cabinet, _ => { }, signer.Trust).Current.Revision);
+        using (var dir = new TempDir())
+            Assert.Null(new EnforcementPolicyFile(WriteAnswer(dir, null), Fixtures.Cabinet, _ => { }, signer.Trust).Current.Revision);
+        using (var dir = new TempDir())
+        {
+            using var wrongKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            Assert.Null(new EnforcementPolicyFile(WriteAnswer(dir, signer.Signed(mine, wrongKey)), Fixtures.Cabinet, _ => { }, signer.Trust).Current.Revision);
+        }
+        // A build with no list key verifies nothing and so holds nothing.
+        using (var dir = new TempDir())
+            Assert.Null(new EnforcementPolicyFile(WriteAnswer(dir, signer.Signed(mine)), Fixtures.Cabinet, _ => { },
+                new EnforcementPolicyTrust(new ApprovedListKeys { Version = 1, Keys = [] })).Current.Revision);
+    }
+
+    // ---- Resolving a verified document to what the broker holds ------------------------------------------------------
+
+    private static EnforcementItem Item(string category, EnforcementMode mode, object desired) =>
+        new() { Category = category, Mode = mode, Desired = JsonSerializer.SerializeToElement(desired, ContractJson.Options) };
+
+    private static EnforcementPolicyDocument Policy(bool sync, IReadOnlyList<EnforcementItem> items, IReadOnlyList<string>? conflicts = null) => new()
+    {
+        Product = EnforcementPolicyTrust.Product, CabinetId = Fixtures.Cabinet, Role = sync ? "sync" : "satellite",
+        SyncCabinet = sync, Revision = Rev, IssuedAt = Fixtures.Start, Items = items, Conflicts = conflicts ?? [],
+    };
+
+    [Fact]
+    public void Only_hold_items_are_held_and_an_observe_item_is_not()
+    {
+        HeldPolicy held = EnforcementPolicyFile.Resolve(Policy(false,
+        [
+            Item("services.disabled", EnforcementMode.Hold, new[] { "DisabledSvc" }),
+            Item("services.watched", EnforcementMode.Observe, new[] { "ObservedSvc" }),
+            Item("usb.suspendOff", EnforcementMode.Observe, true),
+        ]));
+        Assert.Equal(["DisabledSvc"], held.KeepDisabled);
+        Assert.Empty(held.KeepRunning);          // observe-only, never held
+        Assert.Null(held.UsbSuspendOff);         // observe-only, never held
+    }
+
+    [Fact]
+    public void A_sync_cabinet_never_holds_a_kept_disabled_list_and_a_conflict_is_dropped_both_ways()
+    {
+        HeldPolicy sync = EnforcementPolicyFile.Resolve(Policy(true, [Item("services.disabled", EnforcementMode.Hold, new[] { "SqlSvc" })]));
+        Assert.Empty(sync.KeepDisabled);         // the sync-cabinet safeguard
+
+        HeldPolicy conflicted = EnforcementPolicyFile.Resolve(Policy(false,
+        [
+            Item("services.watched", EnforcementMode.Hold, new[] { "SharedSvc", "RunMe" }),
+            Item("services.disabled", EnforcementMode.Hold, new[] { "SharedSvc", "DisableMe" }),
+        ], conflicts: ["SharedSvc"]));
+        Assert.Equal(["RunMe"], conflicted.KeepRunning);
+        Assert.Equal(["DisableMe"], conflicted.KeepDisabled);
+    }
+
+    [Fact]
+    public void A_malformed_desired_value_drops_that_one_standard_not_the_whole_policy()
+    {
+        HeldPolicy held = EnforcementPolicyFile.Resolve(Policy(false,
+        [
+            Item("firewall.policy", EnforcementMode.Hold, "not an object"),
+            Item("usb.suspendOff", EnforcementMode.Hold, true),
+        ]));
+        Assert.Null(held.Firewall);              // the bad one is dropped
+        Assert.Equal(true, held.UsbSuspendOff);  // the good one still holds
+    }
+
+    // ---- The broker's put-back (with fakes) --------------------------------------------------------------------------
+
+    private static EnforcementWatcher Watcher(FakeServices services, FakeFirewall firewall, FakeUsb usb, HeldPolicy held, EnforcementJournal journal, ManualClock clock) =>
+        new(services, firewall, usb, () => held, journal, clock, _ => { });
+
+    [Fact]
+    public void A_kept_disabled_service_is_disabled_and_stopped_then_left_alone()
+    {
+        var services = new FakeServices();
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var watcher = Watcher(services, new FakeFirewall(), new FakeUsb(),
+            new HeldPolicy { Revision = Rev, KeepDisabled = ["BioScanSvc"] }, journal, clock);
+
+        watcher.Tick();
+        Assert.Equal(ServiceStartType.Disabled, services.Services["BioScanSvc"].Start);
+        Assert.Equal(ServiceState.Stopped, services.Services["BioScanSvc"].State);
+        Assert.Contains("starttype BioScanSvc Disabled", services.Calls);
+        Assert.Contains("stop BioScanSvc", services.Calls);
+        EnforcementCorrection one = Assert.Single(journal.Since(-1));
+        Assert.Equal("services.disabled", one.Category);
+        Assert.Equal(Rev, one.Revision);
+        Assert.Equal(Rev, journal.HeldRevision);
+
+        // No drift now: a second tick changes nothing and records no new correction.
+        services.Calls.Clear();
+        watcher.Tick();
+        Assert.Empty(services.Calls);
+        Assert.Single(journal.Since(-1));
+    }
+
+    [Fact]
+    public void The_refused_services_are_never_disabled_whatever_the_policy_says()
+    {
+        var services = new FakeServices();
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        // The agent's own network service and a remote-access service: both are compiled-in refused.
+        Watcher(services, new FakeFirewall(), new FakeUsb(),
+            new HeldPolicy { Revision = Rev, KeepDisabled = ["CabinetAgentNetwork", "TermService"] }, journal, new ManualClock(Fixtures.Start)).Tick();
+        Assert.Empty(services.Calls);
+        Assert.Empty(journal.Since(-1));
+        Assert.Equal(ServiceState.Running, services.Services["CabinetAgentNetwork"].State);
+    }
+
+    [Fact]
+    public void A_drifted_firewall_is_set_as_the_policy_says_once()
+    {
+        var firewall = new FakeFirewall(); // every profile starts enabled
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var watcher = Watcher(new FakeServices(), firewall, new FakeUsb(),
+            new HeldPolicy { Revision = Rev, Firewall = new FirewallProfileSwitches { Domain = false, Private = false, Public = false } }, journal, new ManualClock(Fixtures.Start));
+
+        watcher.Tick();
+        Assert.All(firewall.Profiles.Values, p => Assert.False(p.Enabled));
+        Assert.Equal("firewall.policy", Assert.Single(journal.Since(-1)).Category);
+
+        watcher.Tick(); // no drift: no second correction
+        Assert.Single(journal.Since(-1));
+    }
+
+    [Fact]
+    public void Usb_selective_suspend_is_forced_off_only_when_it_can_be_read_and_differs()
+    {
+        var usb = new FakeUsb { Current = false };     // on now; policy wants it off
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var watcher = Watcher(new FakeServices(), new FakeFirewall(), usb,
+            new HeldPolicy { Revision = Rev, UsbSuspendOff = true }, journal, new ManualClock(Fixtures.Start));
+
+        watcher.Tick();
+        Assert.Equal([true], usb.Sets);
+        Assert.Equal("usb.suspendOff", Assert.Single(journal.Since(-1)).Category);
+
+        watcher.Tick();                                 // already off: nothing more
+        Assert.Single(usb.Sets);
+
+        usb.Current = null;                             // unreadable: never thrash
+        watcher.Tick();
+        Assert.Single(usb.Sets);
+    }
+
+    [Fact]
+    public void Nothing_is_held_when_the_revision_is_null()
+    {
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var services = new FakeServices();
+        Watcher(services, new FakeFirewall(), new FakeUsb(), HeldPolicy.None, journal, new ManualClock(Fixtures.Start)).Tick();
+        Assert.Empty(services.Calls);
+        Assert.Empty(journal.Since(-1));
+        Assert.Null(journal.HeldRevision);
+    }
+
+    [Fact]
+    public void Several_categories_drifting_in_one_tick_each_record_a_correction()
+    {
+        var services = new FakeServices();
+        var firewall = new FakeFirewall();
+        var usb = new FakeUsb { Current = false };
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        Watcher(services, firewall, usb, new HeldPolicy
+        {
+            Revision = Rev, KeepDisabled = ["BioScanSvc", "DisabledSvc"],
+            Firewall = new FirewallProfileSwitches { Domain = false, Private = false, Public = false }, UsbSuspendOff = true,
+        }, journal, new ManualClock(Fixtures.Start)).Tick();
+        // BioScanSvc was running (one correction); DisabledSvc was already disabled+stopped (none); firewall and usb one each.
+        var categories = journal.Since(-1).Select(c => c.Category).OrderBy(c => c).ToList();
+        Assert.Equal(["firewall.policy", "services.disabled", "usb.suspendOff"], categories);
+    }
+
+    // ---- The journal the network service reads -----------------------------------------------------------------------
+
+    [Fact]
+    public void The_journal_hands_out_corrections_in_order_and_only_the_new_ones()
+    {
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        journal.Append("firewall.policy", Rev, Fixtures.Start);
+        journal.Append("usb.suspendOff", Rev, Fixtures.Start);
+        IReadOnlyList<EnforcementCorrection> all = journal.Since(0);
+        Assert.Equal(["firewall.policy", "usb.suspendOff"], all.Select(c => c.Category));
+        Assert.Equal([1, 2], all.Select(c => c.Seq));
+        Assert.Equal(["usb.suspendOff"], journal.Since(1).Select(c => c.Category)); // only after the first
+        Assert.Empty(journal.Since(2));
+    }
+
+    // ---- The network service turning corrections into events ---------------------------------------------------------
+
+    [Fact]
+    public void Each_new_correction_becomes_one_enforcement_event_and_is_not_reported_twice()
+    {
+        using var dir = new TempDir();
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(dir.File("enforcement.json")));
+        journal.Append("services.disabled", Rev, Fixtures.Start);
+        journal.Append("firewall.policy", Rev, Fixtures.Start);
+
+        var queue = new EventQueue(dir.File("events.jsonl"));
+        var host = new MonitorHost(new MonitorSources { EnforcementCorrections = journal.Since }, new MonitorSettings(null), queue, dir.Path, new ManualClock(Fixtures.Start), _ => { });
+        var store = new StateFile<EnforcementReported>(dir.File("enf-reported.json"));
+
+        host.EnforcementCorrectionsOnce(store);
+        Assert.Equal(2, queue.Count);
+        var first = JsonSerializer.Deserialize<AgentEvent>(queue.Peek()[0].Json, ContractJson.Options)!;
+        Assert.Equal(EventKind.Enforcement, first.Kind);
+        Assert.Equal("services.disabled", first.Detail.Fields!["category"]);
+        Assert.Equal(Rev, first.Detail.Fields!["revision"]);
+
+        // Looking again with nothing new reports nothing (the sequence high-water mark was saved).
+        host.EnforcementCorrectionsOnce(store);
+        Assert.Equal(2, queue.Count);
+
+        // A new correction is reported; the old ones are not resent.
+        journal.Append("usb.suspendOff", Rev, Fixtures.Start);
+        host.EnforcementCorrectionsOnce(store);
+        Assert.Equal(3, queue.Count);
+    }
+}
