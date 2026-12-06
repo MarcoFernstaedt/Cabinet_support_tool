@@ -3,8 +3,9 @@
 // selective-suspend-off — each with its desired value, where that value comes from, and a mode: "hold" (the agent puts it back) or
 // "observe" (watch and alert only). An Admin switches a category between hold and observe for this cabinet; everyone else reads it.
 //
-// This is the read-and-mode surface only. The agent does not act on it yet (PR 5 adds the broker put-back, tested on Windows), so the
-// view says so. Network is never here: no network standard is ever enforced.
+// This is the read-and-mode surface. From agent 0.4.0 the broker puts a held standard back when it drifts (the firewall policy, USB
+// selective suspend and kept-disabled services; kept-running stays the service watcher's job); an older agent still only observes.
+// Network is never here: no network standard is ever enforced.
 import { useState } from "react";
 import { useLoad } from "../../lib/useLoad";
 import { api, describeError } from "../../lib/api";

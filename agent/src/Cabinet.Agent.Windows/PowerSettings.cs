@@ -64,3 +64,18 @@ internal static class PowerSettings
         if (r.ExitCode != 0) throw new Core.OperationFailedException("execution_failed", $"Windows refused {what} (powercfg exit code {r.ExitCode}).");
     }
 }
+
+/// <summary>The broker's USB selective-suspend control for enforcement (§5.4), over <see cref="PowerSettings"/> and so powercfg by full path.</summary>
+[SupportedOSPlatform("windows")]
+public sealed class WindowsUsbSuspend : Cabinet.Agent.Core.Writes.IUsbSuspend
+{
+    /// <summary>Off only when selective suspend is disabled on both power sources; null when either value cannot be read.</summary>
+    public bool? SuspendOff()
+    {
+        if (PowerSettings.UsbSuspend() is not { } s) return null;
+        if (s.PluggedIn is not { } ac || s.OnBattery is not { } dc) return null;
+        return !ac && !dc;
+    }
+
+    public void SetSuspendOff(bool off) => PowerSettings.SetUsbSuspend(enabled: !off);
+}

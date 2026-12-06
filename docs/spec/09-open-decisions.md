@@ -630,6 +630,23 @@ holds its last signed policy (same behaviour as the approved list, and it keeps 
 enforced). The committed per-cabinet `enforcement-policy` schema stands; PR 5 builds the server assembly and the batch signing tool
 (`agent/install/Sign-EnforcementPolicy.ps1`, mirroring `Sign-ApprovedList.ps1`) on it.
 
+**Built (PR 5, 2026-12-06).** The server half (PR 4 before it) and now the agent half are in:
+- *Contracts:* `agent/enforcement-policy` and `agent/enforcement-policy-signature` schemas; the heartbeat answer carries the signed
+  policy and the heartbeat carries the revision acknowledgement (both version-gated — the answer field reaches only agents from 0.4.0,
+  since the heartbeat-answer contract is closed); the event schema gains the `enforcement` kind (fields `category`, `revision`).
+- *Server:* the per-cabinet document assembly, the pending→live batch-signing flow (assemble, download to-sign, upload signature,
+  verify, promote), version-gated heartbeat delivery, and the correction recording with the repeated-correction alert (≥5 of one
+  category in 24h).
+- *Agent (C#, 0.4.0):* `EnforcementPolicyTrust` (verify the signature against the compiled-in list-signing keys, same keys as the
+  approved list), `EnforcementPolicyFile` (read and resolve the held policy from the persisted heartbeat answer — the offline hold —
+  with the Hold-only, sync-cabinet and conflict safeguards), `EnforcementWatcher` (the broker's 30-second put-back of kept-disabled
+  services, firewall policy and USB selective-suspend-off; keeping services running stays the service watcher's job), and
+  `EnforcementJournal` (the held revision and the corrections, broker-written and network-read — the same one-way channel as the
+  firewall journal). The agent build compiles the whole solution and runs its Core and Contracts tests; the firewall and USB runtime
+  behaviour is proven on windows-latest CI and the owner's Windows testing.
+
+**Still deferred:** the handover hold (PR 5b) and capture-on-deploy (PR 8), as scoped above.
+
 ### Which standards need an authenticator code (decided)
 
 The cabinet's **Standards** tab lists every setting a cabinet is held to (firewall policy, network baseline, time zone, sync cabinet, scanner IDs, watched services, configuration baseline, and since F6.R5 approved programs and USB watch) with the standard, the level it comes from, and what the cabinet reports; a line opens a window with every level and the editors.
