@@ -2,11 +2,11 @@
 .SYNOPSIS
   Signs a batch of per-cabinet enforcement policies with the Admin list-signing key, on the Admin's own computer.
 .DESCRIPTION
-  docs/spec/09-open-decisions.md "Enforcement engine (§5.4)". When a standard changes, the server stamps each affected cabinet's
+  docs/spec/09-open-decisions.md "Enforcement engine (section 5.4)". When a standard changes, the server stamps each affected cabinet's
   exact policy bytes and waits for a signature. An Admin downloads the batch from the console (the "to-sign" file, holding a
   "policies" array of { cabinetId, revision, document, fileName, stampedAt }), runs this script on it once, and uploads the
-  signatures file it writes. The agents obey a policy only with a signature from a key compiled into them, so the server — and
-  anything that takes over a cabinet's network service — cannot put a cabinet under a new standard on its own. The owner's choice
+  signatures file it writes. The agents obey a policy only with a signature from a key compiled into them, so the server -- and
+  anything that takes over a cabinet's network service -- cannot put a cabinet under a new standard on its own. The owner's choice
   (option A): one offline ceremony signs the whole batch; the human approves the run once, not each of thousands of cabinets.
 
   Each document is read and signed exactly as the server stamped it (its base64 bytes are never re-serialised). Every signature is
@@ -58,7 +58,7 @@ if ($policies.Count -eq 0) { Write-Host 'Nothing to sign: the batch is empty (no
 #    computer is offline and holds no contracts folder, so the document's shape is re-checked here from the contract's own rules
 #    (agent/.../enforcement-policy.schema.json): a required field, an unknown category, a bad mode, an out-of-shape desired value or
 #    an over-long list stops the whole run. Cabinets with identical settings share a revision (it is the hash of exactly those
-#    settings), so the display groups by revision — one full rendering per distinct policy, however many cabinets share it.
+#    settings), so the display groups by revision -- one full rendering per distinct policy, however many cabinets share it.
 $categories = 'services.watched', 'services.disabled', 'firewall.policy', 'usb.suspendOff'
 function ConvertTo-PolicyLines($doc, [string] $cabinetId) {
     foreach ($f in 'product', 'cabinetId', 'role', 'syncCabinet', 'revision', 'issuedAt', 'items', 'conflicts') {
@@ -96,7 +96,7 @@ function ConvertTo-PolicyLines($doc, [string] $cabinetId) {
         $lines.Add("USB selective suspend: $(if ($usb.desired) { 'kept off' } else { 'allowed' })  [$($usb.mode)]")
     }
     # services.disabled is a broker put-back (its mode counts). services.watched is kept running by the service watcher, not the broker,
-    # so its mode does not gate a put-back — it is labelled as such rather than shown as hold/observe.
+    # so its mode does not gate a put-back -- it is labelled as such rather than shown as hold/observe.
     $disabled = $byCat['services.disabled']
     if ($disabled) {
         $names = @($disabled.desired)
@@ -134,10 +134,10 @@ Write-Host ''
 Write-Host "Enforcement policies to sign: $($policies.Count) cabinet$(if ($policies.Count -ne 1) { 's' }), $($revisions.Count) distinct policy revision$(if ($revisions.Count -ne 1) { 's' })."
 $shownRev = 0
 foreach ($rev in $revisions) {
-    if ($shownRev -ge 25) { Write-Host ''; Write-Host "  … and $($revisions.Count - 25) more distinct revisions (all validated)."; break }
+    if ($shownRev -ge 25) { Write-Host ''; Write-Host "  ... and $($revisions.Count - 25) more distinct revisions (all validated)."; break }
     $g = $byRevision[$rev]
     Write-Host ''
-    Write-Host ("  revision {0}  —  {1} cabinet{2} (e.g. {3})" -f $rev.Substring(0, 16), $g.count, $(if ($g.count -ne 1) { 's' }), $g.example)
+    Write-Host ("  revision {0}  --  {1} cabinet{2} (e.g. {3})" -f $rev.Substring(0, 16), $g.count, $(if ($g.count -ne 1) { 's' }), $g.example)
     foreach ($l in $g.lines) { Write-Host "      $l" }
     $shownRev++
 }
