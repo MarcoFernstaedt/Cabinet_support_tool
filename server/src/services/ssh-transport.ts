@@ -21,6 +21,7 @@ class Transport {
     socket.on("error", () => socket.destroy());
     socket.once("close", () => this.onClose("client_disconnected"));
     this.listener.close();
+    this.onReady?.();
   });
   endpoint?: { host: string; port: number };
   openedAt!: Date;
@@ -31,6 +32,8 @@ class Transport {
   reading = false;
   writing = false;
   closed?: Promise<void>;
+  /** Fired once the operator's socket connects, so a long-polling claim is released at once instead of on the agent's next poll. */
+  onReady?: () => void;
 
   constructor(readonly cabinetId: string, readonly operatorId: string, readonly onClose: (reason: string) => void) {}
 }
@@ -38,6 +41,8 @@ class Transport {
 /** Process-local, single-client relay for the development SSH operation. */
 export class SshTransport {
   private readonly cabinets = new Map<string, Transport>();
+  /** Per-cabinet waiters for a claim long-poll, released when that cabinet's operator socket connects. */
+  private readonly ready = new Map<string, Set<() => void>>();
   private stopping = false;
 
   constructor(private readonly pool: Pool, private readonly reportError: (error: unknown) => void = console.error, readonly bypass = false) {}
@@ -48,6 +53,7 @@ export class SshTransport {
     const session = new Transport(cabinetId, operatorId, reason => {
       void this.close(session, reason).catch(this.reportError);
     });
+    session.onReady = () => this.signalReady(cabinetId);
     this.cabinets.set(cabinetId, session);
     try {
       const { endpoint, openedAt } = await transaction(this.pool, async tx => {
@@ -84,7 +90,21 @@ export class SshTransport {
     }
   }
 
-  claim(cabinetId: string): string | null {
+  /**
+   * The agent claims a connected transport for its cabinet. It long-polls: when the operator's socket has not connected yet, the
+   * request is held open until it does (or waitMs elapses), so the agent begins relaying the moment a session opens instead of on its
+   * next poll. waitMs 0 keeps the old immediate behaviour (used by tests and any non-polling caller).
+   */
+  async claim(cabinetId: string, waitMs = 0): Promise<string | null> {
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      const id = this.claimReady(cabinetId);
+      if (id || Date.now() >= deadline) return id;
+      await this.waitForReady(cabinetId, deadline - Date.now());
+    }
+  }
+
+  private claimReady(cabinetId: string): string | null {
     const session = this.cabinets.get(cabinetId);
     if (!session?.socket || session.claimed || session.closed) return null;
     session.claimed = true;
@@ -92,6 +112,31 @@ export class SshTransport {
     session.timer = setTimeout(() => session.onClose("expired"), 30 * 60_000);
     session.lease = setTimeout(() => session.onClose("agent_timeout"), 20_000);
     return session.id;
+  }
+
+  /** Resolves when a socket-ready signal arrives for the cabinet, or after timeoutMs; the claim loop then re-checks and bounds itself. */
+  private waitForReady(cabinetId: string, timeoutMs: number): Promise<void> {
+    return new Promise<void>(resolve => {
+      const set = this.ready.get(cabinetId) ?? new Set<() => void>();
+      this.ready.set(cabinetId, set);
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        set.delete(signal);
+        if (set.size === 0) this.ready.delete(cabinetId);
+        resolve();
+      };
+      const signal = () => finish();
+      const timer = setTimeout(finish, Math.max(0, timeoutMs));
+      set.add(signal);
+    });
+  }
+
+  private signalReady(cabinetId: string): void {
+    const set = this.ready.get(cabinetId);
+    if (set) for (const signal of [...set]) signal();
   }
 
   private active(cabinetId: string, transportId: string) {

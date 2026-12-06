@@ -10,6 +10,11 @@ internal static class DevelopmentSshTransport
 {
     private const string Path = "/agent/v1/ssh-transport";
     private const int ChunkBytes = 16_384;
+    // The claim long-polls on the server, so the agent does not poll on a fixed interval. These guard only the degenerate cases:
+    // a claim that answers "nothing" at once (an older server or an error path) must not hot-loop, and a failed claim or relay
+    // (a server restart, a transient network error) backs off before trying again so the dev tunnel keeps offering itself.
+    private static readonly TimeSpan IdleGuard = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ErrorBackoff = TimeSpan.FromSeconds(2);
 
     internal static async Task RunAsync(AgentApiClient api, AgentConfig config, CancellationToken token)
     {
@@ -18,11 +23,21 @@ internal static class DevelopmentSshTransport
 
         while (!token.IsCancellationRequested)
         {
-            var claim = await api.SshTransportRequestAsync(HttpMethod.Post, Path + "/claim", null, "ssh-transport-claim", token).ConfigureAwait(false);
-            var id = claim.GetProperty("transportId");
-            if (id.ValueKind != JsonValueKind.Null)
-                await RelayAsync(api, id.GetGuid(), token).ConfigureAwait(false);
-            await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
+            try
+            {
+                DateTime started = DateTime.UtcNow;
+                var claim = await api.SshTransportRequestAsync(HttpMethod.Post, Path + "/claim", null, "ssh-transport-claim", token).ConfigureAwait(false);
+                var id = claim.GetProperty("transportId");
+                if (id.ValueKind != JsonValueKind.Null)
+                    await RelayAsync(api, id.GetGuid(), token).ConfigureAwait(false);
+                else if (DateTime.UtcNow - started < IdleGuard)
+                    await Task.Delay(IdleGuard, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception)
+            {
+                await Task.Delay(ErrorBackoff, token).ConfigureAwait(false);
+            }
         }
     }
 

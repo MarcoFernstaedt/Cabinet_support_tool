@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { connect as tcpConnect } from "node:net";
 import { loadConfig } from "../src/config.js";
 import { SshTransport } from "../src/services/ssh-transport.js";
 import type { Pool, Tx } from "../src/db/db.js";
@@ -52,4 +53,35 @@ test("without the bypass, a session still needs a matching grant before anything
   const transport = new SshTransport(f.pool, () => {}, false);
   await assert.rejects(transport.open("operator", "cab-1", "token"), /matching permission/);
   assert.ok(!f.calls.some(c => c.sql.includes("FROM cabinets WHERE id")), "it stops before opening a listener");
+});
+
+test("the claim long-polls: it releases the instant the operator's socket connects, not on a fixed poll", async () => {
+  const f = fixture(true);
+  const transport = new SshTransport(f.pool, () => {}, true);
+  try {
+    const { endpoint, transportId } = await transport.open("operator", "cab-lp", "");
+    // Nothing has connected yet, so an immediate (waitMs 0) claim finds nothing to relay.
+    assert.equal(await transport.claim("cab-lp", 0), null, "no socket yet");
+    // A long-poll claim is held open; connecting the operator's socket releases it at once with the transport id.
+    const claimed = transport.claim("cab-lp", 10_000);
+    const socket = tcpConnect(endpoint.port, endpoint.host);
+    await new Promise<void>((resolve, reject) => { socket.once("connect", () => resolve()); socket.once("error", reject); });
+    assert.equal(await claimed, transportId, "the held claim resolves with the id as soon as the socket connects");
+    socket.destroy();
+  } finally {
+    await transport.shutdown();
+  }
+});
+
+test("a claim with nothing waiting returns null only after its wait elapses", async () => {
+  const f = fixture(true);
+  const transport = new SshTransport(f.pool, () => {}, true);
+  try {
+    await transport.open("operator", "cab-empty", "");
+    const started = Date.now();
+    assert.equal(await transport.claim("cab-empty", 150), null, "no socket ever connects");
+    assert.ok(Date.now() - started >= 140, "it held the request for roughly the requested wait");
+  } finally {
+    await transport.shutdown();
+  }
 });

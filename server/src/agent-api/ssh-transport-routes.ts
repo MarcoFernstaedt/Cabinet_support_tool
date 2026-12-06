@@ -5,7 +5,8 @@ import type { SshTransport } from "../services/ssh-transport.js";
 
 export function registerSshTransportAgentRoutes(app: FastifyInstance, transport: SshTransport): void {
   const base = "/agent/v1/ssh-transport";
-  app.post(base + "/claim", async request => ({ transportId: transport.claim(request.cabinet!.id) }));
+  // Long-poll: held open until the operator's socket connects (or the wait elapses), so a new session is picked up at once.
+  app.post(base + "/claim", async request => ({ transportId: await transport.claim(request.cabinet!.id, 20_000) }));
 
   function transportId(request: { params: { transportId: string } }): string {
     const id = request.params.transportId;
