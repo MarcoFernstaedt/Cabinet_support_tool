@@ -14,6 +14,7 @@ import { ListSigningKeys } from "../services/approved-list-signing.js";
 import { clientScanner, setClientScanner } from "../services/client-scanner.js";
 import { setWatched, watchLevels, type WatchLevel } from "../services/watched-services.js";
 import { disabledFleet, disabledForScope, disabledLevels, disabledRole, setDisabled, setDisabledRole, type DisableLevel } from "../services/disabled-services.js";
+import { enforcementPolicy } from "../services/enforcement.js";
 import { assembleEnforcement, discardPendingEnforcement, enforcementPendingCount, enforcementSigningStatus, enforcementToSign, signEnforcement, type AssembleTarget } from "../services/enforcement-signing.js";
 import { cabinetCorrections } from "../services/enforcement-corrections.js";
 import { id } from "./fleet-routes.js";
@@ -257,10 +258,14 @@ export async function serviceRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     return { policies, pending: await enforcementPendingCount(o.pool), ...signingState };
   });
 
+  // A cabinet's enforcement surface in one read: the resolved desired-state policy (every enforceable standard with its desired value,
+  // source and mode), the signing status (which revision is signed, pending, acked and current), and the recorded corrections. Any
+  // signed-in role may read it; changing a mode or signing is gated on its own route.
   app.get("/api/cabinets/:id/enforcement", async request => {
     await o.guards.role(request, "tier1");
     const cabinetId = id(request);
-    return { ...(await enforcementSigningStatus(o.pool, cabinetId)), corrections: await cabinetCorrections(o.pool, cabinetId), ...signingState };
+    return { ...(await enforcementPolicy(o.pool, cabinetId)), ...(await enforcementSigningStatus(o.pool, cabinetId)),
+      corrections: await cabinetCorrections(o.pool, cabinetId), ...signingState };
   });
 
   app.post("/api/cabinets/:id/enforcement/signature", async request => {

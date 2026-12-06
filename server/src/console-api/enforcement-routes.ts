@@ -1,7 +1,7 @@
-// The enforcement engine's read and mode surfaces (fleet-management plan, PR 4; docs/spec/09-open-decisions.md "Enforcement engine
-// (§5.4)"). GET returns a cabinet's resolved desired-state policy — every enforceable standard with its desired value, where that
-// value comes from, and its mode (hold or observe). PUT sets one category's mode at a scope: Admin only, the fleet default Admin only
-// too, every change audited. Nothing here changes a cabinet or touches the agent; that is PR 5.
+// The enforcement engine's mode surfaces (fleet-management plan, PR 4; docs/spec/09-open-decisions.md "Enforcement engine (§5.4)").
+// PUT sets one category's mode at a scope: Admin only, the fleet default Admin only too, every change audited. Setting a cabinet's
+// mode returns its resolved policy so the console can refresh without a second read. The read endpoint itself — a cabinet's resolved
+// policy merged with its signing status and corrections — lives in service-routes.ts alongside the signing flow.
 //
 // Network is never a category: the body schema's enum does not include it, so an "observe network" or "hold network" request is
 // refused at the contract, not here.
@@ -12,12 +12,6 @@ import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
 export async function enforcementRoutes(app: FastifyInstance, o: ConsoleApiOptions & { guards: Guards }): Promise<void> {
-  // A cabinet's resolved enforcement policy: readable by any signed-in role (the gate on changing a mode is on PUT).
-  app.get("/api/cabinets/:id/enforcement", async request => {
-    await o.guards.role(request, "tier1");
-    return enforcementPolicy(o.pool, id(request));
-  });
-
   // Set one category's mode at a client, a site or a cabinet (null removes the override). Admin only.
   for (const [level, table] of [["client", "clients"], ["site", "sites"], ["cabinet", "cabinets"]] as const) {
     app.put(`/api/${table}/:id/enforcement/mode`, async request => {
