@@ -124,10 +124,15 @@ export function policyRevision(p: { items: readonly EnforceItem[]; role: string;
 export async function enforcementPolicy(db: Queryable, cabinetId: string): Promise<EnforcementPolicy> {
   const k = (await db.query<{ name: string; role: string }>("SELECT name, role FROM cabinets WHERE id = $1 AND status <> 'removed'", [cabinetId])).rows[0];
   if (!k) throw new Refused("not_found", 404, "no such cabinet");
-  const [modes, watched, disabled, firewall, usb] = await Promise.all([
-    enforcementModes(db, cabinetId), watchLevels(db, cabinetId), disabledLevels(db, cabinetId),
-    cabinetPolicy(db, cabinetId), usbPowerForCabinet(db, cabinetId),
-  ]);
+  // Resolved sequentially, not with Promise.all: this runs on whatever Queryable the caller passes, and assembleEnforcement resolves a
+  // cabinet's policy on its open transaction (stampOne). A transaction is one connection, which serves one request at a time, so firing
+  // these reads concurrently there makes the second fail with "another request in progress" and wedges the transaction's rollback. The
+  // five reads are small indexed lookups, so running them in turn costs little even on the pool.
+  const modes = await enforcementModes(db, cabinetId);
+  const watched = await watchLevels(db, cabinetId);
+  const disabled = await disabledLevels(db, cabinetId);
+  const firewall = await cabinetPolicy(db, cabinetId);
+  const usb = await usbPowerForCabinet(db, cabinetId);
   const item = (category: EnforceCategory, desired: EnforceItem["desired"], source: string): EnforceItem =>
     ({ category, mode: modes[category].mode, modeSource: modes[category].source, desired, source });
   const items: EnforceItem[] = [
