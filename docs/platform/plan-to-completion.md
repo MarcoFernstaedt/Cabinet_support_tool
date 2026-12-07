@@ -1014,7 +1014,7 @@ it is fixed:
 
 | Finding | Where |
 |---|---|
-| The last 10,000-cabinet run missed its own thresholds: command delivery p95 of 60 to 170 s against a 3 s target, and shedding that continued after the ramp. The other scenarios ran at 10,000 too, but on a shared 4-core machine with the load generator on it, not on the small-server profile, and missed their latency limits there (performance.md, "10,000-cabinet scenario suite"). | PRs 18 and 20 |
+| The last 10,000-cabinet run missed its own thresholds: command delivery p95 of 60 to 170 s against a 3 s target, and shedding that continued after the ramp. The other scenarios ran at 10,000 too, but on a shared 4-core machine with the load generator on it, not on the small-server profile. Failover passed there; the other four missed their latency targets (performance.md, "10,000-cabinet scenario suite"). | PRs 18 and 20 |
 | SQL Server 2022 Express caps a database at 10 GB, against a recorded first-year estimate of 9.2 GB at 10,000 cabinets. | PRs 15 and 81 |
 | Package and agent downloads have no resume and no limit on how many run at once, so a fleet rollout can starve heartbeats. | PR 16 |
 | A shed request pauses every loop on the agent, the heartbeat included (#297). | PR 17 |
