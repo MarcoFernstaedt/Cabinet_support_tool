@@ -113,9 +113,10 @@ test("a webhook address must be https, a public host name, with no user or passw
     "https://localhost/x", "https://printer.local/x", "https://metadata.google.internal/x", "ftp://hooks.example.com", "not a url", "javascript:alert(1)"])
     assert.throws(() => checkWebhookUrl(bad), /bad_url|webhook address/, bad);
   for (const ip of ["127.0.0.1", "0.0.0.0", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "224.0.0.1",
-    "::1", "::", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "::ffff:10.0.0.1", "::ffff:127.0.0.1", "nonsense"])
+    "::1", "::", "fc00::1", "fd12::1", "fe80::1", "fe80::1%eth0", "ff02::1", "::ffff:10.0.0.1", "::ffff:127.0.0.1", "::ffff:7f00:1",
+    "::ffff:0a00:1", "0:0:0:0:0:0:0:1", "::7f00:1", "64:ff9b::7f00:1", "2002:7f00:1::1", "2001:0:1234:5678:9abc:def0:1234:5678", "nonsense"])
     assert.equal(forbiddenAddress(ip), true, ip);
-  for (const ip of ["203.0.113.10", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "::ffff:8.8.8.8"]) assert.equal(forbiddenAddress(ip), false, ip);
+  for (const ip of ["203.0.113.10", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "::ffff:8.8.8.8", "::ffff:0808:0808"]) assert.equal(forbiddenAddress(ip), false, ip);
 });
 
 test("an Admin adds a route with a step-up code; the address is sealed, shown only as its host, and never audited", async () => {
@@ -139,6 +140,20 @@ test("an Admin adds a route with a step-up code; the address is sealed, shown on
   const tier2 = await account("tier2");
   assert.equal((await call("GET", "/api/admin/notification-routes", undefined, await signIn(tier2))).status, 403);
   await assert.rejects(addRoute({ name: added.name }), /409|name_taken/);
+});
+
+test("a route is refused when its address or trimmed name cannot be stored", async () => {
+  const longUrl = "https://example.com/" + "é".repeat(1980);
+  const host = [63, 63, 63, 61].map(n => "a".repeat(n)).join(".");
+  assert.equal(longUrl.length, 2000);
+  assert.equal(host.length, 253);
+  for (const [over, error] of [[{ url: longUrl }, "bad_url"], [{ url: `https://${host}./` }, "bad_url"],
+    [{ name: "😀".repeat(80) }, "bad_name"], [{ name: "   " }, "bad_name"]] as const) {
+    const body = route(over);
+    const r = await call("POST", "/api/admin/notification-routes", { ...body, stepUpToken: await stepUp(boss, bossCookie, "notify.route_create", "fleet", body) }, bossCookie);
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.deepEqual(r.body, { error });
+  }
 });
 
 test("a route is refused when its host resolves to a private address, when it receives nothing, or when a client route asks for System health", async () => {
@@ -199,19 +214,31 @@ test("an alert younger than the scan's lag waits for the next scan, so a transac
   assert.equal(await scanAlerts(db.app, { now: now + SCAN_LAG_MS }), 1);
 });
 
-test("a site going dark is one message naming its cabinets, cut at 20 lines with the rest counted", async () => {
+test("a site with 2000 cabinets going dark queues one bounded message and advances the scan", async () => {
   await removeAll(); await clearQueue();
-  await addRoute({ clientId: fleet.acme1!.clientId });
-  for (let i = 0; i < 24; i++) await cabinet(`dark${i}`, "Acme Care", "Dark", `Cab ${String(i).padStart(2, "0")}`);
+  const { clientId } = fleet.acme1!;
+  const { id } = await addRoute({ clientId });
+  const siteId = randomUUID();
   const t0 = Date.now() - 5 * 60_000;
+  const now = t0 + 60_000;
   await readFrom(t0);
-  for (let i = 0; i < 24; i++) await alert(`dark${i}`, "major", "Offline", t0 + 1_000 + i);
-  await scanAlerts(db.app, { now: t0 + 60_000 });
+  await db.app.query("INSERT INTO sites (id, client_id, name) VALUES ($1, $2, 'Dark')", [siteId, clientId]);
+  await db.app.query(`INSERT INTO cabinets (id, site_id, name, role, status)
+                      SELECT NEWID(), $1, value, 'standalone', 'active' FROM OPENJSON($2)`,
+    [siteId, JSON.stringify(Array.from({ length: 2000 }, (_, i) => `Cabinet ${i}`))]);
+  await db.app.query(`INSERT INTO alerts (cabinet_id, severity, signature, title, state, first_seen, last_seen, created_at)
+                      SELECT id, 'major', 'test:offline', $2, 'open', $3, $3, $3 FROM cabinets WHERE site_id = $1`,
+    [siteId, "Offline: " + "x".repeat(64), new Date(t0 + 1_000)]);
+  assert.equal(await scanAlerts(db.app, { now }), 1);
   const [m] = await queued();
-  assert.equal(m!.message.title, "24 new major alerts at Dark (Acme Care)");
+  assert.equal(m!.route, id);
+  assert.equal(m!.message.title, "2000 new major alerts at Dark (Acme Care)");
   assert.equal(m!.message.lines.length, 21);
-  assert.equal(m!.message.lines.at(-1), "and 4 more");
-  assert.equal(m!.message.alerts!.length, 24);
+  assert.equal(m!.message.lines.at(-1), "and 1980 more");
+  assert.equal(m!.message.alerts!.length, 20);
+  assert.equal(m!.message.omitted, 1980);
+  const state = (await db.app.query<{ read_through: Date }>("SELECT read_through FROM notification_state WHERE id = 1")).rows[0]!;
+  assert.equal(state.read_through.getTime(), now - SCAN_LAG_MS);
 });
 
 test("once a day after 07:00 UTC each digest route gets the last 24 hours of minor alerts, counted by title, for its client", async () => {

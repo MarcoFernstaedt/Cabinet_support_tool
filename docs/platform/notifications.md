@@ -17,8 +17,8 @@ Each route chooses any of:
 
 - **Major alerts, opened and closed.** One message per site for the alerts opened in the same scan, and one when they close. A site
   going dark is one message naming the site and its cabinets (at most 20 lines, the rest counted). A route can be limited to one client.
-- **A daily digest of minor alerts.** After 07:00 UTC, the minor alerts opened in the last 24 hours, counted by title. No digest on a day
-  with none.
+- **A daily digest of minor alerts.** After 07:00 UTC, the minor alerts opened in the last 24 hours, counted by title. The digest lists at
+  most twenty titles and leaves the rest out. No digest on a day with none.
 - **System health alerts** (backup, jobs, database size, disk, certificates, failing routes). Only on a route for every client.
 
 Demo cabinets are never sent.
@@ -40,8 +40,9 @@ Every delivery carries two headers:
 - `X-Mashura-Timestamp`: the time it was sent, in Unix seconds;
 - `X-Mashura-Signature`: `v1=` followed by the hex HMAC-SHA256 of `<timestamp>.<body>`, keyed with the route's signing key.
 
-The signing key is shown once, when the route is added. A receiver that checks it should also refuse a timestamp more than five minutes
-old. Teams and Slack do not check signatures; the headers do them no harm.
+The signing key is shown once, when the route is added, as a base64url string. Decode it to its 32 raw bytes before using it as the HMAC
+key. A receiver that checks it should also refuse a timestamp more than five minutes old. Teams and Slack do not check signatures; the
+headers do them no harm.
 
 ## Delivery
 
@@ -56,3 +57,6 @@ given-up deliveries are kept 30 days.
 
 Cabinet, site and client names, the alert's title and severity, and when it opened or closed. Never an address, a user, an event's
 detail or anything from a cabinet beyond the alert's title.
+
+Major alert and System health messages list up to twenty alerts. In JSON, `alerts` contains those entries and `omitted` counts the
+alerts left out.

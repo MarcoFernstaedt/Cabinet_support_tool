@@ -42,7 +42,7 @@ export function NotificationRoutes() {
     async token => { await api("POST", `/api/admin/notification-routes/${r.id}/remove`, { stepUpToken: token }); setDone(`Route ${r.name} removed.`); reload(); });
   const test = async (r: Route) => {
     setError(null);
-    try { await api("POST", `/api/admin/notification-routes/${r.id}/test`, {}); setDone(`A test message to ${r.name} is on its way (within a minute).`); reload(); }
+    try { await api("POST", `/api/admin/notification-routes/${r.id}/test`, {}); setDone(`A test message to ${r.name} is queued.`); reload(); }
     catch (e) { setError(describeError(e)); }
   };
 

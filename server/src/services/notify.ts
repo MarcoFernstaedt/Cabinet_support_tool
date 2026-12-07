@@ -45,16 +45,25 @@ function v4(ip: string): number[] | null {
  * the cloud metadata address) and multicast. The server must not become a way to reach its own network (09-open-decisions, D195).
  */
 export function forbiddenAddress(ip: string): boolean {
-  let a = v4(ip);
-  const lower = ip.toLowerCase();
-  if (!a && lower.startsWith("::ffff:")) a = v4(lower.slice(7));
+  if (ip.includes("%")) return true;
+  const family = isIP(ip);
+  if (family === 0) return true;
+  const address = family === 6 ? new URL(`http://[${ip}]/`).hostname.slice(1, -1) : ip;
+  let a = v4(address);
+  if (address.startsWith("::ffff:")) {
+    // The URL parser can serialize the embedded IPv4 address as two hexadecimal groups.
+    const mapped = address.slice(7);
+    const [hi, lo] = mapped.split(":").map(part => parseInt(part, 16));
+    a = v4(mapped) ?? [hi! >> 8, hi! & 255, lo! >> 8, lo! & 255];
+  }
   if (a) {
     const [x, y] = [a[0]!, a[1]!];
     return x === 0 || x === 10 || x === 127 || x >= 224 || (x === 100 && y >= 64 && y <= 127) || (x === 169 && y === 254)
       || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168);
   }
-  if (isIP(ip) !== 6) return true;
-  return lower === "::" || lower === "::1" || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower) || lower.startsWith("ff");
+  // Refuse IPv4-compatible addresses and the NAT64, 6to4 and Teredo ranges.
+  return /^::(?:[\da-f]+(?::[\da-f]+)?)?$/.test(address) || /^f[cd]/.test(address) || /^fe[89ab]/.test(address) || address.startsWith("ff")
+    || address.startsWith("64:ff9b::") || address.startsWith("2002:") || /^2001:(?:0:|:)/.test(address);
 }
 
 /** Checks a webhook address as typed: https, a host name (not an address), no user or password. Returns the parsed address. */
@@ -67,6 +76,8 @@ export function checkWebhookUrl(raw: string): URL {
   if (!host || isIP(host.replace(/^\[|\]$/g, "")) !== 0) throw new Refused("bad_url", 400, "the webhook address must use a host name, not an IP address");
   if (!host.includes(".") || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal"))
     throw new Refused("bad_url", 400, "the webhook address must be a public host name");
+  if (host.length > 253 || Buffer.byteLength(url.href, "utf8") + 29 > 2200)
+    throw new Refused("bad_url", 400, "the webhook address is too long");
   return url;
 }
 
@@ -103,6 +114,9 @@ export async function listRoutes(db: Queryable): Promise<RouteRow[]> {
  */
 export async function createRoute(pool: Pool, secrets: SecretBox, adminId: string, input: RouteInput, stepUpToken: string, resolve: Resolve = resolveDns): Promise<{ id: string; signingKey: string }> {
   const url = checkWebhookUrl(input.url);
+  const name = input.name.trim();
+  if (!name) throw new Refused("bad_name", 400, "the route name is required");
+  if (name.length > 80) throw new Refused("bad_name", 400, "the route name is too long");
   if (!input.cabinetAlerts && !input.digest && !input.systemHealth) throw new Refused("nothing_to_send", 400, "choose at least one kind of message for the route");
   if (input.clientId && input.systemHealth) throw new Refused("system_health_fleet_only", 400, "System health alerts go to a route for every client");
   if (!(await checkHost(url.hostname, resolve))) throw new Refused("bad_url", 400, "the webhook host does not resolve to a public address");
@@ -115,10 +129,10 @@ export async function createRoute(pool: Pool, secrets: SecretBox, adminId: strin
     await c.query(
       `INSERT INTO notification_routes (id, name, kind, url_sealed, url_host, signing_key_sealed, client_id, cabinet_alerts, digest, system_health, created_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [id, input.name, input.kind, secrets.seal(Buffer.from(url.href, "utf8")), url.hostname, secrets.seal(key), input.clientId, input.cabinetAlerts, input.digest, input.systemHealth, adminId])
+      [id, name, input.kind, secrets.seal(Buffer.from(url.href, "utf8")), url.hostname, secrets.seal(key), input.clientId, input.cabinetAlerts, input.digest, input.systemHealth, adminId])
       .catch(e => { throw /notification_routes_name|duplicate key/i.test(String((e as Error).message)) ? new Refused("name_taken", 409, "a route with that name exists") : e; });
     await audit(c, { actorKind: "user", actorId: adminId, action: "notify.route_create", targetKind: "notification_route", targetId: id, outcome: "succeeded",
-      details: { name: input.name, kind: input.kind, host: url.hostname, clientId: input.clientId, cabinetAlerts: input.cabinetAlerts, digest: input.digest, systemHealth: input.systemHealth } });
+      details: { name, kind: input.kind, host: url.hostname, clientId: input.clientId, cabinetAlerts: input.cabinetAlerts, digest: input.digest, systemHealth: input.systemHealth } });
   });
   return { id, signingKey: key.toString("base64url") };
 }
@@ -156,6 +170,7 @@ export interface Message {
   /** A console path; the sender puts the console's origin in front. */
   link: string;
   alerts?: MessageAlert[];
+  omitted?: number;
   counts?: { title: string; alerts: number; cabinets: number }[];
 }
 
@@ -179,14 +194,16 @@ function siteMessages(event: "opened" | "closed", rows: CabinetAlertRow[]): Mess
     const n = group.length;
     const what = event === "opened" ? (n === 1 ? "New major alert" : `${n} new major alerts`) : (n === 1 ? "Major alert closed" : `${n} major alerts closed`);
     return { event, title: plain(`${what} at ${site} (${client})`), lines: listed(group, r => plain(`${r.cabinet}: ${r.title}`)), link: "/alerts",
-      alerts: group.map(r => ({ cabinet: plain(r.cabinet), site: plain(r.site), client: plain(r.client), title: plain(r.title), severity: r.severity, at: r.at.toISOString() })) };
+      alerts: group.slice(0, MESSAGE_LINES).map(r => ({ cabinet: plain(r.cabinet), site: plain(r.site), client: plain(r.client), title: plain(r.title), severity: r.severity, at: r.at.toISOString() })),
+      omitted: Math.max(0, n - MESSAGE_LINES) };
   });
 }
 
 function systemMessage(event: "opened" | "closed", rows: SystemAlertRow[]): Message[] {
   if (rows.length === 0) return [];
   return [{ event, title: event === "opened" ? "System health: new alert" + (rows.length > 1 ? "s" : "") : "System health: alert" + (rows.length > 1 ? "s" : "") + " closed",
-    lines: listed(rows, r => plain(r.title)), link: "/admin/health", alerts: rows.map(r => ({ kind: r.kind, title: plain(r.title), at: r.at.toISOString() })) }];
+    lines: listed(rows, r => plain(r.title)), link: "/admin/health",
+    alerts: rows.slice(0, MESSAGE_LINES).map(r => ({ kind: r.kind, title: plain(r.title), at: r.at.toISOString() })), omitted: Math.max(0, rows.length - MESSAGE_LINES) }];
 }
 
 // ---- The scan ----------------------------------------------------------------------------------------------------------------------

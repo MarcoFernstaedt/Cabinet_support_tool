@@ -220,6 +220,11 @@ const codeExplanations: Record<string, Explanation> = {
     detail: "A webhook address must start with https://, use a public host name rather than an IP address, carry no user name or password, and resolve to a public address.",
     fix: "Copy the address again from Teams, Slack or the receiving service and paste it whole.",
   },
+  bad_name: {
+    title: "Route name refused",
+    detail: "A route needs a name that fits within the 80-character limit. Some characters, such as emoji, take up two spaces in that limit.",
+    fix: "Enter a name or shorten the one you entered.",
+  },
   nothing_to_send: {
     title: "The route would send nothing",
     detail: "A route needs at least one kind of message: major alerts, the daily digest or System health alerts.",
