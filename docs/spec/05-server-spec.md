@@ -259,6 +259,8 @@ Records it holds:
 
 Database engine: Microsoft SQL Server 2022 (decided by the owner in October 2026; the first milestones used PostgreSQL, see docs/platform/sqlserver-port.md). The application's database role has no right to write the audit tables: entries are appended only through a stored procedure that chains their hashes, and an `INSTEAD OF` trigger refuses to change or delete an entry even for the owner. Schema changes go through versioned migration files checked into the repository, never manual edits.
 
+A transaction (`transaction()` in `server/src/db/db.ts`) is one connection and runs one statement at a time. A statement sent while another is still running on the same transaction is refused at once with `TransactionBusy`, before it reaches the database, and the transaction rolls back once the running one ends. Work that returns while a statement it did not wait for is still running is refused the same way and is not committed (plan PR 4, decision-log D192).
+
 ## Retention
 
 Events and command results kept 90 days by default (the bulky detail of events without an alert is cleared after 30 days; see docs/platform/performance.md), alerts and firewall history 1 year, the audit log indefinitely. Values are settings.

@@ -49,6 +49,40 @@ reads SMART once a day and sends it; the server ignores it, as since D152.
 
 ---
 
+## D192. A transaction refuses a second statement while one is running, at once, with a named error (2026-12-07)
+
+**Decision.** Plan PR 4. `Tx.query` (`server/src/db/db.ts`) keeps the statement in flight. One sent while another runs is rejected
+with `TransactionBusy` before it reaches the driver. `transaction()` waits for the running statement before it rolls back. Work that
+returns with a statement still running is refused with `TransactionBusy` after that statement ends, and nothing is committed. The
+in-flight mark clears in the first reaction to the statement's outcome, so a caller that awaits one statement can send the next at once.
+
+**Why.** In #386, five reads resolved with `Promise.all` on an open transaction. A transaction is one connection serving one request
+at a time. The driver refused the second read and then left the rollback waiting for the first, which hung the server suite until
+CI's 40-minute step timeout (fixed in a3ab016d by reading in turn). With this check the same mistake fails its test in the time the
+first statement takes. No other code does this today: every other `Promise.all` in the server runs on the pool (the demo's reports,
+a network diagnosis batch) or touches no database, and the full server suite raises no `TransactionBusy`.
+
+**Considered.**
+- *Queueing the second statement behind the first.* Rejected: it hides the mistake, and code that fans out reads on the pool (where
+  each gets its own connection) would silently run in turn inside a transaction with no sign of it.
+- *A lint rule against `Promise.all` near a transaction.* Rejected: the work passes the transaction to helpers that also run on the
+  pool, as in #386, so the source does not show which `Queryable` a helper is given.
+
+**Costs.** One promise reaction per statement on a transaction. `Pool.query` is unchanged: concurrent statements on the pool stay
+allowed and each takes its own connection.
+
+**Proven.** `server/test/transaction-busy.test.ts` (4 tests, against SQL Server):
+- two statements sent together are refused with `TransactionBusy` while the first (a 2-second wait) runs, nothing is committed, and
+  the pool and a later transaction work;
+- a statement left running when the work returns is waited for and refused, and its insert is not committed;
+- 56 statements awaited in turn, by `await` and by `.then` chains, run with no refusal;
+- a statement that fails leaves the transaction free for the next.
+
+Against `db.ts` from before this change, the first two fail and the file hangs until the test runner's timeout, as CI did. The full
+server suite passes with the check in place.
+
+---
+
 ## D191. A replacement keeps the old name by default, from the console and the command line (2026-12-07)
 
 **Decision.** Plan PR 3 (closes #289). The command line's `approve` takes `--replaces <cabinetId>`, checked against the same
