@@ -6,6 +6,32 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D186. The plan to completion is re-ordered after five adversarial passes: 96 PRs, with hardening, notifications and a pilot track first (2026-12-07)
+
+**Decision.** `plan-to-completion.md` gets a new "Order": PR 0 (this revision) and 96 numbered PRs, each one feature. The owner's
+asks and the hardening come first (disk thresholds per drive, a drawer-link-lost alert, a replacement inheriting the old name,
+transactions that fail fast, retiring the unused storage-health read path, no silent server failures, alert notifications by
+webhook, and the flaky tests). Then documentation (written from the code, with C4 diagrams in Mermaid and generated reference),
+scale (SQL Server 2025 Express, resumable downloads, per-loop backoff, cheap first contact, a metrics endpoint, a
+10,000-cabinet baseline, a recovery point set from it, and the operations guide), a pilot track (the production CA loader, key ceremony tooling and the
+silent installer), and a user experience workstream that replaces section 4. The remaining sections follow the owner's order of
+2026-11-30.
+
+**Why.** The D167 estimate of about 70 PRs was low, and the passes found work it did not hold: the last 10,000-cabinet run missed
+its own command-delivery target; the 10 GB Express ceiling sat close to the first-year data estimate; two server failures were
+written only to logs; alerts reached no one outside the console; a lost drawer link raised no alert; flaky tests turned unrelated PRs
+red; the demo showed a disaster at rest; and the console needed a single settings table, previews and multi-select rather than
+stacked forms. Each finding is listed in the plan with the PR that fixes it.
+
+**Alternatives considered.** Keeping the field work last (the owner chose to move the pilot track up, so a canary site runs early);
+turning the firewall on fleet-wide with a rule set per role (the owner kept it off, with client and site exceptions that add the sync
+cabinet's SQL-port allow rule automatically); alerting on repeated corrections (the owner chose failure-only, D185).
+
+**Cost.** About 26 PRs more than D167 estimated. Documentation, screenshots and the operations guide are each written once, after the work
+they describe (the console guide after the user experience PRs, the operations guide after the baseline), so they are not rewritten.
+
+---
+
 ## D185. Enforcement engine, agent put-back: the broker verifies an Admin-signed per-cabinet policy and holds it, even offline, and acknowledges its revision (2026-12-06)
 
 **Decision.** PR 5 adds the agent half of the §5.4 enforcement engine on top of D184's server-side foundation. The server now
