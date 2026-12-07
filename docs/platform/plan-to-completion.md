@@ -866,7 +866,7 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
 32. **Command bar with preview** on site, client and selected cabinets: set the time zone, apply the firewall policy, send a package.
     Today a bulk change covers one site (`one_site_only` in `fleet-jobs.ts`); this PR moves the bar's changes onto the batch engine's
     rollout targets, which already take a site, a client or chosen cabinets, so a client is one choice. A change still stops at one
-    client (decision 1 of 2026-11-30); the fleet is offered for reads only. Per-cabinet progress. Run an action (PR 44) and Sync time
+    client (decision 1 of 2026-11-30); a package can still go to the fleet. Per-cabinet progress. Run an action (PR 44) and Sync time
     (PR 55) join the bar when they land.
 33. **Fleet and site tables:** multi-select, saved filters, a free-space column with a "low disk" filter (built once, on the new
     table, rather than on the old one first), and the site tree (each sync cabinet and its satellites: link state, drawer link, sync
