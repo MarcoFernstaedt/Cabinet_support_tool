@@ -33,7 +33,7 @@ export function SystemHealth() {
     <div className="page">
       <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "System health" }]} />
       <h1>System health</h1>
-      <p className="muted small">As of {fullTime(h.generatedAt)}. Counts and sizes only: no messages, names or contents are collected. The platform sends no email or other notification; check this page, or point an uptime monitor at the /health address.</p>
+      <p className="muted small">As of {fullTime(h.generatedAt)}. Counts and sizes only: no messages, names or contents are collected. The platform sends no email; alerts reach the webhooks set under Admin, Settings, Alert notifications. Point an uptime monitor at the /health address too.</p>
 
       <section className="panel" aria-labelledby="h-alerts">
         <h2 id="h-alerts">Open operations alerts</h2>

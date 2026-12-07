@@ -1,0 +1,10 @@
+{
+  "name": "Email",
+  "kind": "email",
+  "url": "https://alerts.example.com/hook",
+  "clientId": null,
+  "cabinetAlerts": true,
+  "digest": false,
+  "systemHealth": false,
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

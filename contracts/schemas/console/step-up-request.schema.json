@@ -101,7 +101,9 @@
         "fleet.import",
         "action.decide",
         "action.retire",
-        "action.run"
+        "action.run",
+        "notify.route_create",
+        "notify.route_remove"
       ]
     },
     "target": {

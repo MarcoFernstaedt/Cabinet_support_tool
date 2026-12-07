@@ -1,0 +1,10 @@
+{
+  "name": "Operations channel",
+  "kind": "teams",
+  "url": "https://prod-00.westus.logic.azure.com/workflows/abc/triggers/manual/paths/invoke?sig=redacted",
+  "clientId": null,
+  "cabinetAlerts": true,
+  "digest": true,
+  "systemHealth": true,
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}
