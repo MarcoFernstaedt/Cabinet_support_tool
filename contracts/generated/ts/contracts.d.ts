@@ -1575,6 +1575,30 @@ export interface DisabledServices {
 }
 
 /**
+ * Sets the low disk space thresholds at a scope (fleet, client, site or cabinet), or removes this scope's own (null) so the level above applies again. A drive warns when it is below both the warning percent and the warning size, and is major when it is below either the major percent or the major size. The server also refuses a major threshold above its warning one. An Admin. The scope is in the URL path; this is the body.
+ */
+export interface DiskThresholds {
+  thresholds: null | {
+    /**
+     * Warn below this percent of the drive free (and below warnFreeGb).
+     */
+    warnPercent: number;
+    /**
+     * Warn below this many gigabytes free (and below warnPercent).
+     */
+    warnFreeGb: number;
+    /**
+     * Major below this percent of the drive free.
+     */
+    majorPercent: number;
+    /**
+     * Major below this many gigabytes free.
+     */
+    majorFreeGb: number;
+  };
+}
+
+/**
  * The fleet's list of drawer-link addresses. A drawer reaches the cabinet over a spoofed Ethernet link that Windows lists on an unidentified network with a fixed address; every cabinet's drawer uses one of these. A cabinet whose Ethernet adapter holds one of them is green. The list is console-managed so it can grow; nothing changes on a cabinet. An Admin.
  */
 export interface DrawerAddresses {
@@ -3977,12 +4001,36 @@ export interface Heartbeat {
    */
   timeZoneId?: string;
   /**
-   * A small sample of how loaded the cabinet is, for trends: processor use since the last heartbeat, memory in use, and free space on the system drive. Absent until the agent has two readings to compare, and from older agents.
+   * A small sample of how loaded the cabinet is, for trends: processor use since the last heartbeat, memory in use, and free space on the system drive, with each fixed drive's size and free space about once an hour. Absent until the agent has two readings to compare, and from older agents.
    */
   health?: {
     cpuPercent: number;
     memoryUsedPercent: number;
     diskFreePercent: number;
+    /**
+     * Each fixed drive's size and free space in bytes, sent about once an hour (not with every heartbeat), so the server can alert on a drive running out of room by percent and by size. Absent from agents before this field, which are judged by diskFreePercent alone.
+     *
+     * @minItems 1
+     * @maxItems 8
+     */
+    volumes?: [
+      {
+        /**
+         * The drive letter and colon, as Windows names it.
+         */
+        drive: string;
+        sizeBytes: number;
+        freeBytes: number;
+      },
+      ...{
+        /**
+         * The drive letter and colon, as Windows names it.
+         */
+        drive: string;
+        sizeBytes: number;
+        freeBytes: number;
+      }[]
+    ];
     /**
      * Each physical drive's own health report, sent once after the agent's daily drive check (not with every heartbeat), so the server can keep a history and see a drive getting worse before it fails. The same fields as the disk.smart read.
      *

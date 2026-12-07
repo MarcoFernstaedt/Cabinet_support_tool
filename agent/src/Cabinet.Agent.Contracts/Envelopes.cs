@@ -140,6 +140,16 @@ public sealed record HealthSample
     public required int DiskFreePercent { get; init; }
     /// <summary>Each drive's own health report, sent once after the daily drive check so the server can follow it over time.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<DriveSmart>? Drives { get; init; }
+    /// <summary>Each fixed drive's size and free space, sent about once an hour so the server can alert on a drive running out of room.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList<HeartbeatVolume>? Volumes { get; init; }
+}
+
+/// <summary>One fixed drive in the heartbeat: its letter ("C:"), its size and its free space, in bytes.</summary>
+public sealed record HeartbeatVolume
+{
+    public required string Drive { get; init; }
+    public required long SizeBytes { get; init; }
+    public required long FreeBytes { get; init; }
 }
 
 public sealed record ServerAck

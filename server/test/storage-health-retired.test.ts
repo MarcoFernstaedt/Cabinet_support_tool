@@ -1,6 +1,6 @@
-// Free space only (decision-log D152): the system drive's free-space forecast runs from the daily job and raises, then resolves, its alert;
-// SMART is gone. An agent before D152 still sends its drives' SMART report on a heartbeat and a smart_warning event: both are accepted and
-// neither is kept or alerted on, and nothing issues the two SMART reads again. Migration 0040 dropped the drive history.
+// The storage-health read path is retired (decision-log D152): an agent before D152 still sends its drives' SMART report on a heartbeat
+// and a smart_warning event, both accepted and neither kept nor alerted on; nothing issues the two SMART reads again; migration 0040
+// dropped the drive history. These were in disk-forecast.test.ts until the free-space forecast was removed (D187).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -11,7 +11,6 @@ import { envelopes } from "../src/contracts.js";
 import { recordHeartbeat } from "../src/services/cabinets.js";
 import { storeEvents } from "../src/services/events.js";
 import { issueCommand, RETIRED_OPERATIONS } from "../src/services/commands.js";
-import { forecastFleet } from "../src/services/disk-forecast.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 
 let db: TestDatabase;
@@ -30,46 +29,6 @@ async function cabinet(): Promise<string> {
   await db.app.query("INSERT INTO cabinets (id, site_id, name, role, status) VALUES ($1, $2, 'K', 'standalone', 'active')", [k, site]);
   return k;
 }
-/** 56 samples six hours apart, the newest `newestHoursAgo` ago, with free space given by the hours since. */
-const samples = (k: string, free: string, newestHoursAgo = 3) => db.app.query(
-  `INSERT INTO health_samples (cabinet_id, [at], cpu_percent, memory_used_percent, disk_free_percent)
-   SELECT $1, DATEADD(hour, -h, SYSUTCDATETIME()), 10, 40, ${free} FROM (SELECT TOP (56) $2 + (ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1) * 6 AS h
-     FROM sys.all_objects a CROSS JOIN sys.all_objects b) x`, [k, newestHoursAgo]);
-const forecast = async (k: string) => (await db.app.query<{ title: string; state: string }>(
-  "SELECT title, state FROM alerts WHERE cabinet_id = $1 AND signature = 'disk-forecast'", [k])).rows;
-
-test("the daily job forecasts each reporting cabinet: a drive filling at a steady rate raises one alert, and it resolves once it stops, audited", async () => {
-  const filling = await cabinet(), quiet = await cabinet();
-  await samples(filling, "CAST(ROUND(40 + h / 24.0 * 2.5, 0) AS int)");   // 40% free now, falling 2.5 points a day
-  await samples(quiet, "60");
-  assert.ok(await forecastFleet(db.app) >= 2);
-  const raised = await forecast(filling);
-  assert.equal(raised.length, 1);
-  assert.match(raised[0]!.title, /filling up: about \d+ days/);
-  assert.deepEqual(await forecast(quiet), [], "a steady drive raises nothing");
-  await forecastFleet(db.app);
-  assert.equal((await forecast(filling)).length, 1, "a second run is the same alert");
-
-  await db.app.query("DELETE FROM health_samples WHERE cabinet_id = $1", [filling]);
-  await samples(filling, "55");
-  const alertId = (await db.app.query<{ id: string }>("SELECT id FROM alerts WHERE cabinet_id = $1 AND signature = 'disk-forecast'", [filling])).rows[0]!.id;
-  await forecastFleet(db.app);
-  assert.equal((await forecast(filling))[0]!.state, "resolved");
-  const audited = (await db.app.query<{ actor_kind: string; details: Record<string, unknown> }>(
-    "SELECT actor_kind, details FROM audit_log WHERE action = 'alert.resolve' AND target_kind = 'alert' AND target_id = $1", [alertId.toLowerCase()])).rows;
-  assert.equal(audited.length, 1);
-  assert.equal(audited[0]!.actor_kind, "system");
-  assert.equal(audited[0]!.details.automatic, true);
-});
-
-test("a cabinet that has not reported for two days, or was removed, is not forecast", async () => {
-  const silent = await cabinet(), gone = await cabinet();
-  await samples(silent, "CAST(ROUND(40 + h / 24.0 * 2.5, 0) AS int)", 72);
-  await samples(gone, "CAST(ROUND(40 + h / 24.0 * 2.5, 0) AS int)");
-  await db.app.query("UPDATE cabinets SET status = 'removed' WHERE id = $1", [gone]);
-  await forecastFleet(db.app);
-  assert.deepEqual([await forecast(silent), await forecast(gone)], [[], []]);
-});
 
 test("an agent before D152: its heartbeat's SMART report and its smart_warning event are accepted, and nothing is kept or alerted on", async () => {
   const k = await cabinet();

@@ -50,6 +50,58 @@ export function DrawerAddressesEditor({ current, source, editable, onSaved }: {
   );
 }
 
+export interface DiskThresholds { warnPercent: number; warnFreeGb: number; majorPercent: number; majorFreeGb: number }
+const DISK_FIELDS: [keyof DiskThresholds, string, number, number][] = [
+  ["warnPercent", "Warn below percent free", 1, 50], ["warnFreeGb", "and below GB free", 1, 1024],
+  ["majorPercent", "Major below percent free", 0, 50], ["majorFreeGb", "or below GB free", 0, 1024],
+];
+const describeDisk = (t: DiskThresholds) =>
+  `warn below ${t.warnPercent}% and below ${t.warnFreeGb} GB, major below ${t.majorPercent}% or below ${t.majorFreeGb} GB`;
+
+/**
+ * The fleet's low disk space thresholds (plan-to-completion PR 1). Client, site and cabinet exceptions are set through the API until
+ * the settings table (PRs 29 and 30) takes them over. The server checks the values again; this only keeps a bad one from being sent.
+ */
+export function DiskThresholdsEditor({ current, source, editable, onSaved }: {
+  current: DiskThresholds; source: "fleet" | "default"; editable: boolean; onSaved: () => void;
+}) {
+  const [form, setForm] = useState<Record<keyof DiskThresholds, string>>({
+    warnPercent: String(current.warnPercent), warnFreeGb: String(current.warnFreeGb), majorPercent: String(current.majorPercent), majorFreeGb: String(current.majorFreeGb) });
+  const [pending, setPending] = useState<DiskThresholds | null | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const values = Object.fromEntries(DISK_FIELDS.map(([k]) => [k, /^[0-9]{1,4}$/.test(form[k]) ? Number(form[k]) : NaN])) as unknown as DiskThresholds;
+  const inRange = DISK_FIELDS.every(([k, , min, max]) => values[k] >= min && values[k] <= max);
+  const ordered = inRange && values.majorPercent <= values.warnPercent && values.majorFreeGb <= values.warnFreeGb;
+  return (
+    <div className="stack">
+      <p>In use: <strong>{describeDisk(current)}</strong> {source === "default" ? "(the built-in default; none have been set)." : "(set here)."}</p>
+      {editable && (
+        <form className="stack" onSubmit={e => { e.preventDefault(); setProblem(null); setSaved(false); setPending(values); }}>
+          <div className="row gap">
+            {DISK_FIELDS.map(([k, label, min, max]) => (
+              <label key={k} className="field"><span>{label}</span>
+                <input type="number" inputMode="numeric" min={min} max={max} step={1} value={form[k]} onChange={e => setForm({ ...form, [k]: e.target.value })} /></label>))}
+          </div>
+          <div className="row gap"><button className="btn" disabled={!ordered}>Save</button>
+            {source === "fleet" && <button type="button" className="btn ghost" onClick={() => { setProblem(null); setSaved(false); setPending(null); }}>Restore the default</button>}
+            {!inRange && <span className="error">Whole numbers: percents up to 50, sizes up to 1024 GB; a warning needs at least 1 of each.</span>}
+            {inRange && !ordered && <span className="error">The major percent and size must not be above the warning ones.</span>}
+            {saved && <span className="ok" role="status">Saved. The next hourly disk check uses it.</span>}</div>
+          {problem && <p className="error" role="alert">{problem}</p>}
+        </form>)}
+      {/* No authenticator code: this only changes when the disk alert is raised, on no cabinet; it is Admin-only and audited. */}
+      <ConfirmDialog open={pending !== undefined} onClose={() => setPending(undefined)}
+        description={<p>{pending ? <>Alert the fleet's drives: {describeDisk(pending)}.</> : <>Remove the fleet's thresholds, so the built-in default applies again.</>}
+          {" "}Client, site and cabinet exceptions stay as they are. This changes when the disk alert is raised; nothing changes on the cabinets themselves.</p>}
+        onConfirm={async () => {
+          try { await api("PUT", "/api/admin/disk-thresholds", { thresholds: pending ?? null }); setSaved(true); onSaved(); }
+          catch (e) { setProblem(describeError(e)); throw e; }
+        }} />
+    </div>
+  );
+}
+
 /** One level's scanner hardware IDs. */
 export function ScannerIdsEditor({ label, current, inherited, endpoint, action, target, what, editable, onSaved }: {
   label: string; current: string[] | null; inherited: ReactNode; endpoint: string; action: string; target: string; what: string; editable: boolean; onSaved: () => void;

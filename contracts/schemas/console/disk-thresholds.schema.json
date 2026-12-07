@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/disk-thresholds.schema.json",
+  "title": "disk-thresholds",
+  "description": "Sets the low disk space thresholds at a scope (fleet, client, site or cabinet), or removes this scope's own (null) so the level above applies again. A drive warns when it is below both the warning percent and the warning size, and is major when it is below either the major percent or the major size. The server also refuses a major threshold above its warning one. An Admin. The scope is in the URL path; this is the body.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "thresholds"
+  ],
+  "properties": {
+    "thresholds": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "warnPercent",
+            "warnFreeGb",
+            "majorPercent",
+            "majorFreeGb"
+          ],
+          "properties": {
+            "warnPercent": {
+              "description": "Warn below this percent of the drive free (and below warnFreeGb).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "warnFreeGb": {
+              "description": "Warn below this many gigabytes free (and below warnPercent).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "majorPercent": {
+              "description": "Major below this percent of the drive free.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "majorFreeGb": {
+              "description": "Major below this many gigabytes free.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1024
+            }
+          }
+        }
+      ]
+    }
+  }
+}
