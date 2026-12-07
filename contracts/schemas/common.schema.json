@@ -232,14 +232,12 @@
         "eventlog.query",
         "boot.history",
         "crash.list",
-        "storage.health",
         "eventlog.get",
         "devices.list",
         "usb.ports",
         "drivers.list",
         "peripheral.status",
         "updates.status",
-        "disk.smart",
         "files.list",
         "network.config",
         "network.test",
@@ -283,6 +281,14 @@
         "system.identity",
         "network.hosts",
         "config.snapshot"
+      ]
+    },
+    "retiredOperationName": {
+      "description": "Operations an agent before plan PR 5 (decision-log D193) still lists in its capability report. They are in no catalog, so nothing issues them; a report naming them is accepted and they are never offered.",
+      "type": "string",
+      "enum": [
+        "storage.health",
+        "disk.smart"
       ]
     },
     "rejectionCode": {
@@ -1299,7 +1305,14 @@
           "uniqueItems": true,
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/operationName"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/operationName"
+              },
+              {
+                "$ref": "#/$defs/retiredOperationName"
+              }
+            ]
           }
         },
         "packageTypes": {

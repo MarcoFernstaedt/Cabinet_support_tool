@@ -1,0 +1,24 @@
+{
+  "agentVersion": "0.4.2",
+  "uptimeSeconds": 3600,
+  "readOnlyMode": false,
+  "capabilityDigest": "d8727f6193edb034f67752d038d9e7aabf0e0cb4a24fa1f5ba3a7f455fe9d62b",
+  "capabilities": {
+    "operations": [
+      "system.info",
+      "storage.health",
+      "disk.smart",
+      "package.install"
+    ],
+    "packageTypes": [
+      "msi",
+      "driver"
+    ],
+    "os": {
+      "product": "windows11",
+      "build": 22631,
+      "revision": 4460
+    },
+    "architecture": "windows-x64"
+  }
+}
