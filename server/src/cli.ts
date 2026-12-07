@@ -49,6 +49,7 @@ const USAGE = `platform-admin <command> [options]
   token create --site <siteId> [--role R] [--cabinets 1-100] [--days 1-30] --as <admin>   a site installer's token (default 10 cabinets, 7 days)
   pending                                   enrollment requests waiting for approval
   approve <requestId> --as <admin> --client C --site S --cabinet N --role sync|satellite|standalone --baseline inherited|capture|<versionId>
+          [--replaces <cabinetId>]  the cabinet this one replaces (same site and role); --cabinet defaults to its name
                                             the baseline decision is required (docs/spec/15-baselines-and-config.md)
   reject <requestId> --as <admin>
   cabinets                                  every cabinet, with online status
@@ -124,7 +125,7 @@ async function main(argv: string[]): Promise<void> {
   const { positionals, values } = parseArgs({
     args: argv, allowPositionals: true, strict: true,
     options: { as: { type: "string" }, code: { type: "string" }, password: { type: "string" }, cabinets: { type: "string" }, days: { type: "string" }, username: { type: "string" }, name: { type: "string" }, role: { type: "string" },
-      client: { type: "string" }, site: { type: "string" }, cabinet: { type: "string" }, write: { type: "boolean" }, type: { type: "string" },
+      client: { type: "string" }, site: { type: "string" }, cabinet: { type: "string" }, replaces: { type: "string" }, write: { type: "boolean" }, type: { type: "string" },
       version: { type: "string" }, vendor: { type: "string" }, "hardware-id": { type: "string", multiple: true }, product: { type: "string", multiple: true }, reason: { type: "string" },
       manifest: { type: "string" }, signature: { type: "string" }, package: { type: "string" }, pilot: { type: "string", multiple: true }, success: { type: "string" }, failure: { type: "string" },
       architecture: { type: "string" }, baseline: { type: "string" } },
@@ -350,15 +351,23 @@ async function main(argv: string[]): Promise<void> {
       case "approve": {
         const role = values.role;
         const decision = values.baseline;
-        if (!rest[0] || !values.client || !values.site || !values.cabinet || !(role === "sync" || role === "satellite" || role === "standalone") || !decision)
+        if (!rest[0] || !values.client || !values.site || !(values.cabinet || values.replaces) || !(role === "sync" || role === "satellite" || role === "standalone") || !decision)
           throw new Refused("usage", 2, USAGE);
+        // A replacement takes the old cabinet's name unless --cabinet gives another, as the console fills it in. The id is checked by the
+        // contract below; a cabinet that cannot be replaced is refused by the approval itself, before anything is written.
+        const replaced = values.replaces && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(values.replaces)
+          ? (await pool.query<{ name: string }>("SELECT name FROM cabinets WHERE id = $1", [values.replaces])).rows[0] : undefined;
+        if (values.replaces && !values.cabinet && !replaced) throw new Refused("not_found", 2, "no cabinet has the --replaces ID; give --cabinet, or check the ID with: cabinets");
         // Checked against the same contract as the console's approval, so the command line cannot approve what the console could not. It runs
         // on the server with the operator's own database access and no step-up, so the token is a placeholder the contract needs and nothing consumes.
-        const body = consoleBodies.approve.parse({ client: values.client, site: values.site, cabinet: values.cabinet, role,
+        const body = consoleBodies.approve.parse({ client: values.client, site: values.site, cabinet: values.cabinet ?? replaced!.name, role,
+          ...(values.replaces ? { replacesCabinetId: values.replaces } : {}),
           baseline: decision === "inherited" || decision === "capture" ? { use: decision } : { use: "attach", versionId: decision }, stepUpToken: "c".repeat(43) });
         const r = await approveEnrollment(pool, await issuingKey(config), rest[0],
-          { clientName: body.client, siteName: body.site, cabinetName: body.cabinet, role: body.role, baseline: body.baseline }, await authorize(values.as, "admin", values.code));
-        console.log(`Approved. Cabinet ${r.cabinetId}, certificate ${r.serial}. Baseline: ${r.baseline.decision}. The agent picks it up on its next enrollment poll.`);
+          { clientName: body.client, siteName: body.site, cabinetName: body.cabinet, role: body.role, baseline: body.baseline,
+            ...(body.replacesCabinetId ? { replacesCabinetId: body.replacesCabinetId.toLowerCase() } : {}) }, await authorize(values.as, "admin", values.code));
+        console.log(`Approved ${body.cabinet}. Cabinet ${r.cabinetId}, certificate ${r.serial}. Baseline: ${r.baseline.decision}. The agent picks it up on its next enrollment poll.`);
+        if (r.replacement) console.log(`It replaces ${replaced?.name ?? body.replacesCabinetId}, which is retired with its history kept; its settings are put back once the new agent reports.`);
         return;
       }
       case "reject":

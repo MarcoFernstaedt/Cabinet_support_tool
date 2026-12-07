@@ -6,6 +6,39 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D191. A replacement keeps the old name by default, from the console and the command line (2026-12-07)
+
+**Decision.** Plan PR 3 (closes #289). The command line's `approve` takes `--replaces <cabinetId>`, checked against the same
+`approve-enrollment` contract as the console and passed to the same `approveEnrollment`, so a re-enrolled machine approved from the
+command line replaces its old cabinet instead of becoming a second one. With `--replaces`, `--cabinet` may be left out and the old
+cabinet's name is used, as the console fills it in; any other name may be given. In the console, choosing what a cabinet replaces
+still fills in the old name, a button beside it puts the new PC's name back in one click, and choosing "a new cabinet" again
+restores the new PC's name when the old cabinet's was still filled in (a new cabinet cannot share a name at its site).
+
+**Why.** Issue #289: the console could express a replacement and the command line could not, so the same re-enrollment from the
+command line left a duplicate with stale health. The plan's PR 3 asks for the old name by default, the new PC's in one click and any
+name accepted.
+
+**Considered.** *Refusing a re-enrollment on the command line, pointing to the console* (the issue's other option). Rejected: the
+command line approves cabinets on its own before the console exists (09-open-decisions.md "Approval before the console exists"),
+and the server's checks already cover a replacement whatever the caller.
+
+**Costs.** The name lookup for a missing `--cabinet` reads the cabinet before the operator is authorised; the command line runs on
+the server with the operator's own database access, so it reveals nothing the operator could not already read. Every rule about what
+may be replaced (active, same site, same role, at most once) stays in `approveEnrollment`.
+
+**Proven.**
+- `server/test/cli-replacement.test.ts` (3 tests, running the real command line against SQL Server): `--replaces` alone, with the id
+  in capitals, takes the old name, links the new cabinet, retires and renames the old one and audits the approval, the replacement
+  and the revocation; `--cabinet` gives another name and the old cabinet keeps its own; an unknown id with no name, an unknown id
+  with a name, a cabinet at another site, an id that is SQL text, and neither `--cabinet` nor `--replaces` are each refused with
+  their own message, with no cabinet written and the request still pending.
+- `server/test/console-replacement-e2e.test.ts`, in a real browser: choosing the cabinet fills in its name; the one-click button puts
+  the new PC's name back and then hides; choosing "a new cabinet" restores the new PC's name; a name typed over is kept when
+  "a new cabinet" is chosen again; the approval then replaces the old cabinet as before.
+
+---
+
 ## D190. Input patterns end at the end of the text, and a path's "no . or .. step" check covers the root (2026-12-07)
 
 **Decision.** The agent's service name pattern (`ServiceRules`) and the approved list's name and program path patterns

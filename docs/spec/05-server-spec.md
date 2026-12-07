@@ -79,7 +79,7 @@ The owner's decision (09-open-decisions.md "Site policies at first approval"): t
 
 ## Replacing a cabinet
 
-The owner's decision (09-open-decisions.md "Replacing a cabinet"): when a cabinet's drive fails, the agent is installed again on the new drive and enrolls as a new request. Its approval may say which cabinet it replaces (`replacesCabinetId`, migration 0015 `cabinets.replaces_cabinet_id`).
+The owner's decision (09-open-decisions.md "Replacing a cabinet"): when a cabinet's drive fails, the agent is installed again on the new drive and enrolls as a new request. Its approval may say which cabinet it replaces (`replacesCabinetId`, migration 0015 `cabinets.replaces_cabinet_id`), from the console or from the command line (`platform-admin approve <requestId> ... --replaces <cabinetId>`, where `--cabinet` defaults to the old cabinet's name; decision-log D191).
 
 - **What may be replaced:** an active cabinet at the approval's site with the same role. Otherwise the approval is refused before anything is written: `not_replaceable` (not active: removed, pending, or replaced already), `replacement_elsewhere` (another site), `replacement_role_differs`. The old cabinet is read under lock, so two approvals cannot both replace it; a cabinet is replaced at most once.
 - **The new cabinet takes its place**, in the approval's transaction:
