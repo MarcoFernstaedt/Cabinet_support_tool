@@ -356,7 +356,7 @@ export interface AuditEntry {
   actorKind: "user" | "agent" | "system";
   actorId: string;
   action: string;
-  targetKind?: "cabinet" | "site" | "client" | "user" | "enrollment" | "command" | "token" | "alert" | "rule" | "issue_type" | "package" | "security_alert" | "release" | "rollout" | "job" | "known_fix" | "runbook" | "case_note" | "diagnosis" | "baseline" | "incident" | "fleet_pattern" | "approval" | "action" | "action_run";
+  targetKind?: "cabinet" | "site" | "client" | "user" | "enrollment" | "command" | "token" | "alert" | "rule" | "issue_type" | "package" | "security_alert" | "release" | "rollout" | "job" | "known_fix" | "runbook" | "case_note" | "diagnosis" | "baseline" | "incident" | "fleet_pattern" | "approval" | "action" | "action_run" | "notification_route";
   targetId?: string;
   outcome: "succeeded" | "failed" | "refused";
   /** Request details with secrets removed. Callers never put tokens, keys or passwords here. */

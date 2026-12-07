@@ -17,6 +17,7 @@ import { createSuppression, listSuppressions, renewSuppression } from "../servic
 import { platformSettings, updatePlatformSettings } from "../services/settings.js";
 import { setSyncAddress, setSyncCabinet } from "../services/sync-cabinets.js";
 import { healthSummary } from "../services/ops-health.js";
+import { createRoute, listRoutes, queueTest, removeRoute } from "../services/notify.js";
 import { verifyChainAndAlert } from "../services/maintenance.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
@@ -109,6 +110,30 @@ export async function manageRoutes(app: FastifyInstance, o: ConsoleApiOptions & 
   app.post("/api/admin/audit/verify", async request => {
     const u = await asAdmin(request);
     return verifyChainAndAlert(o.pool, { userId: u.userId });
+  });
+
+  // ---- Alert notification routes (plan-to-completion PR 7, D195) ------------------------------
+  // The address is never sent back: the list shows its host. The signing key is returned once, when the route is added.
+  app.get("/api/admin/notification-routes", async request => { await asAdmin(request); return listRoutes(o.pool); });
+
+  app.post("/api/admin/notification-routes", async (request, reply) => {
+    const u = await asAdmin(request);
+    const b = consoleBodies.notificationRouteCreate.parse(request.body);
+    const created = await createRoute(o.pool, o.secrets, u.userId, { name: b.name.trim(), kind: b.kind, url: b.url, clientId: b.clientId?.toLowerCase() ?? null,
+      cabinetAlerts: b.cabinetAlerts, digest: b.digest, systemHealth: b.systemHealth }, boundTo(b.stepUpToken, b), o.resolveWebhookHost);
+    return reply.code(201).header("Cache-Control", "no-store").send(created);
+  });
+
+  app.post("/api/admin/notification-routes/:id/remove", async request => {
+    const u = await asAdmin(request);
+    await removeRoute(o.pool, u.userId, id(request), consoleBodies.stepUpOnly.parse(request.body).stepUpToken);
+    return { ok: true };
+  });
+
+  app.post("/api/admin/notification-routes/:id/test", async request => {
+    const u = await asAdmin(request);
+    await queueTest(o.pool, u.userId, id(request));
+    return { ok: true };
   });
 
   // ---- Clients, sites and cabinet roles ------------------------------------------------------

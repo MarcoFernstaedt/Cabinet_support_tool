@@ -1,6 +1,6 @@
 # Operations: what the platform records about itself
 
-The platform counts its own health so the host admin can see trouble coming, with no outside service and no notifications. **No email, webhook or other message is ever sent.** The alerts show in the console; an external uptime monitor can poll the `/health` address.
+The platform counts its own health so the host admin can see trouble coming, with no outside service. **No email is ever sent.** The alerts show in the console, and go to the webhooks an Admin routes System health alerts to ([notifications](notifications.md)); an external uptime monitor can poll the `/health` address.
 
 ## What is collected, and where
 
@@ -11,7 +11,7 @@ The platform counts its own health so the host admin can see trouble coming, wit
 | Database size against the edition limit, log size, free disk on the volumes holding the database, age of the last full or differential backup, certificate authority expiry, next cabinet certificate to expire, when the audit chain was last verified, when retention last ran, online and offline cabinets | read live from SQL Server's catalog views, `msdb.dbo.backupset` and the platform tables when the page is opened or a check runs | nothing is stored |
 | When each scheduled job last succeeded, when it last failed, and the steps that failed in its last failed run | table `job_runs` (one row per job) | written by the job at the end of each run |
 | How each nightly backup ended: succeeded or the step that failed, and whether the copy reached `BACKUP_TARGET` | table `backup_runs` | written by `deploy/backup.sh`; it deletes its own rows after 90 days |
-| Open operations alerts | `security_alerts` (kinds `ops_database`, `ops_disk`, `ops_backup`, `ops_backup_copy`, `ops_job`, `ops_errors`, `ops_shed`, `ops_migration`, `ops_ca`) | one open alert per kind, and per job for `ops_job` |
+| Open operations alerts | `security_alerts` (kinds `ops_database`, `ops_disk`, `ops_backup`, `ops_backup_copy`, `ops_job`, `ops_notify`, `ops_errors`, `ops_shed`, `ops_migration`, `ops_ca`) | one open alert per kind, and per job for `ops_job` |
 | Agent faults | `agent_status` events from the cabinet's agent: `check` and `code` fields only (`loop_restart` with the loop name and exception type, `renewal_failed` with `http_<status>` or `unreachable`, plus the existing event-queue losses and upgrade status) | at most once an hour per code; shown on the cabinet page with the other agent status events |
 
 Counter rows carry no message text, no identifier (no cabinet, user, address or URL: routes are patterns such as `/agent/v1/events`) and no payload. A code is cut to 80 characters of letters, digits and `_ . : / -`; the meter refuses kinds it does not know and holds at most 300 different codes between writes.
@@ -38,6 +38,7 @@ Admins only: the **System health** page (Admin -> System health, `GET /api/admin
 | `ops_backup_copy` | the last run `deploy/backup.sh` recorded failed (the title names the step), no run has been recorded for 36 hours, or, on a production install, the last run had no `BACKUP_TARGET`. Nothing until backup.sh has recorded a run. | on its own |
 | `ops_job` | a scheduled job is three intervals past the run it was due for (the minute job, replacement re-apply, operations checks, the hourly and nightly jobs, error trends); one alert per job, naming the steps that failed | on its own, when the job finishes again |
 | `ops_ca` | the certificate authority expires within 60 days | on its own |
+| `ops_notify` | a notification route failed three deliveries in a row, or gave a message up ([notifications](notifications.md)); one per route | on its own, at the route's next successful delivery |
 | `ops_errors` | 20 or more server errors and at least 2% of requests over 5 minutes | an Admin closes it |
 | `ops_shed` | more than 5% of requests turned away in each of 10 minutes (each minute with at least 20 requests) | an Admin closes it |
 | `ops_migration` | a database migration failed (raised by `platform-admin migrate` through `security.ts`, audited like the others; D110) | an Admin closes it |

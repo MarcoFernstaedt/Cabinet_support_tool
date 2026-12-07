@@ -40,6 +40,7 @@ const NOT_TRANSITIONS: { file: string; has: string; why: string }[] = [
   { file: "services/cabinets.ts", has: "DELETE FROM cabinet_volumes", why: "a cabinet's latest drive reading replaced by its next heartbeat report, in the heartbeat's transaction; a reading, not a change anyone made" },
   { file: "services/cabinets.ts", has: "DELETE FROM health_samples", why: "raw samples folded into health_hourly in the same transaction by the retention run, its only caller; the run is audited as retention.run with the count" },
   { file: "services/maintenance.ts", has: "DELETE TOP ($1) FROM health_hourly", why: "retention through inBatches, which audits every batch that removed anything (retention.batch)" },
+  { file: "services/notify.ts", has: "DELETE TOP (1000) FROM notification_deliveries", why: "webhook deliveries sent or given up more than 30 days ago; a delivery is an outgoing queue row, never audited when queued or sent, while adding and removing a route are" },
   { file: "services/ops-meter.ts", has: "DELETE FROM ops_counters", why: "operations counters past 90 days; the nightly run is audited as retention.run with the count" },
 ];
 

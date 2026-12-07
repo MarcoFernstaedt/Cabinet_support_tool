@@ -1,0 +1,10 @@
+{
+  "name": "Spaces",
+  "kind": "generic",
+  "url": "https://alerts.example.com/a b",
+  "clientId": null,
+  "cabinetAlerts": true,
+  "digest": false,
+  "systemHealth": false,
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

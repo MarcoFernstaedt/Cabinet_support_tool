@@ -6,6 +6,56 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D195. Alerts reach Teams, Slack or any endpoint through signed webhooks, grouped by site, retried, and a failing route is itself an alert (2026-12-07)
+
+**Decision.** Plan PR 7. An Admin adds notification routes on Admin -> Settings (`console/src/pages/admin/NotificationRoutes.tsx`): a
+name, a kind (Teams, Slack or any endpoint), an https address, an optional client, and any of three things to receive: major alerts
+opened and closed, a daily digest of minor alerts, and System health alerts (only on a route for every client). A notify job
+(`server/src/services/notify.ts`), every 30 seconds under the `jobs.notify` lease, reads the alerts opened and closed up to 30 seconds
+earlier, queues one message per site per route for each scan, a digest after 07:00 UTC, and the System health alerts opened and closed,
+then sends what is due. Every body is signed: `X-Mashura-Timestamp` and `X-Mashura-Signature: v1=<hex HMAC-SHA256 of "timestamp.body">`,
+with a per-route key shown once. A failed send is retried after 1, 2, 4 ... minutes (at most an hour apart), eight attempts in all.
+Three failures in a row, or a message given up, raise `ops_notify` for the route; the next success closes it. Adding and removing a
+route need a step-up code bound to the request, address included (`notify.route_create`, `notify.route_remove`). The notify job joins
+`job_runs`, so a stopped notifier is a late job (D194). `docs/platform/notifications.md` is the reference.
+
+**Why.** An alert was seen only by someone with the console open. After PR 6 the server's own failures became alerts; this makes them,
+and the fleet's, reach a channel.
+
+**Considered.**
+- *Email.* Rejected: decision 6 of 2026-11-30 stands (no email); every chat tool takes a webhook.
+- *One message per alert.* Rejected: a site going dark is a dozen alerts at once. One message per site per scan, cut at 20 lines with
+  the rest counted, keeps a burst readable and under Teams' and Slack's size limits.
+- *Sending from inside `raiseSecurityAlert`.* Rejected: it would put a network call inside the caller's transaction and lose the message
+  when the transaction rolls back. The scan reads committed alerts only, 30 seconds behind, so a transaction still open is read next time.
+- *Following redirects.* Rejected: a redirect could take a delivery to an address the checks never saw.
+- *Allowing private addresses.* Rejected by default (09-open-decisions, alert notifications): the server would otherwise post to its own
+  network or the cloud metadata address on an Admin's say. Each resolved address is checked when a route is added and before every
+  delivery, so a host that later resolves inside is refused (`refused_address`) rather than reached.
+- *The alert's detail in the message.* Rejected: detail can hold text a cabinet sent. Messages carry the title, which the server writes.
+
+**Costs.** Four reads every 30 seconds over a 30-second window: cabinet alerts opened and closed, on two new indexes of `alerts`
+(`created_at`, and `resolved_at` where set), and System health alerts opened and closed, from `security_alerts`, which stays small. The
+digest and the grouping are by UTC day and by scan, so a burst split across two scans is two messages. An address is stored sealed with
+`CONSOLE_SECRET_KEY`; a server started without it queues messages but sends none, and its notify job still records success, because
+there is nothing it can deliver. A DNS answer can change between the check and the connection (a rebinding window of one lookup);
+`fetch` resolves again, and closing that needs a custom dispatcher, which is a dependency the plan rules out.
+
+**Proven.** `server/test/alert-notifications.test.ts`:
+- the address rules refuse http, IP literals, user info, `.local` and `.internal` names, and every private, loopback, link-local,
+  carrier-grade NAT and multicast address, IPv4 and IPv6, including IPv4-mapped forms;
+- the API stores the address sealed, never returns or audits it, refuses a step-up code issued for another address, refuses Tier 2,
+  and refuses a duplicate name;
+- the scan groups by site, filters by client, skips demo cabinets, waits out the 30-second lag, and cuts a 24-cabinet site to 20 lines
+  and "and 4 more";
+- the digest counts by title, goes once a day, and not at all on a day with nothing;
+- each kind's body, with hostile alert text (`<!channel>`, markup, quotes), renders as plain text, and the signature verifies;
+- failures back off, raise `ops_notify` at the third, give up at the eighth, and a success closes the alert; a route whose host now
+  resolves to a private address is refused without a connection;
+- removing a route gives up its waiting messages and closes its alert; old deliveries are pruned after 30 days.
+
+---
+
 ## D194. Each scheduled job and each nightly backup records how it ended, and System health alerts on a late job or a missing off-server copy (2026-12-07)
 
 **Decision.** Plan PR 6. Each scheduled job (the minute job, replacement re-apply, operations checks, the hourly and nightly jobs, error

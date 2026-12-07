@@ -1,0 +1,10 @@
+{
+  "name": "Plain HTTP",
+  "kind": "generic",
+  "url": "http://alerts.example.com/hook",
+  "clientId": null,
+  "cabinetAlerts": true,
+  "digest": false,
+  "systemHealth": false,
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}
