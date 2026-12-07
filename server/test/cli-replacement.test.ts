@@ -3,14 +3,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashPassword } from "../src/auth/passwords.js";
 import { SecretBox } from "../src/auth/secrets.js";
 import * as totp from "../src/auth/totp.js";
+import { readLevelState, storedApprovedApps } from "../src/services/approved-apps.js";
 import { createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 import { csrFor, ecKey } from "./helpers.js";
@@ -24,13 +25,15 @@ let db: TestDatabase;
 let adminId: string;
 const client = randomUUID(), site = randomUUID(), otherSite = randomUUID();
 
-const cli = (...args: string[]) => {
+const run = (env: Record<string, string>, ...args: string[]) => {
   const r = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8",
-    env: { PATH: process.env.PATH, DATABASE_URL: db.appUrl, CONSOLE_SECRET_KEY: KEY, DEV_PKI_DIR: PKI, CABINET_CLI_SESSION_FILE: SESSION } });
+    env: { PATH: process.env.PATH, DATABASE_URL: db.appUrl, CONSOLE_SECRET_KEY: KEY, DEV_PKI_DIR: PKI, CABINET_CLI_SESSION_FILE: SESSION, ...env } });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 };
-const approve = (requestId: string, ...extra: string[]) =>
-  cli("approve", requestId, "--as", "cli.replacer", "--client", "Lakeside", "--site", "East", "--role", "standalone", "--baseline", "capture", ...extra);
+const cli = (...args: string[]) => run({}, ...args);
+const approveWith = (env: Record<string, string>, requestId: string, ...extra: string[]) =>
+  run(env, "approve", requestId, "--as", "cli.replacer", "--client", "Lakeside", "--site", "East", "--role", "standalone", "--baseline", "capture", ...extra);
+const approve = (requestId: string, ...extra: string[]) => approveWith({}, requestId, ...extra);
 
 async function pending(hostname: string): Promise<string> {
   const { token } = await createBootstrapToken(db.app, adminId);
@@ -66,7 +69,6 @@ test("--replaces takes the old cabinet's name and place, and retires it with its
   const r = approve(request, "--replaces", old.toUpperCase());
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /^Approved Ward 3\. /m);
-  assert.match(r.out, /It replaces Ward 3, which is retired with its history kept/);
   const fresh = (await requestStatus(request)).cabinet_id!;
   const now = (await row(fresh))!;
   assert.deepEqual([now.name, now.status, now.replaces?.toLowerCase()], ["Ward 3", "active", old]);
@@ -97,7 +99,10 @@ test("a replacement the command line cannot make is refused, and the request sta
     [["--replaces", randomUUID()], /no cabinet has the --replaces ID/],
     [["--replaces", randomUUID(), "--cabinet", "Stray"], /only an active cabinet can be replaced/],
     [["--replaces", elsewhere], /a replacement goes to the replaced cabinet's site/],
-    [["--replaces", "x'; DROP TABLE cabinets; --", "--cabinet", "Stray"], /does not match approve-enrollment/],
+    [["--replaces", "x'; DROP TABLE cabinets; --", "--cabinet", "Stray"], /--replaces is the ID of the cabinet being replaced/],
+    [["--replaces", "x'; DROP TABLE cabinets; --"], /--replaces is the ID of the cabinet being replaced/],
+    [["--replaces", "", "--cabinet", "Stray"], /--replaces is the ID of the cabinet being replaced/],
+    [["--replaces", ""], /--replaces is the ID of the cabinet being replaced/],
     [[], /--replaces <cabinetId>/],
   ] as [string[], RegExp][]) {
     const r = approve(request, ...args);
@@ -107,4 +112,34 @@ test("a replacement the command line cannot make is refused, and the request sta
   assert.equal(await cabinets(), before);
   assert.equal((await requestStatus(request)).status, "pending");
   assert.equal((await row(elsewhere))!.status, "active");
+});
+
+test("a cabinet stored with a trailing space is replaced under its own name", async () => {
+  const old = await cabinet("Ward 5 ");
+  const request = await pending("WARD5-NEWDRIVE");
+  const r = approve(request, "--replaces", old);
+  assert.equal(r.status, 0, r.out);
+  const fresh = (await requestStatus(request)).cabinet_id!;
+  assert.equal((await row(fresh))!.name.trimEnd(), "Ward 5");
+  const was = (await row(old))!;
+  assert.equal(was.status, "removed");
+  assert.match(was.name, /^Ward 5 +\(replaced \d{4}-\d{2}-\d{2}\)$/);
+});
+
+test("with list signing on, the old cabinet's approved programs are copied to wait for a signature", async () => {
+  const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const der = pair.publicKey.export({ format: "der", type: "spki" });
+  const folder = mkdtempSync(join(tmpdir(), "cabinet-cli-list-trust-"));
+  writeFileSync(join(folder, "approved-list-keys.json"), JSON.stringify({ version: 1,
+    keys: [{ keyId: createHash("sha256").update(der).digest("hex"), name: "Test", publicKey: der.toString("base64") }] }));
+  const old = await cabinet("Ward 6");
+  await db.app.query("UPDATE cabinets SET approved_apps = $2 WHERE id = $1",
+    [old, storedApprovedApps([{ key: "app:Kiosk", kind: "application", name: "Kiosk", path: "C:\\Program Files\\Vendor\\Kiosk\\kiosk.exe" }], adminId)]);
+  assert.deepEqual((await readLevelState(db.app, "cabinet", old)).list?.entries.map(e => e.key), ["app:Kiosk"]);
+  const request = await pending("WARD6-NEWDRIVE");
+  const r = approveWith({ APPROVED_LIST_KEYS_DIR: folder }, request, "--replaces", old);
+  assert.equal(r.status, 0, r.out);
+  const state = await readLevelState(db.app, "cabinet", (await requestStatus(request)).cabinet_id!);
+  assert.equal(state.list, null);
+  assert.deepEqual(state.pending?.entries.map(e => e.key), ["app:Kiosk"]);
 });

@@ -60,21 +60,25 @@ test("a reinstalled cabinet is approved as the one it replaces, and the two page
     assert.equal(await card.getByLabel("Cabinet name").inputValue(), "Ward 3 east");
     await replaces.selectOption({ label: options[1]! });
     assert.equal(await card.getByLabel("Cabinet name").inputValue(), "Ward 3");
+    await card.getByRole("button", { name: "Use the new PC's name, WARD3-NEWDRIVE" }).click();
     await card.getByLabel("Capture this cabinet's configuration as the site baseline draft").check();
     await card.getByRole("button", { name: "Approve" }).click();
     await page.getByRole("dialog").getByText(/It replaces Ward 3: the old cabinet is retired with its history kept/).waitFor();
     await c.confirmWithCode(page);
-    await card.getByText(/Approved\. Ward 3 will come online within a minute\. Ward 3 is retired\./).waitFor();
+    await card.getByText(/Approved\. WARD3-NEWDRIVE will come online within a minute\. Ward 3 is retired\./).waitFor();
 
-    const fresh = (await c.db.app.query<{ id: string }>("SELECT id FROM cabinets WHERE replaces_cabinet_id = $1", [old])).rows[0]!.id;
+    const fresh = (await c.db.app.query<{ id: string; name: string }>("SELECT id, name FROM cabinets WHERE replaces_cabinet_id = $1", [old])).rows[0]!;
+    assert.equal(fresh.name, "WARD3-NEWDRIVE");
+    assert.deepEqual({ ...(await c.db.app.query<{ name: string; status: string }>("SELECT name, status FROM cabinets WHERE id = $1", [old])).rows[0] },
+      { name: "Ward 3", status: "removed" });
     await page.goto(`${c.origin}/cabinets/${old}`);
     const note = page.getByRole("note").filter({ hasText: "This cabinet was replaced by" });
-    await note.getByRole("link", { name: "Ward 3" }).click();
-    await page.waitForURL(new RegExp(`/cabinets/${fresh}$`, "i"));
-    await page.getByRole("heading", { name: "Ward 3", level: 1 }).waitFor();
-    await page.getByRole("link", { name: /^Ward 3 \(replaced \d{4}-\d{2}-\d{2}\)$/ }).waitFor();
+    await note.getByRole("link", { name: "WARD3-NEWDRIVE" }).click();
+    await page.waitForURL(new RegExp(`/cabinets/${fresh.id}$`, "i"));
+    await page.getByRole("heading", { name: "WARD3-NEWDRIVE", level: 1 }).waitFor();
+    await page.getByRole("link", { name: "Ward 3", exact: true }).waitFor();
     // What will be put back once the new agent reports (no agent runs here, so it waits).
-    await page.getByRole("region", { name: /^Settings put back from Ward 3 \(replaced/ }).getByText(/Waiting for this cabinet to report/).waitFor();
+    await page.getByRole("region", { name: "Settings put back from Ward 3" }).getByText(/Waiting for this cabinet to report/).waitFor();
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

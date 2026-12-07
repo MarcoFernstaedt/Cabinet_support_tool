@@ -20,6 +20,7 @@ import { formatHealth, healthSummary } from "./services/ops-health.js";
 import { listCabinets, revokeCabinet } from "./services/cabinets.js";
 import { commandRecord } from "./services/commands.js";
 import { issueFromConsole, ROLE_RANK as RANKS, type Role } from "./services/console-commands.js";
+import { ListSigningKeys } from "./services/approved-list-signing.js";
 import { approveEnrollment, createBootstrapToken, pendingRequests, rejectEnrollment } from "./services/enrollment.js";
 import { Refused } from "./services/errors.js";
 import { issuingKey } from "./runtime.js";
@@ -351,23 +352,30 @@ async function main(argv: string[]): Promise<void> {
       case "approve": {
         const role = values.role;
         const decision = values.baseline;
-        if (!rest[0] || !values.client || !values.site || !(values.cabinet || values.replaces) || !(role === "sync" || role === "satellite" || role === "standalone") || !decision)
+        const replaces = values.replaces;
+        if (!rest[0] || !values.client || !values.site || !(values.cabinet || replaces !== undefined) || !(role === "sync" || role === "satellite" || role === "standalone") || !decision)
           throw new Refused("usage", 2, USAGE);
-        // A replacement takes the old cabinet's name unless --cabinet gives another, as the console fills it in. The id is checked by the
-        // contract below; a cabinet that cannot be replaced is refused by the approval itself, before anything is written.
-        const replaced = values.replaces && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(values.replaces)
-          ? (await pool.query<{ name: string }>("SELECT name FROM cabinets WHERE id = $1", [values.replaces])).rows[0] : undefined;
-        if (values.replaces && !values.cabinet && !replaced) throw new Refused("not_found", 2, "no cabinet has the --replaces ID; give --cabinet, or check the ID with: cabinets");
+        if (replaces !== undefined && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(replaces))
+          throw new Refused("usage", 2, "--replaces is the ID of the cabinet being replaced; list them with: cabinets");
+        // A replacement takes the old cabinet's name unless --cabinet gives another, as the console fills it in. A cabinet that cannot be
+        // replaced is refused by the approval itself, before anything is written.
+        const oldName = values.cabinet ? undefined : (await pool.query<{ name: string }>("SELECT name FROM cabinets WHERE id = $1", [replaces])).rows[0]?.name;
+        if (!values.cabinet && oldName === undefined) throw new Refused("not_found", 2, "no cabinet has the --replaces ID; give --cabinet, or check the ID with: cabinets");
         // Checked against the same contract as the console's approval, so the command line cannot approve what the console could not. It runs
         // on the server with the operator's own database access and no step-up, so the token is a placeholder the contract needs and nothing consumes.
-        const body = consoleBodies.approve.parse({ client: values.client, site: values.site, cabinet: values.cabinet ?? replaced!.name, role,
-          ...(values.replaces ? { replacesCabinetId: values.replaces } : {}),
+        const body = consoleBodies.approve.parse({ client: values.client, site: values.site, cabinet: values.cabinet ?? oldName, role,
+          ...(replaces !== undefined ? { replacesCabinetId: replaces } : {}),
           baseline: decision === "inherited" || decision === "capture" ? { use: decision } : { use: "attach", versionId: decision }, stepUpToken: "c".repeat(43) });
+        // The approved-programs signing keys the console's approval uses, so a copied list waits for a signature here too.
         const r = await approveEnrollment(pool, await issuingKey(config), rest[0],
           { clientName: body.client, siteName: body.site, cabinetName: body.cabinet, role: body.role, baseline: body.baseline,
-            ...(body.replacesCabinetId ? { replacesCabinetId: body.replacesCabinetId.toLowerCase() } : {}) }, await authorize(values.as, "admin", values.code));
+            ...(body.replacesCabinetId ? { replacesCabinetId: body.replacesCabinetId.toLowerCase() } : {}) }, await authorize(values.as, "admin", values.code),
+          ListSigningKeys.fromFolder(config.approvedListKeysDir));
         console.log(`Approved ${body.cabinet}. Cabinet ${r.cabinetId}, certificate ${r.serial}. Baseline: ${r.baseline.decision}. The agent picks it up on its next enrollment poll.`);
-        if (r.replacement) console.log(`It replaces ${replaced?.name ?? body.replacesCabinetId}, which is retired with its history kept; its settings are put back once the new agent reports.`);
+        if (r.replacement) {
+          console.log(`It replaces ${oldName ?? `cabinet ${r.replacement.replaces}`}, which is retired with its history kept; its settings are put back once the new agent reports.`);
+          if (r.replacement.copied.approvedApps === "waiting") console.log("Its approved programs were copied and wait for an Admin's signature before they are in force.");
+        }
         return;
       }
       case "reject":

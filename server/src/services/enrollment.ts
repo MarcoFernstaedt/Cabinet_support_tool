@@ -244,7 +244,7 @@ export async function approveEnrollment(pool: Pool, key: IssuingKey, requestId: 
 
     const cabinetId = randomUUID();
     // A replacement that takes the old cabinet's name frees it first (the old record keeps its history under "<name> (replaced <date>)").
-    if (old && old.name.toLowerCase() === approval.cabinetName.trim().toLowerCase()) await freeName(c, old);
+    if (old && old.name.trim().toLowerCase() === approval.cabinetName.trim().toLowerCase()) await freeName(c, old);
     // A cabinet name is unique within its site (removed cabinets keep theirs): cabinets.ts, the table's owner, checks it in the insert
     // itself (D128), so of two approvals at the same moment one inserts and the other is refused.
     // A replacement starts with the old cabinet's own settings; an Admin-set sync address carries over (a reported one comes from the new report).
