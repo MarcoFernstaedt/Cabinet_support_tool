@@ -364,8 +364,9 @@ Every command honours the abilities (1.1) and approvals (1.2).
 ### 5.4 Kept settings
 
 - The agent itself puts a kept service back within seconds, even offline from the server (the broker already has
-  its own recovery timer). The server records each correction. Repeated corrections raise an alert naming the
-  service, the cabinet and what keeps changing it.
+  its own recovery timer). The server records each correction. Only a put-back that fails (Windows refuses it, or
+  it still reads back wrong) raises an alert, naming the standard and the cabinet; it closes when the standard holds
+  again (owner's decision, 2026-12-07).
 - **What is new is that enforcement becomes role-dependent, and a role can change.** The agent holds a
   signed policy record with the role and the revision it came from, and acknowledges the revision it has
   applied. The record is not enforced for *changes* after a stated age; put-backs continue, because a stopped
@@ -379,9 +380,14 @@ Every command honours the abilities (1.1) and approvals (1.2).
 > observe-only — no network standard is ever enforced.** The policy is **Admin-signed, not server-signed** (reusing the approved-list
 > pattern, so no signing key ever lives on the server; a server-held key would let a server compromise mint privileged auto-actions on
 > clinical cabinets). Built in two PRs: **PR 4 (done)** is the server-side desired-state foundation — the resolver, the per-scope
-> mode surface, the content-hash revision, the Standards read view, tests and docs, with no agent change; **PR 5** adds the agent half
-> tested on a real Windows machine — the broker generalising its put-back to these categories, the heartbeat delivery of the
-> Admin-signed policy, the revision acknowledgement, the handover hold, and the repeated-correction alert.
+> mode surface, the content-hash revision, the Standards read view, tests and docs, with no agent change; **PR 5 (done)** adds the
+> agent half the owner tests on a real Windows machine — the server assembling and batch-signing each cabinet's Admin-signed policy
+> and delivering it in the heartbeat (version-gated to agents from 0.4.0), the broker verifying it against the compiled-in
+> list-signing keys and putting back the kept-disabled services, the firewall policy and USB selective-suspend-off (keeping services
+> running stays the existing service watcher's job), enforcing from the last signed document even while the server is unreachable,
+> acknowledging the held revision in the heartbeat, and the server recording each correction and raising an alert only when a
+> put-back fails. **The handover hold is deferred to a follow-up (PR 5b):** the old/new-agent durable-hold mechanics are still underspecified,
+> so PR 5 ships the testable core without it.
 
 Safeguards:
 - never disable a service on a cabinet the server or the agent records as a sync cabinet;

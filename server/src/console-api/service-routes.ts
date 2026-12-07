@@ -13,7 +13,10 @@ import { serviceEntryChecks } from "../services/approved-apps-match.js";
 import { ListSigningKeys } from "../services/approved-list-signing.js";
 import { clientScanner, setClientScanner } from "../services/client-scanner.js";
 import { setWatched, watchLevels, type WatchLevel } from "../services/watched-services.js";
-import { disabledFleet, disabledForScope, disabledLevels, setDisabled, type DisableLevel } from "../services/disabled-services.js";
+import { disabledFleet, disabledForScope, disabledLevels, disabledRole, setDisabled, setDisabledRole, type DisableLevel } from "../services/disabled-services.js";
+import { enforcementPolicy } from "../services/enforcement.js";
+import { assembleEnforcement, discardPendingEnforcement, enforcementPendingCount, enforcementSigningStatus, enforcementToSign, signEnforcement, type AssembleTarget } from "../services/enforcement-signing.js";
+import { cabinetCorrections } from "../services/enforcement-corrections.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
@@ -125,6 +128,20 @@ export async function serviceRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     return { ok: true };
   });
 
+  // The role-level kept-disabled list (services.disabled.role.<role>): the fleet-wide-but-role-scoped default, Admin only. The role name
+  // is validated in the service (sync, satellite or standalone); anything else is a 404 on read, a 400 on write.
+  app.get<{ Params: { role: string } }>("/api/admin/disabled-services/role/:role", async request => {
+    await o.guards.role(request, "tier1");
+    return disabledRole(o.pool, request.params.role);
+  });
+
+  app.put<{ Params: { role: string } }>("/api/admin/disabled-services/role/:role", async request => {
+    const u = await o.guards.role(request, "admin");
+    const b = consoleBodies.disabledServices.parse(request.body);
+    await setDisabledRole(o.pool, u.userId, request.params.role, b.names ?? null);
+    return { ok: true };
+  });
+
   // ---- Approved applications (docs/spec/13-roadmap.md: process.end and app.restart with a per-client allowlist). -------------
   // What this cabinet may be asked to control: the programs an owner approves, with the exact executable path written by the
   // owner. Admin only, and the step-up token is bound to the exact entries.
@@ -220,5 +237,48 @@ export async function serviceRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     const scope = id(request);
     await setApprovedApps(o.pool, u, "cabinet", scope, b.entries ?? null, b.stepUpToken, appsConfirmed(b, "cabinet", scope), signing);
     return cabinetApps(scope);
+  });
+
+  // The enforcement-policy signing flow (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"): the server stamps each changed
+  // cabinet's exact bytes (assemble), an Admin signs the batch on their own computer and uploads each signature, and a verified
+  // signature puts the policy in force. The policy a cabinet holds is per-cabinet and Admin-signed, not server-signed, so a hijacked
+  // server cannot mint a privileged auto-action. Reuses the same list-signing keys as the approved list.
+  app.post("/api/admin/enforcement/assemble", async request => {
+    const u = await o.guards.role(request, "admin");
+    const b = consoleBodies.enforcementAssemble.parse(request.body);
+    if (b.level !== "fleet" && !b.id) throw new Refused("invalid_request", 400, `the ${b.level} id is required`);
+    const target: AssembleTarget = b.level === "fleet" ? { level: "fleet" } : { level: b.level, id: b.id! };
+    return assembleEnforcement(o.pool, u, target);
+  });
+
+  app.get("/api/admin/enforcement/to-sign", async request => {
+    await o.guards.role(request, "admin");
+    const limit = Number((request.query as { limit?: string } | undefined)?.limit);
+    const policies = await enforcementToSign(o.pool, Number.isFinite(limit) && limit > 0 ? limit : undefined);
+    return { policies, pending: await enforcementPendingCount(o.pool), ...signingState };
+  });
+
+  // A cabinet's enforcement surface in one read: the resolved desired-state policy (every enforceable standard with its desired value,
+  // source and mode), the signing status (which revision is signed, pending, acked and current), and the recorded corrections. Any
+  // signed-in role may read it; changing a mode or signing is gated on its own route.
+  app.get("/api/cabinets/:id/enforcement", async request => {
+    await o.guards.role(request, "tier1");
+    const cabinetId = id(request);
+    return { ...(await enforcementPolicy(o.pool, cabinetId)), ...(await enforcementSigningStatus(o.pool, cabinetId)),
+      corrections: await cabinetCorrections(o.pool, cabinetId), ...signingState };
+  });
+
+  app.post("/api/cabinets/:id/enforcement/signature", async request => {
+    const u = await o.guards.role(request, "admin");
+    const b = consoleBodies.enforcementSign.parse(request.body);
+    const scope = id(request);
+    if (b.cabinetId.toLowerCase() !== scope) throw new Refused("invalid_request", 400, "the body names another cabinet than the address");
+    return signEnforcement(o.pool, u, scope, b.revision, b.signature, signing);
+  });
+
+  app.post("/api/cabinets/:id/enforcement/discard", async request => {
+    const u = await o.guards.role(request, "admin");
+    await discardPendingEnforcement(o.pool, u, id(request));
+    return { ok: true };
   });
 }

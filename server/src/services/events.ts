@@ -3,6 +3,7 @@
 import { CRASH_ISSUES, syncCrashIncident } from "./crash-incidents.js";
 import { checkFleetSoon } from "./fleet-patterns.js";
 import { raiseSecurityAlert } from "./security.js";
+import { recordEnforcementCorrection } from "./enforcement-corrections.js";
 import type { Event, EventBatch } from "../contracts.js";
 import { audit, isUniqueViolation, safeJson, transaction, type Pool, type Queryable } from "../db/db.js";
 import { checkRetentionCutoff, inBatches, RETENTION_BATCH, type BatchOptions } from "../db/batches.js";
@@ -72,6 +73,8 @@ export async function storeEvents(pool: Pool, cabinetId: string, batch: EventBat
           detail: { eventId: e.eventId, check, message: e.detail?.message ?? null, fields: e.detail?.fields ?? {} } });
       // The firewall history is commands.ts's (D84).
       if (e.kind === "firewall_changed") await recordFirewallEvent(c, cabinetId, e);
+      // A broker correction or failure (it put an enforced setting back, or could not): recorded, and a failure raises an alert.
+      if (e.kind === "enforcement") await recordEnforcementCorrection(c, cabinetId, e);
     }
     const processed = await processBatch(c, cabinetId, stored, inserted[0]?.version ?? null);
     await linkEventsToAlerts(c, cabinetId, processed.links);

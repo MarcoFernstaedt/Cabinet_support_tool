@@ -11,6 +11,8 @@ import type {
   WatchedServices,
   DisabledServices,
   EnforcementMode,
+  EnforcementSign,
+  EnforcementAssemble,
   DrawerAddresses,
   ApprovedApps,
   ApprovedListSign,
@@ -99,6 +101,8 @@ import type {
   ApprovedList,
   ApprovedListKeys,
   ApprovedListSignature,
+  EnforcementPolicy,
+  EnforcementPolicySignature,
   UpgradeManifest,
   UpgradeSignature,
   UpgradeStatus,
@@ -207,6 +211,12 @@ export const approvedListFiles = {
   keys: validator<ApprovedListKeys>("approved-list-keys", ref("agent/approved-list-keys.schema.json")),
 } as const;
 
+/** The signed enforcement policy (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"), checked against the same list-signing keys as the approved list. */
+export const enforcementPolicyFiles = {
+  document: validator<EnforcementPolicy>("enforcement-policy", ref("agent/enforcement-policy.schema.json")),
+  signature: validator<EnforcementPolicySignature>("enforcement-policy-signature", ref("agent/enforcement-policy-signature.schema.json")),
+} as const;
+
 /** Diagnostic modules (docs/spec/18-built-designs.md §2): server data, checked again by server/src/diagnose/module.ts. */
 export const diagnosticFiles = {
   module: validator<DiagnosticModule>("diagnostic module", ref("diagnostics/module.schema.json")),
@@ -237,6 +247,8 @@ export const consoleBodies = {
   watchedServices: validator<WatchedServices>("watched-services", consoleBody("watched-services")),
   disabledServices: validator<DisabledServices>("disabled-services", consoleBody("disabled-services")),
   enforcementMode: validator<EnforcementMode>("enforcement-mode", consoleBody("enforcement-mode")),
+  enforcementSign: validator<EnforcementSign>("enforcement-sign", consoleBody("enforcement-sign")),
+  enforcementAssemble: validator<EnforcementAssemble>("enforcement-assemble", consoleBody("enforcement-assemble")),
   drawerAddresses: validator<DrawerAddresses>("drawer-addresses", consoleBody("drawer-addresses")),
   approvedApps: validator<ApprovedApps>("approved-apps", consoleBody("approved-apps")),
   approvedListSign: validator<ApprovedListSign>("approved-list-sign", consoleBody("approved-list-sign")),

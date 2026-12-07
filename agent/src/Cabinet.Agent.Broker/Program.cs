@@ -10,6 +10,7 @@ using Cabinet.Agent.Core.Upgrades;
 using Cabinet.Agent.Core.Writes;
 using Cabinet.Agent.Core.Monitoring;
 using Cabinet.Agent.Core.Services;
+using Cabinet.Agent.Core.Server;
 using Cabinet.Agent.Core.Clock;
 using Cabinet.Agent.Windows;
 
@@ -45,7 +46,8 @@ public sealed class BrokerService : ServiceBase
         PrepareFolders();
         TimeProvider clock = TimeProvider.System;
         var safetyNet = new SafetyNet(AgentPaths.SafetyNet, clock);
-        var writes = new BrokerWrites(new FirewallCom(), new NetworkControl(), safetyNet, new FirewallStore(AgentPaths.BrokerFirewall), clock, _log.Write);
+        var firewall = new FirewallCom();
+        var writes = new BrokerWrites(firewall, new NetworkControl(), safetyNet, new FirewallStore(AgentPaths.BrokerFirewall), clock, _log.Write);
         var packages = new PackageInstaller(AgentPaths.Downloads, AgentPaths.Staging, TrustList.Compiled, new PackagePlatform(_log.Write), _log.Write);
         // Services (milestone 10): services.list, service.control, processes.list, and the watcher that keeps the watched services running.
         var servicePlatform = new WindowsServicePlatform();
@@ -61,6 +63,15 @@ public sealed class BrokerService : ServiceBase
         // The watcher also asks the list before it starts a watched service: watched but not approved is reported, not started.
         serviceWatcher.Approved = () => approved.Current;
         var serviceControl = new ServiceControl(servicePlatform, _log.Write) { Watcher = serviceWatcher, Approved = () => approved.Current };
+        // Enforcement put-back (§5.4): the broker reads the Admin-signed policy from the same heartbeat-answer file the approved list
+        // comes from, verifies it against the compiled-in list-signing keys, and holds the enforced standards even while the server is
+        // unreachable. The revision it holds and each correction it makes are written to the journal, which the network service reads.
+        Guid cabinetId = new IdentityStore(AgentPaths.State).LoadIdentity()?.CabinetId
+            ?? AgentConfigLoader.Load(AgentPaths.Config).CabinetId ?? Guid.Empty;
+        var enforcementPolicy = new EnforcementPolicyFile(Path.Combine(AgentPaths.State, "monitor-settings.json"), AgentPaths.EnforcementHeld, cabinetId, _log.Write, EnforcementPolicyTrust.Compiled);
+        var enforcementJournal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(AgentPaths.EnforcementJournal));
+        var enforcementWatcher = new EnforcementWatcher(servicePlatform, firewall, new WindowsUsbSuspend(), () => enforcementPolicy.Current, enforcementJournal,
+            () => AgentConfigLoader.Load(AgentPaths.Config).ReadOnlyMode, clock, _log.Write);
         // Time zone and clock (module 21): time.status, time.setZone, time.sync.
         var time = new TimeOperations(new WindowsTimePlatform(), _log.Write);
         // The support actions, with process.end put behind the approved list: ActionOperations registers it as it always
@@ -79,7 +90,8 @@ public sealed class BrokerService : ServiceBase
         // in the broker's own folder, so a compromised network process cannot get round them.
         var server = new BrokerPipeServer(new BrokerRequestHandler(registry, confirm: safetyNet.Confirm, upgrade: upgrades.Start, watcher: serviceWatcher,
             readOnly: () => AgentConfigLoader.Load(AgentPaths.Config).ReadOnlyMode, writeLimit: new RateLimiter(Path.Combine(AgentPaths.Broker, "broker-writes.log"), clock), clock: clock), _log.Write);
-        _serving = Task.WhenAll(server.RunAsync(_stop.Token), UpkeepAsync(writes, _stop.Token), WatchAsync(serviceWatcher, _stop.Token));
+        _serving = Task.WhenAll(server.RunAsync(_stop.Token), UpkeepAsync(writes, _stop.Token), WatchAsync(serviceWatcher, _stop.Token),
+            EnforceAsync(enforcementWatcher, _stop.Token));
         _serving.ContinueWith(t => _log.Write($"The broker pipe stopped ({t.Exception?.InnerException?.GetType().Name ?? "stopped"})."), TaskScheduler.Default);
         _log.Write($"Broker {SystemOperations.AgentVersion} started; pipe admits only NT SERVICE\\{ServiceNames.Network}.");
     }
@@ -103,6 +115,17 @@ public sealed class BrokerService : ServiceBase
             try { watcher.Tick(); }
             catch (Exception e) { _log.Write($"Service watcher: {e.GetType().Name}."); }
             try { await Task.Delay(ServiceWatcher.CheckEvery, token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+        }
+    }
+
+    /// <summary>The enforcement watcher (§5.4): every 30 seconds, and once at start-up, puts back any enforced standard that has drifted.</summary>
+    private async Task EnforceAsync(EnforcementWatcher watcher, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try { watcher.Tick(); }
+            catch (Exception e) { _log.Write($"Enforcement watcher: {e.GetType().Name}."); }
+            try { await Task.Delay(EnforcementWatcher.CheckEvery, token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
         }
     }
 

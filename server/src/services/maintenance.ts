@@ -20,6 +20,7 @@ import { pruneOldHealthTransitions } from "./cabinet-health.js";
 import { pruneClosedIncidents } from "./incidents.js";
 import { pruneClosedApprovals } from "./approvals.js";
 import { pruneClosedActionRuns } from "./action-runs.js";
+import { CORRECTIONS_KEPT_DAYS, pruneOldEnforcementCorrections } from "./enforcement-corrections.js";
 import { forecastFleet } from "./disk-forecast.js";
 import { dropRolledUpHealthSamples } from "./cabinets.js";
 
@@ -189,8 +190,10 @@ export async function runRetention(pool: Pool, o: BatchOptions = RETENTION_BATCH
   const incidents = await pruneClosedIncidents(pool, cut(r.alertsDays), o);
   const approvals = await pruneClosedApprovals(pool, cut(r.jobsDays), o);
   const actionRuns = await pruneClosedActionRuns(pool, cut(r.jobsDays), o);
+  // The enforcement engine's corrections: only the last day is read; their history is in events (D185).
+  const enforcementCorrections = await pruneOldEnforcementCorrections(pool, cut(CORRECTIONS_KEPT_DAYS), o);
   const run = { events, eventsCleared, opsCounters, commandResults, alerts, firewallChanges, sessions, stepUpTokens, diagnoses, boots, jobs, healthRolledUp: samples.rolledUp,
-    notifications, configChanges, healthTransitions, incidents, approvals, actionRuns };
+    notifications, configChanges, healthTransitions, incidents, approvals, actionRuns, enforcementCorrections };
   await transaction(pool, c => audit(c, { actorKind: "system", actorId: "retention", action: "retention.run", outcome: "succeeded", details: { ...run, retention: r } }));
   // Counts for the System health page: that it ran, and how many rows it removed or cleared per table (numbers only).
   opsMeter.count("retention", "ok");

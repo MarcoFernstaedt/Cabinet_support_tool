@@ -62,6 +62,16 @@ test("null removes a level's override so the level above applies again", async (
   assert.deepEqual((await enforcementModes(db.app, p.cabinet))["firewall.policy"], { mode: DEFAULT_MODE, source: "default" });
 });
 
+test("kept-running services have no settable mode: setting one is refused at every level and the category stays on the default", async () => {
+  const p = await place();
+  for (const [level, id] of [["fleet", null], ["client", p.client], ["site", p.site], ["cabinet", p.cabinet]] as const)
+    await assert.rejects(() => setEnforcementMode(db.app, admin, "services.watched", "observe", level, id), (e: unknown) =>
+      e instanceof Refused && e.status === 400, `${level} should refuse a services.watched mode`);
+  // Even a mode row inserted straight into settings is ignored: the category is never resolved from an override.
+  await db.app.query("INSERT INTO settings ([key], [value], changed_by) VALUES ('enforcement.mode.services.watched', '\"observe\"', $1)", [admin]);
+  assert.deepEqual((await enforcementModes(db.app, p.cabinet))["services.watched"], { mode: DEFAULT_MODE, source: "default" });
+});
+
 test("the resolved policy carries every enforceable standard with its desired value and mode, network observe-only, and a stable revision", async () => {
   const p = await place();
   await setDisabled(db.app, admin, "cabinet", p.cabinet, ["Fax", "RemoteRegistry"]);

@@ -31,6 +31,7 @@ import { raiseSecurityAlert } from "../services/security.js";
 import { noteError, noteResponse, opsMeter, routeOf } from "../services/ops-meter.js";
 import { releaseForAgent, releasePackageForAgent, type ReleaseStore } from "../services/releases.js";
 import { knowsSignedList } from "../services/approved-list-signing.js";
+import { knowsEnforcement } from "../services/enforcement-document.js";
 import { knowsScannerWatch } from "../services/client-scanner.js";
 import { anyRolloutRunning, offerFor, recordUpgradeStatus } from "../services/rollouts.js";
 import { PacingCache } from "../services/settings.js";
@@ -663,7 +664,7 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
       const cabinetId = request.cabinet!.id;
       const heartbeat = envelopes.heartbeat.parse(request.body);
       // One round trip records it (and its load sample) and reads the scanner, watched-services and approved-applications settings the answer carries.
-      const { wasOffline, firewallChanged, timeCheck, scannerIds, scannerUsed, watched, approved, approvedSigned } = await recordHeartbeat(o.pool, cabinetId, heartbeat);
+      const { wasOffline, firewallChanged, timeCheck, scannerIds, scannerUsed, watched, approved, approvedSigned, enforcementSigned } = await recordHeartbeat(o.pool, cabinetId, heartbeat);
       if (wasOffline) await resolveOfflineFor(o.pool, cabinetId);
       const capabilitiesWanted = await noteCapabilities(o.pool, cabinetId, heartbeat.agentVersion, heartbeat.capabilityDigest, heartbeat.capabilities);
       // Compared with its firewall policy only when the profiles changed (or were first reported).
@@ -683,6 +684,8 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
         // The signed list goes only to an agent that knows the field: the answer's contract is closed, so an older agent would refuse
         // the whole answer, and with it every setting and upgrade offer it carries.
         approvedApps: { entries: approved, ...(approvedSigned && knowsSignedList(heartbeat.agentVersion) ? { signed: approvedSigned } : {}) },
+        // The signed enforcement policy goes only to an agent from 0.4.0 on, for the same closed-contract reason as the signed list.
+        ...(enforcementSigned && knowsEnforcement(heartbeat.agentVersion) ? { enforcement: enforcementSigned } : {}),
         intervals: { heartbeatSeconds: p.heartbeatSeconds, pollSeconds: reportedPollSeconds(await holdMs()), eventsPaceMs },
         ...(upgrade ? { upgrade: { version: upgrade } } : {}), ...(capabilitiesWanted ? { capabilitiesWanted: true } : {}) });
     });

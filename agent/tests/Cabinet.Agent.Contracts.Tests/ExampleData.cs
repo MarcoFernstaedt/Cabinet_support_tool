@@ -71,6 +71,8 @@ public static class ExampleData
             "approved-list" => typeof(ApprovedListDocument),
             "approved-list-signature" => typeof(ApprovedListSignature),
             "approved-list-keys" => typeof(ApprovedListKeys),
+            "enforcement-policy" => typeof(EnforcementPolicyDocument),
+            "enforcement-policy-signature" => typeof(EnforcementPolicySignature),
             _ => throw new InvalidOperationException($"No C# type for {target}"),
         };
     }

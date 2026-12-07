@@ -6,6 +6,63 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D185. Enforcement engine, agent put-back: the broker verifies an Admin-signed per-cabinet policy and holds it, even offline, and acknowledges its revision (2026-12-06)
+
+**Decision.** PR 5 adds the agent half of the §5.4 enforcement engine on top of D184's server-side foundation. The server now
+**assembles each cabinet's policy document and batch-signs it** (pending → live: assemble stamps the exact bytes, an Admin downloads
+the to-sign batch, signs each on their own computer with the list-signing key, and uploads the signatures, which the server verifies
+and promotes), and **delivers the signed policy in the heartbeat answer, version-gated to agents from 0.4.0** (the answer contract is
+closed, so a new field only goes to an agent that parses it). The agent (bumped to **0.4.0**) carries:
+- `EnforcementPolicyTrust` — verifies the signature over the document's exact bytes against the **list-signing keys compiled into the
+  agent** (the same keys and ceremony as the approved list; no signing key ever lives on the server) before reading the document, and
+  rejects anything whose `product` is not `mashura-enforcement-policy`, so a signature can never be replayed across document kinds.
+- `EnforcementPolicyFile` — reads the signed policy from the persisted heartbeat answer (so the broker enforces from the **last signed
+  document even while the server is unreachable** — the offline hold) and resolves it to what is held, applying the Hold-only,
+  sync-cabinet (never a kept-disabled list on a sync cabinet) and conflict (a service both kept-running and kept-disabled is enforced
+  neither way) safeguards; a malformed desired value drops that one standard, not the whole policy.
+- `EnforcementWatcher` — the broker's 30-second put-back of **kept-disabled services** (start type Disabled, stopped), the **firewall
+  policy** (each profile on/off as the policy says, keeping its default actions), and **USB selective-suspend-off**. Keeping watched
+  services *running* stays the existing `ServiceWatcher`'s job; network is never enforced.
+- `EnforcementJournal` — the revision held and the corrections made, written by the broker and read by the network service (the same
+  one-way file channel as the firewall journal, since the broker never opens a socket). The network service **acknowledges the held
+  revision in the heartbeat** (so the console sees a cabinet lagging a newly signed policy) and turns each correction into an
+  `enforcement` event. Each put-back is read back, and the event says whether it held (`corrected`) or not (`failed`: Windows refused
+  it, or it still reads back wrong, as when a group policy wins). **Only a failure raises an alert** (owner's decision, 2026-12-07: a
+  setting the agent keeps putting back is the hold working); the alert is major and closes when the category is next corrected, never
+  by a correction older than the failure that opened it. 0055 replaces the repeated-correction alert 0054 added, closing any open under
+  the old meaning, and leaves 0054 unchanged. Each check decides **one outcome per category**, the worst of its standards (one
+  kept-disabled service failing is never hidden by another put back). A standard found held while its last record is a failure is
+  recorded as corrected, however it came back. A state that cannot be told yet (a stop still pending, USB suspend unreadable after the
+  write) records nothing, so nothing claims a standard is held that was not read as held; a stop pending past 2 minutes is a failure.
+  The broker puts a drifted standard back on every 30-second check, but the journal repeats **the same outcome for a category at most
+  once an hour**, while a change between corrected and failed is recorded at once, so the alert always follows the latest outcome and a
+  steady fight costs one row an hour per category. The server keeps `enforcement_corrections` for 7 days (only the last day is read; each one's history stays
+  in events) and the nightly retention run prunes it in audited batches. Read-only cabinets stay silent: nothing is put back or
+  reported there.
+
+**Why.** The owner chose genuine agent-side put-back (D184) and asked to test the agent on a real Windows machine. Admin-signing (not
+server-signing) keeps the agent's two-process, deny-by-default guarantee: a compromised server cannot mint privileged auto-actions
+(stopping services, reopening firewall profiles) on clinical cabinets, because the broker obeys only a document signed by a key the
+server never holds. The per-cabinet batch-signing unit was confirmed with the owner (`09-open-decisions.md`, option A).
+
+**What it is not.** The **handover hold** (holding during an old/new-agent handover) is still underspecified and is deferred to a
+follow-up (PR 5b); **capture-on-deploy** of a cabinet's network baseline stays PR 8. Keeping-running is not re-implemented here — the
+signed policy carries `services.watched` for completeness and server-side consistency, but the existing watcher actuates it. The one
+trusted check kept on the agent is the compiled-in refused list (its own services and remote-access services are never disabled,
+whatever a policy says); all other resolution is fixed in the signed document by the server.
+
+**Tested.** Agent Core tests cover the signature check (good document opens whole; wrong product, algorithm, key, signature, size and
+cross-document replay all refused), the held-policy resolution (Hold-only, observe not held, sync-cabinet drops kept-disabled,
+conflict dropped both ways, malformed desired dropped), the broker put-back with fakes (kept-disabled disabled+stopped then left
+alone, refused services never touched, firewall set once, USB forced only when readable and different, nothing held on a null
+revision, several categories each recorded), the journal (ordering and only-new corrections), and the network service turning each new
+correction into one event without resending. The whole agent solution compiles (`NUGET_CERT_REVOCATION_MODE=offline dotnet build`),
+Core and Contracts suites pass; firewall and USB runtime behaviour is proven on windows-latest CI and the owner's Windows testing. The
+server's assembly, signing flow, delivery and correction/alert recording have DB-backed tests. Full reasoning in
+`docs/spec/09-open-decisions.md` under "Enforcement engine (§5.4)".
+
+---
+
 ## D184. Enforcement engine, server-side foundation: a cabinet's enforceable standards resolved to a desired state with a per-category hold/observe mode (2026-12-05)
 
 **Decision.** The server now resolves, per cabinet, the standards the agent will be told to hold at their value — kept-running

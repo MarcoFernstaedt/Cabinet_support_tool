@@ -11,10 +11,9 @@
   ],
   "properties": {
     "category": {
-      "description": "Which enforceable standard. Network is deliberately not a value: no network standard is ever enforced.",
+      "description": "Which enforceable standard's mode to set. Network is deliberately not a value (no network standard is ever enforced), and neither is services.watched (kept-running services are held by the service watcher, not the broker, so they have no settable mode).",
       "type": "string",
       "enum": [
-        "services.watched",
         "services.disabled",
         "firewall.policy",
         "usb.suspendOff"
