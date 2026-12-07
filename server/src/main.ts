@@ -36,6 +36,7 @@ import { checkQuietLoops } from "./services/crashes.js";
 import { sweepCrashIncidents } from "./services/crash-incidents.js";
 import { sweepHealth } from "./services/cabinet-health.js";
 import { leased, takeLease } from "./services/job-lease.js";
+import { settleJobSteps } from "./services/job-runs.js";
 import { scheduleFleetRecovery } from "./services/fleet-jobs.js";
 import { startDueReapplies } from "./services/replacement-reapply.js";
 import { SshTransport } from "./services/ssh-transport.js";
@@ -149,24 +150,29 @@ if (runsJobs) {
   // One writer per job across server instances (F21.R1, decision-log D49): each job runs only while this instance holds its lease. A
   // lease outlasts the job's interval, so its holder keeps it; another instance takes it over once a holder stops renewing.
   const lease = (name: string, ms: number) => () => takeLease(jobs, name, ms);
+  // The steps run side by side; the run is recorded once all have settled, with the steps that failed (job-runs.ts, D194).
+  const step = (name: string, p: Promise<unknown>) => [name, p.catch(e => { failed(name)(e); throw e; })] as const;
   const everyMinute = leased(jobs, "jobs.minute", 150_000, () => {
-    checkOffline(jobs).catch(failed("offline alert check"));
-    checkSiteOutages(jobs).catch(failed("site outage check"));
-    // The same problem at many sites at once is one fleet alert with a report (D22).
-    sweepFleetPatterns(jobs).catch(failed("fleet pattern check"));
-    expireCommands(jobs).catch(failed("command expiry"));
-    sessionLifecycle.expire().catch(failed("session expiry"));
-    expireRules(jobs).catch(failed("rule expiry"));
-    checkRollouts(jobs).catch(failed("rollout check"));
-    checkActionRuns(jobs).catch(failed("action run check"));
-    sweepApprovals(jobs).catch(failed("approval sweep"));
-    checkQuietLoops(jobs).then(() => sweepCrashIncidents(jobs)).catch(failed("reboot loop and crash incident check"));
-    // Health against the baselines: contact can lapse, and come back, with no event to trigger a judgement.
-    sweepHealth(jobs).catch(failed("health sweep"));
+    const steps = [
+      step("offline alert check", checkOffline(jobs)),
+      step("site outage check", checkSiteOutages(jobs)),
+      // The same problem at many sites at once is one fleet alert with a report (D22).
+      step("fleet pattern check", sweepFleetPatterns(jobs)),
+      step("session expiry", sessionLifecycle.expire()),
+      step("command expiry", expireCommands(jobs)),
+      step("rule expiry", expireRules(jobs)),
+      step("rollout check", checkRollouts(jobs)),
+      step("action run check", checkActionRuns(jobs)),
+      step("approval sweep", sweepApprovals(jobs)),
+      step("reboot loop and crash incident check", checkQuietLoops(jobs).then(() => sweepCrashIncidents(jobs))),
+      // Health against the baselines: contact can lapse, and come back, with no event to trigger a judgement.
+      step("health sweep", sweepHealth(jobs)),
+    ];
     // Hourly: a new kind of blue screen on 2 or more cabinets is its own fleet pattern (F17, D52).
-    if (minutes % 60 === 0) clusterNewCrashKinds(jobs).catch(failed("new crash kind check"));
+    if (minutes % 60 === 0) steps.push(step("new crash kind check", clusterNewCrashKinds(jobs)));
     // Hourly: a security alert a week before an active cabinet's unrenewed certificate expires.
-    if (minutes++ % 60 === 0) checkExpiringCertificates(jobs).catch(failed("certificate expiry check"));
+    if (minutes++ % 60 === 0) steps.push(step("certificate expiry check", checkExpiringCertificates(jobs)));
+    void settleJobSteps(jobs, "minute", steps, logError);
   });
   const offlineJob = setInterval(() => { void everyMinute().catch(failed("minute jobs lease")); }, 60_000);
 
@@ -177,14 +183,15 @@ if (runsJobs) {
   // Fleet jobs that were running when the server stopped carry on where they left off.
   const stopFleetRecovery = scheduleFleetRecovery(jobs, undefined, message => logError(message));
   // A replacement's settings are put back once its new agent reports; one that was running when the server stopped carries on.
-  const reapply = leased(jobs, "jobs.reapply", 45_000, () => startDueReapplies(jobs, undefined, message => logError(message)));
+  const reapply = leased(jobs, "jobs.reapply", 45_000, () => settleJobSteps(jobs, "reapply",
+    [step("replacement re-apply", startDueReapplies(jobs, undefined, message => logError(message)))], logError));
   const reapplyJob = setInterval(() => { void reapply().catch(failed("replacement re-apply")); }, 15_000);
 
   // The daily audit chain check (a break raises a security alert) and retention.
   const stopDaily = scheduleDailyJobs(jobs, message => logError(message), { at: config.maintenanceAt,
     runIf: job => takeLease(jobs, `jobs.${job}`, job === "daily" ? 6 * 3_600_000 : 2 * 3_600_000) });
   // Database size, free disk, backup age and CA expiry: one open operations alert per kind, shown in the console (no outbound notification).
-  const stopOpsChecks = scheduleOpsChecks(jobs, message => logError(message), { caCertificatePem: key.certificatePem }, 600_000, lease("jobs.ops-checks", 1_500_000));
+  const stopOpsChecks = scheduleOpsChecks(jobs, message => logError(message), { caCertificatePem: key.certificatePem, production: config.agentSetup.production === true }, 600_000, lease("jobs.ops-checks", 1_500_000));
   const stopTrends = scheduleTroubleshootingJobs(jobs, message => logError(message), { at: config.maintenanceAt, runIf: lease("jobs.error-trends", 6 * 3_600_000) });
   stopServices = () => { clearInterval(offlineJob); clearInterval(reapplyJob); stopFleetRecovery(); demo.stop(); stopDaily(); stopOpsChecks(); stopTrends(); };
 }
