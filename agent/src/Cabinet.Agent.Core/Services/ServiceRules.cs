@@ -49,7 +49,7 @@ public static class ServiceRules
     /// </summary>
     internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
-    private static readonly Regex Name = new("^[A-Za-z0-9_.$-](?:[A-Za-z0-9_.$ -]{0,78}[A-Za-z0-9_.$-])?$", RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex Name = new(@"^[A-Za-z0-9_.$-](?:[A-Za-z0-9_.$ -]{0,78}[A-Za-z0-9_.$-])?\z", RegexOptions.CultureInvariant, MatchTimeout);
 
     /// <summary>
     /// Whether <paramref name="value"/> matches an input pattern. A match that runs out of time answers false: the value is refused

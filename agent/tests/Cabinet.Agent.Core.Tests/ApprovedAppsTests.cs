@@ -116,6 +116,21 @@ public class ApprovedAppsTests
     }
 
     [Fact]
+    public void A_name_path_or_service_ending_in_a_line_feed_or_a_path_climbing_from_the_root_is_dropped()
+    {
+        ApprovedAppEntry[] entries =
+        [
+            ApprovedLists.Entry(name: "Biometric scanner\n"),
+            ApprovedLists.Entry(path: ApprovedLists.Dispenser + "\n"),
+            ApprovedLists.Entry(serviceName: "BioScanSvc\n"),
+            ApprovedLists.Entry(path: @"C:\..\Windows\System32\cmd.exe"),
+            ApprovedLists.Entry(path: @"C:\.\tool.exe"),
+        ];
+        Assert.Empty(new ApprovedApps(entries).Entries);
+        Assert.Single(new ApprovedApps([ApprovedLists.Entry(path: @"C:\Tools\v1..2\..tool.exe")]).Entries);
+    }
+
+    [Fact]
     public void Megabyte_long_fields_are_dropped_without_reaching_the_match_limit()
     {
         string huge = new('a', 1 << 20);

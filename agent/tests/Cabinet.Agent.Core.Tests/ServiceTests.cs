@@ -83,6 +83,12 @@ public class ServiceRuleTests
     [Fact]
     public void Service_names_over_80_characters_are_refused() => Assert.False(ServiceRules.IsValidName(new string('a', 81)));
 
+    [Theory]
+    [InlineData("BioScanSvc\n")]
+    [InlineData("BioScanSvc\r\n")]
+    [InlineData("\nBioScanSvc")]
+    public void A_service_name_with_a_line_break_at_either_end_is_refused(string name) => Assert.False(ServiceRules.IsValidName(name));
+
     [Fact]
     public void A_match_that_runs_out_of_time_is_a_refused_value_not_an_exception()
     {

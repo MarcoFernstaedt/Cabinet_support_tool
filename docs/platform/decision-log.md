@@ -6,6 +6,36 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D190. Input patterns end at the end of the text, and a path's "no . or .. step" check covers the root (2026-12-07)
+
+**Decision.** The agent's service name pattern (`ServiceRules`) and the approved list's name and program path patterns
+(`ApprovedApps`) end with `\z` instead of `$`. The "no `.` or `..` step" lookahead in the program path pattern, and in the
+contract's `windowsProgramPath` and the `disk.folders` and `files.list` path patterns (and the console's copy of the program path
+rule), now starts at the beginning of the path, so it also sees the backslash after the drive.
+
+**Why.** Found in the owner's review of #389, both checked against the real classes. .NET's `$` also matches before a final line
+feed, so `BioScanSvc` followed by a line feed passed the agent's re-check of a service name, where the contract's ECMA-262 `$`
+refuses it: the re-check was looser than the rule it repeats. The lookahead began after `C:\`, where neither its `^` (not the start
+of the text) nor a backslash comes before the first step, so `C:\..\tool.exe` was a valid program path in the contract and on the
+agent, and `C:\..\Windows` a valid folder for `disk.folders` and `files.list`. The agent's own folder check
+(`FilesListing.Canonical`) already refused a `..` step, so no listing escaped; the contract now refuses it first, as it was meant to.
+
+**Considered.** *Leaving the contract alone, fixing the agent only.* Rejected: the console and the server validate against the
+contract, so an approved list or a firewall rule naming `C:\..\` could still be saved and signed.
+
+**Costs.** None for a well-formed value: a file or folder whose name merely contains dots (`v1..2`, `..tool.exe`) is still allowed;
+only a step that is exactly `.` or `..` is refused. An approved list key is unchanged: its rule allows any character but a few path
+ones, so a key with a line feed in it was and is valid in the contract and on the agent alike.
+
+**Proven.**
+- `contracts/examples`: `files.list` with `C:\..\Windows`, `disk.folders` with `C:\.\Windows` and a firewall rule whose program is
+  `C:\..\Windows\System32\cmd.exe`, each now invalid (each was valid under the old pattern); the contract suite passes.
+- `agent/tests/Cabinet.Agent.Core.Tests`: a service name with a line break at either end is refused; an approved entry whose name,
+  path or service name ends in a line feed, or whose path climbs from the root (`C:\..\`, `C:\.\`), is dropped, and a path with
+  dots inside names is kept. Both fail with the old patterns.
+
+---
+
 ## D188. A timed-out input match is a refused value, and the patterns' limit is 1 s instead of 50 ms (2026-12-07)
 
 **Decision.** The four regular expressions the agent checks input with (the service name in `ServiceRules`, and the approved list's
