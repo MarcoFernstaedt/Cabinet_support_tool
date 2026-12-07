@@ -31,6 +31,7 @@ export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   cabinet_certificates: "platform",
   cabinet_drift: "client",
   cabinet_health: "client",
+  cabinet_volumes: "client",
   cabinets: "directory",
   case_notes: "client",
   clients: "directory",

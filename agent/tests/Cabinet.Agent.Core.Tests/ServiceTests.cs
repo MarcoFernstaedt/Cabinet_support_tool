@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Cabinet.Agent.Core.Monitoring;
 using Cabinet.Agent.Core.Services;
 
@@ -81,6 +82,27 @@ public class ServiceRuleTests
 
     [Fact]
     public void Service_names_over_80_characters_are_refused() => Assert.False(ServiceRules.IsValidName(new string('a', 81)));
+
+    [Theory]
+    [InlineData("BioScanSvc\n")]
+    [InlineData("BioScanSvc\r\n")]
+    [InlineData("\nBioScanSvc")]
+    public void A_service_name_with_a_line_break_at_either_end_is_refused(string name) => Assert.False(ServiceRules.IsValidName(name));
+
+    [Fact]
+    public void A_match_that_runs_out_of_time_is_a_refused_value_not_an_exception()
+    {
+        var slow = new Regex(@"^(\w+\s?)*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(1));
+        string stuck = new string('a', 40) + "!";
+        Assert.Throws<RegexMatchTimeoutException>(() => slow.IsMatch(stuck));
+
+        Assert.False(ServiceRules.Matches(slow, stuck));
+        Assert.True(ServiceRules.Matches(slow, "BioScanSvc"));
+    }
+
+    [Fact]
+    public void A_megabyte_long_service_name_is_refused_without_reaching_the_match_limit() =>
+        Assert.False(ServiceRules.IsValidName(new string('a', 1 << 20)));
 
     [Fact]
     public void The_agent_never_touches_its_own_or_remote_access_services()

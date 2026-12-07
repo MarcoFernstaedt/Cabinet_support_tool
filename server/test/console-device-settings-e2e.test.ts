@@ -157,8 +157,28 @@ test("device settings in the console: a client's scanner and sync ports set once
     await drawer.getByText(/In use: 172\.23\.0\.1\/24 \(the built-in default/).waitFor();
     assert.equal((await db.app.query("SELECT [value] FROM settings WHERE [key] = 'drawer.addresses'")).rows.length, 0);
 
-    const audited = (await db.app.query<{ action: string }>("SELECT action FROM audit_log WHERE action IN ('client.scanner','client.sync','site.sync','drawer.addresses.set') ORDER BY seq")).rows.map(r => r.action);
-    assert.deepEqual(audited, ["client.scanner", "client.sync", "site.sync", "drawer.addresses.set", "drawer.addresses.set"]);
+    // ---- The fleet's low disk space thresholds on Device defaults: an out-of-order value cannot be saved, a good one is, then reset ----
+    const disk = page.getByRole("region", { name: "Low disk space (fleet default)" });
+    await disk.getByText(/In use: warn below 10% and below 10 GB, major below 5% or below 2 GB \(the built-in default/).waitFor();
+    await disk.getByLabel("Major below percent free").fill("20");
+    await disk.getByText(/must not be above the warning ones/).waitFor();
+    assert.equal(await disk.getByRole("button", { name: "Save" }).isDisabled(), true);
+    await disk.getByLabel("Warn below percent free").fill("25");
+    await disk.getByLabel("and below GB free").fill("40");
+    await disk.getByRole("button", { name: "Save" }).click();
+    assert.equal(await page.getByRole("dialog", { name: "Confirm with your authenticator" }).count(), 0);
+    await page.getByRole("dialog", { name: "Confirm the change" }).getByText(/warn below 25% and below 40 GB, major below 20% or below 2 GB/).waitFor();
+    await page.getByRole("dialog", { name: "Confirm the change" }).getByRole("button", { name: "Make the change" }).click();
+    await disk.getByText(/In use: warn below 25% and below 40 GB, major below 20% or below 2 GB \(set here/).waitFor();
+    assert.deepEqual((await db.app.query("SELECT [value] FROM settings WHERE [key] = 'disk.thresholds'")).rows[0].value,
+      { warnPercent: 25, warnFreeGb: 40, majorPercent: 20, majorFreeGb: 2 });
+    await disk.getByRole("button", { name: "Restore the default" }).click();
+    await page.getByRole("dialog", { name: "Confirm the change" }).getByRole("button", { name: "Make the change" }).click();
+    await disk.getByText(/\(the built-in default/).waitFor();
+    assert.equal((await db.app.query("SELECT [value] FROM settings WHERE [key] = 'disk.thresholds'")).rows.length, 0);
+
+    const audited = (await db.app.query<{ action: string }>("SELECT action FROM audit_log WHERE action IN ('client.scanner','client.sync','site.sync','drawer.addresses.set','disk.thresholds.set') ORDER BY seq")).rows.map(r => r.action);
+    assert.deepEqual(audited, ["client.scanner", "client.sync", "site.sync", "drawer.addresses.set", "drawer.addresses.set", "disk.thresholds.set", "disk.thresholds.set"]);
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

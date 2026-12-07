@@ -709,7 +709,7 @@ Nine new read-only checks (`system.security`, `software.list`, `startup.list`, `
 
 ### Drive failure prediction, October 2026 (built, thresholds to tune on real drives)
 
-**Removed 2026-11-25 (D152).** The owner keeps free space only: the platform no longer reads drive health (SMART), keeps no drive history, raises no drive-risk alert and has no drive thresholds. The free-space forecast stays and runs from the daily job. An agent before D152 still sends its SMART report and `smart_warning`; both are accepted and ignored until the agent drops them (plan item 4.16). What follows is the record of what was built.
+**Removed 2026-11-25 (D152).** The owner keeps free space only: the platform no longer reads drive health (SMART), keeps no drive history, raises no drive-risk alert and has no drive thresholds. The free-space forecast stayed and ran from the daily job until 2026-12-07, when a threshold alert on every drive replaced it ("Low disk space on every drive" below, D187). An agent before D152 still sends its SMART report and `smart_warning`; both are accepted and ignored until the agent drops them (plan item 4.16). What follows is the record of what was built.
 
 The agent already checked each drive's own health report once a day (`disk.smart`: Windows' verdict, the drive's failure prediction, reallocated and pending sectors, uncorrectable errors, wear, heat) and raised an event for a drive in trouble. What was missing was **history**: a drive whose reallocated sectors go 0, 3, 11, 26 over a month looks the same, one day at a time, as one that has had 26 for years.
 
@@ -1114,7 +1114,7 @@ that finds a problem opens it; later runs add to it and a clean run closes it. B
 
 ## Drive risk classes: what is configurable (2026-11-03)
 
-**Removed 2026-11-25 (D152).** The owner keeps free space only: the platform no longer reads drive health (SMART), keeps no drive history, raises no drive-risk alert and has no drive thresholds. The free-space forecast stays and runs from the daily job. An agent before D152 still sends its SMART report and `smart_warning`; both are accepted and ignored until the agent drops them (plan item 4.16). What follows is the record of what was built.
+**Removed 2026-11-25 (D152).** The owner keeps free space only: the platform no longer reads drive health (SMART), keeps no drive history, raises no drive-risk alert and has no drive thresholds. The free-space forecast stayed and ran from the daily job until 2026-12-07, when a threshold alert on every drive replaced it ("Low disk space on every drive" below, D187). An agent before D152 still sends its SMART report and `smart_warning`; both are accepted and ignored until the agent drops them (plan item 4.16). What follows is the record of what was built.
 
 The roadmap asks for Healthy, Attention, High risk, Critical and Unknown "from configurable rules" without saying what is configurable. Answered by the owner (2026-11-03): an Admin sets the thresholds, with defaults that follow the common drive-maker and field-study metrics. Built; details in docs/platform/decision-log.md, D18.
 
@@ -1321,6 +1321,19 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
 - **Steps run one at a time**, the next sent when the last answers (by the recorded result, and a minute sweep as a safety net);
   a step that fails, is refused or times out stops the run there.
 
+## Path segments ending in a dot or a space (2026-12-07, open)
+
+Windows drops a trailing dot or space from a path segment, so `C:\Vendor\.. \Windows\System32\cmd.exe` names `C:\Windows\...`
+although its text has no exact `..` step. The contract's `windowsProgramPath`, and the `disk.folders` and `files.list` path
+patterns, refuse only exact `.` and `..` steps (decision-log D190), and the agent's approved-list program pattern does the same.
+The console (`pathShapeOk` in `console/src/lib/approved-apps.ts`) and the server (`server/src/services/program-path.ts`) refuse a
+segment ending in a dot or a space, and the agent's folder check (`FilesListing.Canonical`) does too, so an approved list and a
+folder listing are covered. `firewall.setRule` is not: its program path is checked by the contract alone and goes to the firewall's
+CreateRule as given, so a rule can name another program than its text reads.
+
+Open: whether the contract (and the agent's program pattern) should refuse a segment ending in a dot or a space, as the console
+and the server do. Suggested: yes, before firewall rules with a program path are used on cabinets. Found in the owner's review of #390.
+
 ## Applicability by Windows version (plan section 3, 2026-12-03, decided, one default open)
 
 A software-library package now declares the Windows versions it is for (a non-empty subset of `windows10` and `windows11`);
@@ -1341,6 +1354,29 @@ one the owner decided and one a default to override before the milestone ships:
 
 The supported-Windows set is the uploader's declaration, not read from the package bytes: a Windows 10 and a Windows 11 build
 are identical to the loader, unlike a release's architecture, which the server reads from the programs inside the zip.
+
+## Low disk space on every drive (plan PR 1, 2026-12-07, decided)
+
+The approved plan said every drive already reports its free space. It did not: the agent sent only the system drive's free percent,
+in its load samples. Asked, the owner chose (2026-12-07) to have the agent report its drives.
+
+- **The agent sends each fixed drive's size and free bytes** in the heartbeat's `health.volumes`, about once an hour: up to 8 drives,
+  each a letter and two whole numbers. It is a plain Windows read that needs no rights and is not an operation; nothing new runs on
+  the cabinet's behalf.
+- **The server keeps the latest reading per drive** (`cabinet_volumes`), replaced whole by each report in the heartbeat's own
+  transaction, with no history. A report naming one drive twice is refused before anything is written.
+- **Thresholds:** a warning below 10% *and* below 10 GB, major below 5% *or* below 2 GB. An Admin sets them for the fleet (Admin, Device defaults),
+  with client, site and cabinet exceptions (through the API until the settings table, plan PRs 29 and 30), in whole numbers; a major
+  threshold above its warning one is refused.
+- **One alert per drive**, checked hourly; a warning that turns major is raised again as major, and the alert closes on its own only when a
+  fresh reading lists the drive clear; a drive no longer reported keeps its alert. A reading older than 3 hours is not judged (the offline alert covers a silent cabinet). Demo cabinets are not
+  judged. The alert observes and links the "Low disk space" runbook; nothing is cleaned up on a cabinet.
+- **A cabinet with no fresh drive reading** (an agent from before this change, or one whose drive read stopped) is judged by the
+  percent thresholds alone on its system drive, from its latest load sample, until it sends drives.
+- **The free-space forecast is gone** (owner's decision with the plan: threshold alerts only, no trend), and the first check closes its
+  open alerts.
+
+Built; details in docs/platform/decision-log.md, D187.
 
 ## Drawer link lost (plan PR 2, 2026-12-07, decided)
 

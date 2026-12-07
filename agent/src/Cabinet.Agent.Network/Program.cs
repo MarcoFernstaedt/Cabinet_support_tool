@@ -109,12 +109,14 @@ public sealed class NetworkService : ServiceBase
             var ca = X509Certificate2.CreateFromPem(File.ReadAllText(AgentPaths.PlatformCa));
             var system = new SystemOperations(config);
             AgentCapabilities capabilities = CapabilityReport.Build(NetworkOperations.Registry(config, broker, clock, packages).Names, Enum.GetValues<PackageType>(), WindowsBuild.Current(), AgentArchitecture.Current);
+            var volumes = new VolumeReport(VolumeReport.System, clock);
             var connection = new AgentConnection(new AgentConnectionOptions
             {
                 ServerUri = new UriBuilder("https", host, port).Uri, PlatformCa = ca, Keys = new CngAgentKeyStore(), Store = identityStore, Config = config,
                 ProcessorFor = ProcessorFor, Events = events, ConfigUploads = configQueue, Settings = settings, Packages = packages, FirewallProfiles = () => monitors.FirewallProfiles,
                 EnforcementRevision = () => { try { return enforcementJournal.HeldRevision; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } },
-                TimeZoneId = TimeRules.CurrentReportableZone, Health = HealthWithDrives(new HealthSampler(), monitors), HealthSent = health => { if (health.Drives is { } d) monitors.DrivesSent(d); },
+                TimeZoneId = TimeRules.CurrentReportableZone, Health = HealthWithDrives(new HealthSampler(), monitors, volumes),
+                HealthSent = health => { if (health.Drives is { } d) monitors.DrivesSent(d); if (health.Volumes is not null) volumes.Sent(); },
                 Upgrades = new UpgradeCoordinator(AgentPaths.Downloads, SystemOperations.AgentVersion, new UpgradeJournalStore(AgentPaths.UpgradeJournal),
                     AgentPaths.CheckIn, AgentPaths.UpgradeReported, broker.UpgradeAsync, events, clock, _log.Write),
                 ConfirmSafetyNet = broker.ConfirmAsync, AfterWrite = monitors.FirewallNow,
@@ -230,9 +232,12 @@ public sealed class NetworkService : ServiceBase
         }
     }
 
-    /// <summary>The load sample for a heartbeat, with the drives' health report added once after each daily drive check.</summary>
-    private static Func<HealthSample?> HealthWithDrives(HealthSampler sampler, MonitorHost monitors) =>
-        () => sampler.Sample() is { } sample ? sample with { Drives = monitors.PeekDriveSnapshot() } : null;
+    /// <summary>
+    /// The load sample for a heartbeat, with the drives' health report added once after each daily drive check and the fixed drives'
+    /// free space about once an hour.
+    /// </summary>
+    private static Func<HealthSample?> HealthWithDrives(HealthSampler sampler, MonitorHost monitors, VolumeReport volumes) =>
+        () => sampler.Sample() is { } sample ? sample with { Drives = monitors.PeekDriveSnapshot(), Volumes = volumes.Due() } : null;
 
     public static void Main() => Run(new NetworkService());
 }
