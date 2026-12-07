@@ -104,6 +104,13 @@ const offline: RunbookBody = { title: "Cabinet offline", links: [], steps: [
   { title: "When it comes back", detail: "Run Diagnose this cabinet: the unexpected shutdowns and crashes in the last day say what happened." },
 ] };
 
+const drawer: RunbookBody = { title: "Drawer not responding", links: [], steps: [
+  { title: "See the drawer adapter", detail: "Whether the drawer's Ethernet adapter is there, connected, and still holds a drawer address. The Network page's drawer check says the same with its next step.", check: { operation: "network.config", params: {} } },
+  { title: "Check the cable", detail: "At the cabinet (or ask the site): the Ethernet cable between the monitor and the drawer, at both ends. A cable that was knocked out is the usual cause." },
+  { title: "Put the drawer address back", detail: "If the adapter is connected but lost its fixed address, or picked up DHCP or a gateway, the Network page's drawer check sets the drawer address with one click, with no gateway." },
+  { title: "If the adapter is missing", detail: "An adapter Windows no longer lists is a device problem: look under Devices and drivers for the adapter and its status." },
+] };
+
 export const BUILT_IN_RUNBOOKS: { target: RunbookTarget; body: RunbookBody }[] = [
   { target: { kind: "issue", issueTypeId: ISSUE_IDS.scanner }, body: scanner },
   { target: { kind: "finding", key: "scanner-missing" }, body: scanner },
@@ -128,4 +135,5 @@ export const BUILT_IN_RUNBOOKS: { target: RunbookTarget; body: RunbookBody }[] =
   { target: { kind: "issue", issueTypeId: ISSUE_IDS.update }, body: update },
   { target: { kind: "finding", key: "updates-failed" }, body: update },
   { target: { kind: "issue", issueTypeId: "00000000-0000-4000-8000-000000000108" }, body: offline },
+  { target: { kind: "issue", issueTypeId: ISSUE_IDS.drawerLink }, body: drawer },
 ];
