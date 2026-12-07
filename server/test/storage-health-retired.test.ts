@@ -1,17 +1,20 @@
-// The storage-health read path is retired (decision-log D152): an agent before D152 still sends its drives' SMART report on a heartbeat
-// and a smart_warning event, both accepted and neither kept nor alerted on; nothing issues the two SMART reads again; migration 0040
-// dropped the drive history. These were in disk-forecast.test.ts until the free-space forecast was removed (D187).
+// The storage-health read path is retired (decision-log D152, D193): an agent before D152 still sends its drives' SMART report on a
+// heartbeat and a smart_warning event, both accepted and neither kept nor alerted on; the two SMART reads are in no catalog, though an
+// agent before D193 still lists them in its capability report; migration 0040 dropped the drive history.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { envelopes } from "../src/contracts.js";
+import { catalog, envelopes, isOperationName } from "../src/contracts.js";
+import { capabilitiesOf, capabilityDigest, noteCapabilities } from "../src/services/capabilities.js";
 import { recordHeartbeat } from "../src/services/cabinets.js";
 import { storeEvents } from "../src/services/events.js";
-import { issueCommand, RETIRED_OPERATIONS } from "../src/services/commands.js";
+import { issueCommand } from "../src/services/commands.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
+
+const RETIRED = ["disk.smart", "storage.health"];
 
 let db: TestDatabase;
 let user: string;
@@ -44,11 +47,13 @@ test("an agent before D152: its heartbeat's SMART report and its smart_warning e
   assert.equal((await db.app.query("SELECT 1 FROM alerts WHERE cabinet_id = $1", [k])).rowCount, 0, "no drive alert and no unrecognized one");
 });
 
-test("nothing issues the SMART reads again, and migration 0040 dropped the drive history and disabled the SMART rule", async () => {
+test("the SMART reads are in no catalog and nothing issues them, and migration 0040 dropped the drive history and disabled the SMART rule", async () => {
   const k = await cabinet();
-  assert.deepEqual([...RETIRED_OPERATIONS].sort(), ["disk.smart", "storage.health"]);
-  for (const op of RETIRED_OPERATIONS)
+  for (const op of RETIRED) {
+    assert.equal(isOperationName(op), false, op);
+    assert.equal(catalog.has(op as never), false, op);
     await assert.rejects(issueCommand(db.app, user, k, op, {}), (e: { code?: string }) => e.code === "unknown_operation", op);
+  }
   assert.equal((await db.app.query("SELECT 1 FROM commands WHERE cabinet_id = $1", [k])).rowCount, 0);
   assert.equal((await db.app.query("SELECT OBJECT_ID('drive_samples') AS a, OBJECT_ID('drive_status') AS b")).rows[0].a, null);
   assert.equal((await db.app.query("SELECT OBJECT_ID('drive_status') AS b")).rows[0].b, null);
@@ -60,6 +65,17 @@ test("no CI workflow issues a retired read: the server would refuse it and the W
   const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".github", "workflows");
   const files = readdirSync(dir).filter(f => f.endsWith(".yml"));
   assert.ok(files.length > 0, "the workflows were read");
-  for (const f of files) for (const op of RETIRED_OPERATIONS)
+  for (const f of files) for (const op of RETIRED)
     assert.equal(readFileSync(join(dir, f), "utf8").includes(`'${op}'`), false, `${f} issues ${op}`);
+});
+
+test("an agent before D193 that lists the SMART reads in its capability report is accepted, and its report is kept", async () => {
+  const k = await cabinet();
+  const capabilities = { operations: ["system.info", ...RETIRED, "package.install"], packageTypes: ["msi"],
+    os: { product: "windows11", build: 22631, revision: 4460 }, architecture: "windows-x64" } as never;
+  const hb = envelopes.heartbeat.parse({ agentVersion: "0.4.2", uptimeSeconds: 100, readOnlyMode: false, capabilityDigest: capabilityDigest(capabilities), capabilities });
+  await recordHeartbeat(db.app, k, hb);
+  assert.equal(await noteCapabilities(db.app, k, hb.agentVersion, hb.capabilityDigest, hb.capabilities), false);
+  assert.deepEqual((await capabilitiesOf(db.app, [k])).get(k)?.operations, ["system.info", ...RETIRED, "package.install"]);
+  assert.throws(() => envelopes.heartbeat.parse({ ...hb, capabilities: { ...hb.capabilities!, operations: ["system.info", "shell.run"] } }));
 });

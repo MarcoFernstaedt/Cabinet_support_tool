@@ -148,9 +148,6 @@ public sealed class ReadOperationTests
     public async Task Updates_status() => await Succeeds(Catalog.UpdatesStatus);
 
     [Fact]
-    public async Task Disk_smart() => await Succeeds(Catalog.DiskSmart);
-
-    [Fact]
     public async Task Files_list_pages_a_directory_and_refuses_junctions()
     {
         JsonElement output = await Succeeds(Catalog.FilesList, new { path = "C:\\Windows", pageSize = 10 });

@@ -127,7 +127,7 @@ public sealed class CommandProcessorTests
     public void Only_catalog_operations_with_matching_types_can_be_registered()
     {
         Assert.Throws<ArgumentException>(() => new OperationRegistry().RegisterRaw("shell.run", (p, _) => Task.FromResult(p)));
-        Assert.Throws<ArgumentException>(() => new OperationRegistry().Register<EmptyParams, DiskSmartOutput>(Catalog.SystemInfo, (_, _) => Task.FromResult(new DiskSmartOutput { Drives = [] })));
+        Assert.Throws<ArgumentException>(() => new OperationRegistry().Register<EmptyParams, EventlogChannelsOutput>(Catalog.SystemInfo, (_, _) => Task.FromResult(new EventlogChannelsOutput { Channels = [] })));
     }
 }
 
@@ -185,7 +185,7 @@ public sealed class BrokerProtocolTests
     {
         var handler = new BrokerRequestHandler(BrokerOps());
         var e = await Assert.ThrowsAsync<OperationFailedException>(() => WithServer(r => handler.HandleAsync(r, default),
-            c => c.RunAsync(Catalog.DiskSmart, JsonSerializer.SerializeToElement(new { }), default)));
+            c => c.RunAsync(Catalog.UpdatesStatus, JsonSerializer.SerializeToElement(new { }), default)));
         Assert.Equal("unavailable", e.Code);
     }
 
@@ -307,7 +307,7 @@ public sealed class BrokerProtocolTests
     {
         var client = new BrokerClient(_ => throw new TimeoutException());
         Assert.False(await client.PingAsync(default));
-        var e = await Assert.ThrowsAsync<OperationFailedException>(() => client.RunAsync(Catalog.DiskSmart, JsonSerializer.SerializeToElement(new { }), default));
+        var e = await Assert.ThrowsAsync<OperationFailedException>(() => client.RunAsync(Catalog.UpdatesStatus, JsonSerializer.SerializeToElement(new { }), default));
         Assert.Equal("unavailable", e.Code);
     }
 }

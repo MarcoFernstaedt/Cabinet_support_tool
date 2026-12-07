@@ -44,8 +44,5 @@ public sealed class MonitorTests
         foreach (string log in new[] { "System", "Application" })
             foreach (var e in await watch.CheckAsync(log, now, default))
                 Assert.True(queue.Enqueue(e), $"{log} {e.Source!.RecordId}");
-
-        var drives = await s.Drives!(default);
-        foreach (var e in new DriveWatch(new StateFile<DriveWatch.State>(null)).Check(drives, now)) Assert.True(queue.Enqueue(e));
     }
 }

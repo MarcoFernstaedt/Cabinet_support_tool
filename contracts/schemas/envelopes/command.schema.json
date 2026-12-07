@@ -132,24 +132,6 @@
       "if": {
         "properties": {
           "operation": {
-            "const": "storage.health"
-          }
-        },
-        "type": "object"
-      },
-      "then": {
-        "properties": {
-          "params": {
-            "$ref": "../operations/storage.health.schema.json#/$defs/params"
-          }
-        },
-        "type": "object"
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "operation": {
             "const": "eventlog.get"
           }
         },
@@ -231,24 +213,6 @@
         "properties": {
           "params": {
             "$ref": "../operations/updates.status.schema.json#/$defs/params"
-          }
-        },
-        "type": "object"
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "operation": {
-            "const": "disk.smart"
-          }
-        },
-        "type": "object"
-      },
-      "then": {
-        "properties": {
-          "params": {
-            "$ref": "../operations/disk.smart.schema.json#/$defs/params"
           }
         },
         "type": "object"

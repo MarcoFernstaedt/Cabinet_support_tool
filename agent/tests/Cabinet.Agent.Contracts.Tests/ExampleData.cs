@@ -19,9 +19,13 @@ public static class ExampleData
     public static IEnumerable<object[]> Valid() =>
         All().Where(e => e.Kind == "valid").Select(e => new object[] { e.Target, Path.GetFileName(e.File) });
 
+    /// <summary>Valid examples that only an older agent sends: the contract still accepts them, and this agent no longer has the fields.</summary>
+    private static readonly HashSet<(string Target, string Name)> SentOnlyByOlderAgents = [("envelopes/heartbeat", "with-drives.json")];
+
     /// <summary>Valid examples of the contracts the agent itself reads or writes (the console's request bodies and the diagnostic modules are the server's alone).</summary>
     public static IEnumerable<object[]> ValidForAgent() =>
-        All().Where(e => e.Kind == "valid" && !e.Target.StartsWith("console/", StringComparison.Ordinal) && !e.Target.StartsWith("diagnostics/", StringComparison.Ordinal))
+        All().Where(e => e.Kind == "valid" && !e.Target.StartsWith("console/", StringComparison.Ordinal) && !e.Target.StartsWith("diagnostics/", StringComparison.Ordinal)
+                && !SentOnlyByOlderAgents.Contains((e.Target, Path.GetFileName(e.File))))
             .Select(e => new object[] { e.Target, Path.GetFileName(e.File) });
 
     public static IEnumerable<object[]> Invalid() =>

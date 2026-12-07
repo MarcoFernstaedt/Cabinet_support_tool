@@ -22,13 +22,11 @@ public static class Catalog
     public const string EventlogQuery = "eventlog.query";
     public const string BootHistory = "boot.history";
     public const string CrashList = "crash.list";
-    public const string StorageHealth = "storage.health";
     public const string EventlogGet = "eventlog.get";
     public const string DevicesList = "devices.list";
     public const string DriversList = "drivers.list";
     public const string PeripheralStatus = "peripheral.status";
     public const string UpdatesStatus = "updates.status";
-    public const string DiskSmart = "disk.smart";
     public const string FilesList = "files.list";
     public const string NetworkConfig = "network.config";
     public const string NetworkTest = "network.test";
@@ -87,13 +85,11 @@ public static class Catalog
         Read<EventlogQueryParams, EventlogQueryOutput>(EventlogQuery),
         Read<BootHistoryParams, BootHistoryOutput>(BootHistory),
         Read<EmptyParams, CrashListOutput>(CrashList),
-        Read<EmptyParams, StorageHealthOutput>(StorageHealth),
         Read<EventlogGetParams, EventlogGetOutput>(EventlogGet),
         Read<DevicesListParams, DevicesListOutput>(DevicesList),
         Read<EmptyParams, DriversListOutput>(DriversList),
         Read<PeripheralStatusParams, PeripheralStatusOutput>(PeripheralStatus),
         Read<EmptyParams, UpdatesStatusOutput>(UpdatesStatus),
-        Read<EmptyParams, DiskSmartOutput>(DiskSmart),
         Read<FilesListParams, FilesListOutput>(FilesList),
         Read<EmptyParams, NetworkConfigOutput>(NetworkConfig),
         Read<NetworkTestParams, NetworkTestOutput>(NetworkTest, RateClass.NetworkTest),

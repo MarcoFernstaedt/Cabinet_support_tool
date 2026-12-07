@@ -8,7 +8,6 @@ namespace Cabinet.Agent.Core.Monitoring;
 public sealed class MonitorSources
 {
     public Func<CancellationToken, Task<IReadOnlyList<DeviceFacts>>>? Devices { get; init; }
-    public Func<CancellationToken, Task<DiskSmartOutput>>? Drives { get; init; }
     public Func<CancellationToken, Task<FirewallStateOutput>>? Firewall { get; init; }
     /// <summary>The allowed logs present on this cabinet.</summary>
     public Func<CancellationToken, Task<IReadOnlyList<string>>>? Logs { get; init; }
@@ -42,8 +41,6 @@ public sealed class MonitorIntervals
     public TimeSpan FirstEventLogLook { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan FirewallLog { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan FirewallFull { get; init; } = TimeSpan.FromMinutes(5);
-    public TimeSpan Drives { get; init; } = TimeSpan.FromDays(1);
-    public TimeSpan FirstDriveCheck { get; init; } = TimeSpan.FromMinutes(10);
     public TimeSpan WatchedServices { get; init; } = TimeSpan.FromSeconds(60);
     /// <summary>How often the configuration is collected; only categories that changed are sent (and every category once a day).</summary>
     public TimeSpan Config { get; init; } = TimeSpan.FromMinutes(15);
@@ -79,21 +76,6 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
     public FirewallProfileSwitches? FirewallProfiles => _firewallProfiles;
     /// <summary>Called when the firewall profile switches differ from the last ones read (not on the first read), whoever changed them.</summary>
     public Action? FirewallProfilesChanged { get; set; }
-
-    private readonly object _drivesGate = new();
-    private IReadOnlyList<DriveSmart>? _drivesToSend;
-
-    /// <summary>The drives as the daily check last saw them, until a heartbeat that carried them has been accepted (<see cref="DrivesSent"/>).</summary>
-    public IReadOnlyList<DriveSmart>? PeekDriveSnapshot()
-    {
-        lock (_drivesGate) return _drivesToSend;
-    }
-
-    /// <summary>The server accepted a heartbeat that carried this report: it is not sent again. A newer report that arrived meanwhile is kept.</summary>
-    public void DrivesSent(IReadOnlyList<DriveSmart> sent)
-    {
-        lock (_drivesGate) if (ReferenceEquals(_drivesToSend, sent)) _drivesToSend = null;
-    }
 
     /// <summary>Looks at the firewall now instead of waiting (after a platform change, so it is attributed promptly).</summary>
     public void FirewallNow()
@@ -133,11 +115,6 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
                         _firewallNow.Release();
                 }, token));
             }
-        }
-        if (sources.Drives is not null)
-        {
-            var watch = new DriveWatch(new StateFile<DriveWatch.State>(State("drive-health.json")));
-            loops.Add(Loop("drive health", _every.Drives, _every.FirstDriveCheck, t => DrivesOnceAsync(watch, t), token));
         }
         if (sources.Watch is not null)
         {
@@ -225,14 +202,6 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
             if (c.Seq > seen.LastSeq) { seen.LastSeq = c.Seq; any = true; }
         }
         if (any) store.Save(seen);
-    }
-
-    /// <summary>One drive check: the warnings go to the queue, and the whole report is kept for the next heartbeat to send once.</summary>
-    public async Task DrivesOnceAsync(DriveWatch watch, CancellationToken token)
-    {
-        var output = await sources.Drives!(token).ConfigureAwait(false);
-        lock (_drivesGate) _drivesToSend = output.Drives.Take(32).ToList();
-        foreach (var e in watch.Check(output, clock.GetUtcNow())) Add(e);
     }
 
     /// <summary>One look for new crash dumps, for tests and the harness.</summary>
