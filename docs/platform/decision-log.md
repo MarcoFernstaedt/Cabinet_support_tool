@@ -6,6 +6,43 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D188. A timed-out input match is a refused value, and the patterns' limit is 1 s instead of 50 ms (2026-12-07)
+
+**Decision.** The four regular expressions the agent checks input with (the service name in `ServiceRules`, and the approved list's
+key, name and program path in `ApprovedApps`) go through one helper, `ServiceRules.Matches`, which answers false when a match runs
+out of time: the value is refused like any other that does not match. The helper contains the failure; the limit is the backstop.
+The four share one limit, `ServiceRules.MatchTimeout`, of 1 second instead of 50 ms each.
+
+**Why.** On the Windows CI runner the service name check threw `RegexMatchTimeoutException` on the ten-character name `BioScanSvc`
+(agent-windows at `49018c3e`, on a docs-only pull request); the sibling job on the same commit passed. The owner measured the
+match at a quarter of a microsecond, so the 50 ms went on the runner pausing the thread. A longer limit only moves how long a pause
+has to be, and on a cabinet a suspended laptop, an antivirus scan or a hung disk can hold a thread far longer than a second. Thrown,
+the exception cost more than the value at every call site (owner's review of #389): out of `ServiceWatcher.SetList` it ended one of
+the broker's four pipe loops for good; in `ApprovedApps` it abandoned the list, so nothing was approved until the next read; in the
+service listing one name failed all of `services.list` and dropped the Services category from that config snapshot; and at the two
+direct checks it turned `invalid_params` into `execution_failed`. Through the helper the cost is the one value: a watched name or an
+approved entry is dropped and the rest are kept, and a listed service with a name that cannot be checked is left out.
+
+**Considered.**
+- *The longer limit alone.* Rejected in review: it makes the exception rarer, not harmless.
+- *Non-backtracking matching.* Rejected for now: the program path pattern uses a lookahead, which that engine does not support.
+
+**Costs.** A pattern that did run away would hold its thread for up to 1 s before the value is refused. None of these four can, on
+the inputs they are given, so a refusal from the limit means the thread was paused, and a good value can be refused that once; the
+next read (the watcher's next list, the approved list's next change, the next listing) checks it again.
+
+**Not in this change.** Two older faults in these patterns, from the same review, get their own fix: .NET's `$` matches before a
+final newline, so a key, name or service name ending in a line feed passes the agent's re-check where the contract's ECMA-262 `$`
+refuses it, and the program path's lookahead starts after the drive's backslash, so `C:\..\tool.exe` is accepted.
+
+**Proven.** `agent/tests/Cabinet.Agent.Core.Tests`: a pattern built with a 1 ms limit and a value that really runs it out (asserted
+to throw when matched directly) is refused through the helper, and a good value still matches; an approved list whose first entry's
+key check runs out of time keeps the entry after it. Both fail with the helper's catch removed. A megabyte-long service name is
+refused, and an approved list entry with a megabyte-long key, name, path or service name is dropped, each without reaching the
+limit. The full Core suite passes.
+
+---
+
 ## D187. Low disk space on every drive: the agent reports its drives hourly, the server judges them against thresholds (2026-12-07)
 
 **Decision.** Plan PR 1. The agent (network service) adds each fixed drive's letter, size and free bytes to the heartbeat's
@@ -62,10 +99,11 @@ drive from warning at 10% with 100 GB free, and the "or" for major still catches
   Server returns them, and fractional or malformed counts.
 - `server/test/console-device-settings-e2e.test.ts`, in a real browser: the fleet thresholds shown as the built-in default, a major
   percent above the warning one cannot be saved, a good set saved and shown as set here, then restored to the default; both audited.
+- `VolumeReport.System()` asks a drive nothing until it is known to be fixed, so an empty optical drive or a slow network share is
+  never queried; it reads the real machine's drives, so it is not unit tested.
 - `server/test/storage-health-retired.test.ts` (3 tests, kept from the removed `disk-forecast.test.ts`): the pre-D152 drive health
   heartbeat and event still accepted and ignored, the retired reads refused with the drive tables gone, and no CI workflow issuing one.
-- `agent/tests/Cabinet.Agent.Core.Tests/VolumeReportTests.cs` (7 tests): only ready fixed lettered drives (and the machine's own
-  drives are filtered to fixed before any is asked whether it is ready, so an empty optical drive or a slow share is never queried), in order, at most 8, a
+- `agent/tests/Cabinet.Agent.Core.Tests/VolumeReportTests.cs` (7 tests): only ready fixed lettered drives, in order, at most 8, a
   letter once, free never above size; sent again an hour after the server accepted them and not before; a clock set back or a failed
   read handled.
 - Contract examples under `contracts/examples/envelopes/heartbeat/` and `contracts/examples/console/disk-thresholds/`, valid and
