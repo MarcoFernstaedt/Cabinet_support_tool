@@ -88,7 +88,8 @@ when it stops, the fleet looks quiet rather than broken.
 
 **Costs.** One small write per job run (every 15 seconds for re-apply, every minute for the minute job). A failover between server
 instances can raise a short `ops_job` alert for re-apply: its lease (45 seconds) plus one interval reaches four intervals. It closes
-at the next check. The operations checks cannot report themselves late; System health shows them as late.
+at the next check. The operations checks cannot report themselves late while they are not running; System health shows them as late. A check that
+resumes after a gap longer than its four intervals raises one alert about itself, and the next check closes it once it has recorded a success.
 
 **Proven.** `server/test/silent-failures.test.ts`: a run records success or the failing steps (a quoted, SQL-like step is stored as
 text and cut to 200 characters); later steps run after a failure; lateness starts exactly three intervals past due and waits for a
