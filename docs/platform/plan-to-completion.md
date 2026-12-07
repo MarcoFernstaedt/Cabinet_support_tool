@@ -1,13 +1,14 @@
 # Mashura Cabinet Fleet Management Platform: plan to completion
 
-Approved by the owner on 2026-11-30 (decision-log D167), after an adversarial review (two independent passes, each
-checking the other's findings against the repository; the refuted claims are recorded at the end) and the owner's
-decisions, which are folded in below and listed under "Decided by the owner".
+First approved by the owner on 2026-11-30 (decision-log D167), after an adversarial review (two independent passes, each checking the
+other's findings against the repository; the refuted claims are recorded at the end). Re-planned on 2026-12-07 after five more
+adversarial passes over the code, the running demo and the plan itself, and approved by the owner the same day (D186). The current
+order is under "Order"; sections 0 to 13 keep the detail for each area.
 
-Status: #355, #356 and #359 are merged (#359 as `773bf59a`). Item 0, capability reporting, is built (D167, migration `0046`),
-and so are section 1 for rollouts (D168 to D171) and the first part of section 3 (D172): several canaries (D166, rebuilt from draft #360,
-which is closed unmerged, with no migration), canaries that must succeed, sync cabinets first and one change per sync group.
-About 70 PRs remain in all, one feature each.
+Status on 2026-12-07: built since D167 are capability reporting, grants, approvals, the batch engine, actions on one cabinet, Windows
+applicability, USB power, kept-disabled services and the enforcement engine on both sides (D184, D185; #386 merged as `f50addc8`),
+along with fixes and the owner's asks (code split, faster tests, PC name, drawer IP, no-IP alert, driver install, scope fixes).
+96 PRs remain, one feature each.
 
 ## 0. Capability reporting and the preflight (built, D167)
 
@@ -306,6 +307,8 @@ Tests:
 - an overlapping job of another kind cannot disturb a sync group.
 
 ## 4. Cabinet, site and client views (compact, technical, desktop only)
+
+Delivered by the user experience workstream (section U of the order, PRs 26 to 38), which replaces the redesign planned here.
 
 **The command bar** on each view:
 - run action;
@@ -727,17 +730,338 @@ so the server never offers an operation the fleet's minimum version rejects.
 **Host work:** install the nightly backup on the host and run one. Work through the security review brief and
 record the findings.
 
-## Order
+## Order (approved 2026-12-07, D186)
 
-Capability reporting and the version/capability preflight (item 0, built) come **first** — sections 2, 3, 5, 6, 9 and 12 all need
-them, and section 3's test for unsupported targets has no subject without them. Then:
+Each line is one PR, built in this order. The owner's asks, the hardening, alert notifications and the test-reliability fixes come
+first. Documentation follows, so the system is described as it stands and kept current from then on. Scale comes next, so features
+are built on a measured base, with the operations guide written from the measured baseline. The pilot track (P) then lets a canary site
+run while the rest is built. The user experience workstream (U) delivers section 4 and closes with the console guide, so its prose is
+written once. The sections then follow the owner's order (1, 3, 2, 5, 7, 6, 8, 9, 10, 11, 13), with agent work (12) alongside from
+section 5. The detail for each area stays in sections 0 to 13 above; where a line here differs, this list is current.
 
-1, 3, 2, 5, 4, 7, 6, 8, 9, 10, 11, then 13. Section 12 runs alongside from the start of 5.
+**Rules for every PR.** One feature each; green CI before review; at most two open at once; the next starts when the one it depends on
+has merged; each commit reads as one deliberate change. Every server change keeps working with the agent version already in the
+field, because agents update in stages and both run side by side for weeks. Agent changes reach cabinets only through a signed release
+and the staged rollout with canaries, at a release point after section S (the drawer snapshot, the per-loop backoff, the retired read
+path) and after each section that changes the agent (5, 7, 9 and 12). A release is built with `new-agent-release.py` and approved by
+the owner; it is not a PR. The data-protection rules land **with** section 6, never after it.
 
-Within that: the data-protection rules (classification, redaction, no-store, synthetic fixtures) land **with**
-section 6, never after it. Section 11's mechanical parts (the comment rule, the generated-file move) are separate
-small PRs done when the repository is quiet, and its redesign follows section 4 rather than leading it. Each step
-starts when the one it depends on has merged.
+**Count.** 96 PRs remain after #386: this revision (PR 0) and 95 numbered PRs. The D167 estimate of about 70 was low, because
+breaking each section into one-feature PRs shows more of them, and the documentation, scale, pilot, user experience and notification
+work below was added on 2026-12-07.
+
+### 0. The plan (1)
+0. **This plan** into `docs/platform/plan-to-completion.md`, keeping the D167 sections, marking what is built, listing what remains in
+   this order and recording the owner's decisions.
+
+### A. The owner's asks, hardening and a reliable pipeline (9)
+1. **Low disk alert on every drive.** Server only, no new agent operation, no new sampled rows. It alerts on the free space every
+   drive already reports: warn below 10% *and* below 10 GB, major below 5% *or* below 2 GB. Thresholds are set for the fleet with
+   client, site and cabinet exceptions. One alert line per drive, so C: and D: no longer overwrite each other. It observes and links
+   the "Low disk space" runbook; it never cleans anything up on its own.
+2. **Drawer link lost.** A major alert, "Drawer link lost", when no connected Ethernet adapter holds one of the fleet's drawer
+   addresses (172.23.0.1/24 by default, from the drawer address list). It reads the network snapshot the agent already sends, so the
+   rule is plain address comparison on the server. The agent also takes that snapshot when Windows reports a network change, after a
+   60-second settle, so a pulled cable alerts in about a minute instead of up to 15, and a brief flap alerts not at all. The alert
+   names the adapter and when the address was last seen, links the "Drawer not responding" runbook, closes on its own when the address
+   returns, and stays quiet while the cabinet is offline (the offline alert covers that). No new agent operation and no new
+   permission. Extra snapshots are capped at one per five minutes per cabinet, so a site-wide network blip cannot turn into a burst of
+   uploads. It works with the agents in the field today at their 15-minute snapshot; the one-minute path arrives with the next agent
+   release.
+3. **Replacement inherits the old name.** A replacement approval pre-fills the old cabinet's name, offers the new PC's name in one
+   click, and accepts any name. The CLI approval carries `replacesCabinetId` the same way (closes #289).
+4. **Transactions fail fast.** The transaction wrapper refuses a second query while one is running, at once and with a named error, so
+   the #386 class of bug fails a test in seconds instead of hanging CI for 40 minutes. The audit found no other instance today.
+5. **Retire the unused storage-health read path.** The server already refuses the two storage-health read operations. This PR removes
+   the agent code, the catalog entries, the contracts, the unused `drive_samples` table, the demo scenario that used it and the
+   matching documentation, as ordinary dead-code removal. Also closes #375, which #380 fixed.
+6. **No silent server failures.** Two failures today are written only to a log nobody reads. The off-box backup copy (`BACKUP_TARGET`)
+   can fail while the local backup succeeds, and System health shows only the local one. A stopped scheduled job (the minute job that
+   raises offline alerts, expires commands and runs retention) shows nowhere at all. Each job records its last success, and the backup
+   records its off-box copy. A job late by three intervals, a missing off-box copy, or a backup target never set on a production
+   install becomes a System health alert, with the step that failed.
+7. **Alert notifications.** Today an alert is seen only by someone who has the console open; nothing reaches a phone or a channel. It
+   follows PR 6 at once, so the server's own failures reach someone from then on; routes live on the existing Admin settings page
+   until the settings table (PRs 29 to 30) takes them over. A signed webhook (an HMAC over the body, so the receiver can check it came
+   from the platform) to Microsoft Teams (a Workflows webhook; Teams' older connector webhooks are being retired), Slack or any
+   endpoint, with routing by client and severity, one message per new major alert, one when it closes, and a daily digest of the rest.
+   A burst is grouped: a site going dark sends one message naming the site and its cabinets, not one per cabinet. System health alerts
+   (backup, jobs, database size, certificates) go to the operators' route. Deliveries retry with backoff, and a failing route raises
+   its own System health alert, so the notifier is never the silent failure. Webhook addresses carry their own access token, so they
+   are stored encrypted, shown only as their host after saving, and never written to a log. Messages carry cabinet, site and alert
+   facts only. Uses Node's built-in `fetch` and `crypto`; no new dependency.
+8. **Test reliability 1**, moved to the front because every later PR pays for a flake in reruns and review time: #291 (guided demo)
+   and the demo drift wait, agent connectivity timing, sign-in contention.
+9. **Test reliability 2:** the database-transition, scale-lock, alerts-claim and welcome-tour flakes. The goal is ten green runs in a
+   row on `main`.
+
+### D. Documentation (5)
+Written from the code, not from the existing docs. Structured the way mature projects do it: the Diátaxis split (explanation, how-to,
+reference, tutorial), C4 architecture diagrams and arc42's deployment and quality views. Diagrams are Mermaid, which GitHub renders
+and which diffs as text, so no new dependency. From here on, every PR updates the docs it affects.
+10. **Restructure and consolidate.** A new top-level README: what the platform is, an architecture diagram, how to run it, where each
+    kind of document lives. Retire the superseded milestone and roadmap specs (08, 12, 13, 17; git history keeps them). Fold "built
+    designs" (18) into the architecture docs. Cut 09-open-decisions to what is still open and add an index to the decision log. Remove
+    PostgreSQL-era text. A link check covering docs and code comments ships in the same PR.
+11. **Architecture and flows.** C4 context, container and component diagrams; the deployment view (one server, the pools, the worker
+    processes, SQL Server, Caddy, the cabinets); the trust boundaries (network process, broker, signing keys, console); sequence
+    diagrams of the main flows: enrollment and replacement, heartbeat and command long poll, a privileged write through the broker,
+    checking a package on the cabinet, a staged rollout with canaries, approval, enforcement signing and the offline hold.
+12. **Reference generated from the code.** The operation catalog, the contracts, the server's configuration (every variable, its
+    default and range) and the console's permissions table, generated by scripts. CI fails if they drift from the code.
+13. **A realistic demo fleet.** The demo is what people judge the product by, and the screenshots come from it, so it must look like a
+    real Monday morning, not a disaster. See "The demo fleet" below for the target. Every date is relative to the demo's clock (no
+    fixed "2026-10" update), the update names follow the current month, agents report the version actually built, with three cabinets
+    one version behind mid-rollout, and the overnight crash story becomes a guided scenario started from the demo guide, not the
+    resting state. A test holds the fleet to its alert budget, so a later scenario cannot turn it back into a wall of red.
+14. **Testing guide:** each suite, what it proves, how to run it, the CI matrix, the scale runs, and the coverage map of console
+    workflows to their end-to-end tests (CI fails when a workflow has none).
+
+### S. Scale and operations (8)
+15. **SQL Server 2025** (the owner's decision): the image, CI, the compatibility level, a migration check, and the size guard reading
+    the new limit. It starts by confirming the 50 GB limit on Microsoft's own page; if that fails, the platform stays on 2022 and the
+    retention budget (PR 81) is held to 10 GB instead.
+16. **Resumable downloads with server download slots**, so a fleet rollout never starves the heartbeats. A cabinet refused a slot is
+    told when to come back, and the rollout view shows it as waiting, not failed.
+17. **A shed request backs off only its own loop** on the agent, so load shedding never stops the heartbeat (#297).
+18. **First contact is cheap.** A cabinet's first heartbeat no longer opens a batch of alerts. Fixes the measured tail latency and the
+    shedding that continued after the ramp.
+19. **Recovery point:** the FULL recovery model and log backups, every 15 minutes if the scale baseline shows no measurable effect on
+    heartbeat and command latency at 10,000 cabinets, and a longer interval if it does. Each log backup is copied off the server like
+    the nightly one. A restore script is exercised in CI.
+20. **Metrics endpoint** for external monitoring: heartbeat rate, shed rate, queue depth, database size and growth, backup age and
+    off-box copy, job lateness. Behind authentication.
+21. **The scale baseline.** Every load scenario (steady, restart, no-ramp, regional outage with a 3-day backlog, failover during
+    commands, event storm) at 8,000 and 10,000 cabinets, on the documented small-server profile, with the report published and the
+    thresholds enforced. Anything that fails is fixed in this PR or reported to the owner before section 1 starts.
+22. **Operations and capacity.** Sizing for 1,000 to 10,000 cabinets, the targets the load runs enforce, charts drawn from the load
+    reports, the data budget by table, backup and restore, the system health page, and runbooks for an outage, a restore and a
+    certificate or key compromise. Written after the scale baseline, so it carries measured numbers rather than estimates; refreshed
+    after the final capacity run.
+
+### P. Pilot track (3)
+Moved up at the owner's approval (2026-12-07): the three PRs a real cabinet needs, so a canary site runs months before the end.
+23. **The production issuing CA loader**, so real cabinets can enroll against the production CA.
+24. **Key ceremony tooling and the runbook**, before the first real cabinet trusts anything: production CA, release, approved-list,
+    destination-list and library keys.
+25. **Silent installer** with the site token, for LogMeIn Resolve. With these three and the release after section S, a canary site can
+    go live on the owner's sync and satellite pair while the rest is built; what it shows feeds the later sections.
+
+### U. User experience (13)
+Built before the features that need it, so sections 1 to 13 use it rather than being redone later. The console guide closes it.
+26. **Design system and copy standard:** the layout grid, tables, command bar, forms, drawers, status chips, empty and error states,
+    the relative-time format and a lint on interface strings. Documented in the console guide.
+27. **Navigation and page frame:** five areas, the notification tray in place of banners, a compact demo marker, Admin grouped.
+28. **Failure and notification states.** One lifecycle for everything the console starts: queued, sent, running, done, and the four
+    ways it can end badly (failed with the cabinet's reason, timed out, cabinet offline and waiting, refused by policy or permission),
+    each with its own wording and next step. A batch ends as "done on 47 of 50" with the three listed and **Retry the failed** on the
+    failures only. Work that finishes after the user leaves the page lands in the notification tray; a toast is kept for a new major
+    alert. A Playwright matrix drives every state on the demo (timeout, refusal, offline, partial batch, server restart mid-batch), so
+    no flow can end in a spinner or a silent nothing.
+29. **One settings table, read side,** at fleet, client, site and cabinet: value here, effective value, source, status.
+30. **One settings table, write side:** inline edits, Review changes with the diff, the affected cabinets and one authenticator code;
+    Apply and Revert through fixed operations, with a read-back to check.
+31. **Pickers** for services, USB devices and time zones, populated from what the fleet reports.
+32. **Command bar with preview** on site, client and selected cabinets: sync time, set the time zone, apply the firewall policy, run
+    an action, send a package. Runs on the batch engine with per-cabinet progress.
+33. **Fleet and site tables:** multi-select, saved filters, a free-space column with a "low disk" filter (built once, on the new
+    table, rather than on the old one first), and the site tree (each sync cabinet and its satellites: link state, drawer link, sync
+    address, time drift, kept services, pending updates).
+34. **The client view:** its sites, exceptions in force, rollouts, approvals and updates.
+35. **Cabinet identity and overview:** rename with Edit, Save and Cancel and the PC-name suggestion; no false name warning; the
+    overview reduced to health, identity, drift and load; tests moved to Troubleshoot and notes to a side panel; the menu grouped and
+    searchable.
+36. **Alerts area:** alerts, incidents and issues as one area with tabs; acknowledge, assign and resolve from the list.
+37. **Keyboard and command search:** the jump box runs commands; shortcuts and focus order checked by the accessibility tests.
+38. **Console guide with screenshots.** A Playwright script drives the demo, on synthetic data only, through each main workflow
+    (triage, cabinet diagnosis, a lost drawer link, an approval, a rollout, an action run, enrollment and replacement, enforcement
+    signing) and writes the screenshots into the guide. One command regenerates them. Written once, after the user experience work, so
+    the prose is not rewritten for every console PR; from then on each console PR regenerates its screenshots.
+
+### 1. Permissions and approvals (2)
+39. One server-side decision table: ability, bypass grant, risk and scope give exactly one outcome (allow, needs approval, refuse).
+    Approvals are wired to actions above read level.
+40. Withdrawing a grant reaches work already running: it is rechecked before every undispatched step, and queued writes that are no
+    longer allowed are withdrawn.
+
+### 3. Batch engine (3)
+41. The maintenance window is bound to the command and checked again on the agent at the disruptive step.
+42. Disruptive work is serialized per sync group across job kinds, and a skipped canary no longer releases the job.
+43. A satellite waits for its sync cabinet to be back **with its kept services running**.
+
+### 2. Actions (1)
+44. Run an action on a site, client or the fleet through the batch engine. Change actions stop at a client.
+
+### 5. Configure (6)
+45. **Role change without a gap (PR 5b).** Every signing batch signs each cabinet's policy for both roles, so the agent already holds
+    the sync and the satellite configuration. A role change, or a handover, switches the agent to the other signed one at once, with
+    no extra step for anyone. Two safeguards: the agent still never disables SQL on a cabinet it knows is acting as a sync cabinet,
+    and the switch waits for both agents to acknowledge the handover. A replacement cabinet inherits its predecessor's configuration
+    (as it does today) and is included in the next signing batch.
+46. Role settings from the sync and satellite baselines. The firewall stays **off fleet-wide** (the owner's decision); a client or
+    site turns it on as an exception. Wherever it is on, the sync cabinet gets its SQL-port allow rule from the site's subnet
+    automatically, so turning the firewall on can never cut the satellites off.
+47. Services picked from the cabinet's own list, kept running or kept disabled per scope, with start, stop and restart on the row.
+48. Exceptions with a reason, an optional end date and an audit entry, shown on every view they affect.
+49. IPv6 off (new agent operation plus server): recorded, needs a restart, sync cabinet first.
+50. Per-device USB "allow the computer to turn off this device" (new agent operation plus server).
+
+### 7. Handover, restarts, time, updates (6)
+51. Sync handover on the server: a durable in-progress state, a resumable last step, no half-switched site.
+52. The handover's status page and console flow.
+53. Ordered restarts: sync cabinet first, satellites only once it is back.
+54. Site time: a time-source agent operation (`w32tm` by full path, fixed arguments) and "Sync time" on the command bars.
+55. Windows Update install through the Windows Update Agent (agent operation).
+56. Windows updates on the server: approved per client, rings per site, sync first, in the window, downloads staggered.
+
+### 6. SQL (6)
+57. The documents first: the ten files whose wording SQL changes, and the data-protection rules (classification, no-store, redaction,
+    synthetic fixtures).
+58. Named, typed, parameterised queries, signed by a second Admin.
+59. Agent execution under a database-enforced read-only principal, with row and time limits, and results never stored.
+60. The principal's lifecycle: provision, verify the grants after install (fails closed until verified), replace, revoke.
+61. The run flow: scope rechecked per cabinet and before rows return, the decision table, and the off switch.
+62. SQL runs on a site or client through the batch engine.
+
+### 8. Change watch (3)
+63. Every change a cabinet receives is recorded with its date.
+64. The significance test and the "After <change>: <signal>" fleet issue, which pauses the job.
+65. The single-canary stop rule and the minimum observation window before the next batch.
+
+### 9. Software library (4)
+66. Standalone Windows updates (.msu, `wusa.exe` by full path).
+67. The destination list: signed with the offline key, versioned, scoped and replay-proof.
+68. File packages on the agent, with containment checked against the object actually opened (UNC, `\\?\`, reparse points, 8.3 names,
+    races). The hostile-path tests run on Windows CI.
+69. File package signing rules: data files only, a fail-closed scan bound to the published digest.
+
+### 10. Remaining fleet work (8)
+70. Update compliance.
+71. Site readiness (unknown is never ready).
+72. Incident correlation: the shared drivers and updates.
+73. Reporting: the daily health snapshot, exception reports, the vanished-device alert.
+74. Restart the agent on request.
+75. #288: test the enrollment chain check.
+76. #56: read grants need re-approval after reactivation.
+77. #41: retire cabinet-to-cabinet ping. The one-off firewall page becomes a read-only view of each cabinet's profiles; every firewall
+    change, a client's or site's "on" exception included, goes through the settings table and the signed policy.
+
+### 11. Cleanup (5)
+78. The comment rule, with a test that stops new ones; safety reasons move into the spec first.
+79. Stop committing generated files, behind a generation step in CI.
+80. Remove dead exports and stale doc text, and split the largest files.
+81. **Retention and size budget for every growing table.** Command rows are pruned after 365 days (a setting); the audit log keeps the
+    record. The pass found `commands` rows, `sign_ins`, `security_alerts`, `rollouts`, `case_notes`, `enrollment_requests` and the
+    replacement re-apply tables growing with no pruning rule (see question 4).
+82. Unused columns, last, table by table.
+
+### 12. Agent work (9)
+83–84. TPM-held agent keys (TPM 2.0, software key otherwise); re-enrollment with Admin approval on replacement.
+85. Process signer and parent.
+86. Boot configuration and the recovery environment.
+87. Windows Error Reporting crash mining.
+88. SFC and DISM repair.
+89. Connectivity checks (lookup, TCP, TLS, latency and loss, path MTU, gateway, each satellite's reach to its sync cabinet's SQL
+    port).
+90. AMT detection.
+91. On-demand ETW: named providers, 5 minutes, 20 MB, encrypted, deleted after 7 days, Admin with step-up, every download audited.
+
+### 13. Into the field (3)
+92. Bulk enrollment approval by site import.
+93. The capacity re-run at 10,000 cabinets, with the new features and the load generator on a separate machine, against stated
+    thresholds and the data budget for SQL Server 2025 Express.
+94. Recorded restore drill, incident rehearsal and the hardware write-safety proof. Needs the owner's sync and satellite pair and a
+    canary site.
+
+### Dev branch, remote access (1, plus upkeep)
+95. The development publish path (plan 5.1): the real four projects with the SSH transport, signed with the publisher CA, packaged by
+    `new-agent-release.py`, put in the store, with an automated end-to-end test of the tunnel lifecycle.
+
+    Keeping the branch level with `main` (plan 5.2) is one merge after each run of merges, not a PR. The branch is never merged to main.
+
+## Decided by the owner (2026-12-07)
+
+1. **Enforced settings** (firewall, USB power, kept-disabled services) are put back by the agent. Only a failure to hold one raises an
+   alert; a setting the agent keeps putting back is the hold working, and read-only cabinets stay silent (D185).
+2. **Role change:** each signing batch signs a cabinet's policy for both roles, so a role change or handover switches at once, with
+   no extra step (PR 45). A replacement cabinet inherits its predecessor's name and configuration (PR 3).
+3. **Disk:** threshold alerts only, no per-drive trend (PR 1). The unused storage-health read path is retired (PR 5).
+4. **Retention:** command rows are pruned after 365 days; the audit log keeps the record (PR 81).
+5. **Database:** move to SQL Server 2025 Express (PR 15), once its 50 GB limit is confirmed on Microsoft's own page.
+6. **Recovery point:** the FULL recovery model with log backups every 15 minutes, provided the 10,000-cabinet baseline shows no
+   measurable effect on heartbeat and command latency; a longer interval otherwise (PR 19).
+7. **Screenshots** are generated by script from synthetic demo data and committed. Every test is automated and explained in the
+   testing guide, not in code comments (PRs 14 and 38).
+8. **Firewall:** off fleet-wide by default. A client or site turns it on as an exception, and wherever it is on, the sync cabinet's
+   SQL-port allow rule from the site's subnet is added automatically (PR 46).
+9. **Console:** every flow (configuring firewalls, renaming a cabinet, applying time across a site) is built as a professional
+   technical management console with minimal copy (section U).
+10. **Demo data** is current and realistic: a normal day, not a disaster at rest, including a drawer that has lost its link (PR 13).
+11. **Pilot track:** the production CA loader, key ceremony tooling and the silent installer move up to right after section S
+    (PRs 23 to 25), so a canary site runs early.
+
+Alert notifications (PR 7) are webhooks to Teams, Slack or any endpoint. They do not change decision 6 of 2026-11-30: the platform
+still sends no email.
+
+**Still needed from the owner:** a real sync and satellite pair, and a canary site, for the pilot track and section 13.
+
+## Review behind the 2026-12-07 order
+
+The order above came out of five adversarial passes over the code, the running demo and the plan itself. What each found, and where
+it is fixed:
+
+| Finding | Where |
+|---|---|
+| The last 10,000-cabinet run missed its own thresholds: command delivery p95 of 60 to 170 s against a 3 s target, and shedding that continued after the ramp. Other scenarios had only run at 300 cabinets. | PRs 18 and 21 |
+| SQL Server 2022 Express caps a database at 10 GB, against a recorded first-year estimate of 9.2 GB at 10,000 cabinets. | PRs 15 and 81 |
+| Package and agent downloads have no resume and no limit on how many run at once, so a fleet rollout can starve heartbeats. | PR 16 |
+| A shed request pauses every loop on the agent, the heartbeat included (#297). | PR 17 |
+| One nightly backup in the SIMPLE recovery model allows up to a day of lost data. | PR 19 |
+| The server's health is visible only on its own System health page. | PR 20 |
+| A failed off-server backup copy and a stopped scheduled job are written only to logs. | PR 6 |
+| Alerts reach no one outside the console. | PR 7 |
+| A lost drawer link raises no alert. | PR 2 |
+| A transaction that runs two queries at once hangs instead of failing (the #386 CI hang). | PR 4 |
+| Flaky tests (the welcome tour among them) turn unrelated PRs red. | PRs 8 and 9 |
+| Several tables grow with no retention rule (`commands`, `sign_ins`, `security_alerts`, `rollouts`, `case_notes`, `enrollment_requests`, the replacement re-apply tables). | PR 81 |
+| The documentation mixes current fact with history, has no diagrams or screenshots, and code comments cite it hundreds of times. | PRs 10 to 12, 14, 22 and 38 |
+| The demo is a disaster at rest: 78 open major alerts, blue screens on 62 of 121 cabinets, dates and versions fixed in the past. | PR 13 |
+| Console work can end without a clear answer, a batch has no retry for the failed cabinets, and work that finishes off-page is lost from view. | PR 28 |
+| The console: site and client pages are twelve stacked forms; free text where a pick list belongs; about 200 px of banners on every page; ten overlapping menu items and a flat Admin grid of 19 links; no site-wide action or multi-select; a bare rename box with a false name warning; a 2,400 px cabinet overview; internal names in the interface. | Section U |
+
+Already sound when checked: no shell or composed-command launch in the agent; SQL assembled from fragments uses internal constants
+only; `__Host-`, HttpOnly, Secure and SameSite=Strict cookies; a CSP and body limits on both APIs; throttled sign-in; batched and
+audited retention; npm audit and package signatures for all three Node projects and a NuGet vulnerability scan on every CI run;
+Dependabot weekly on every ecosystem; backups checksummed, verified and encrypted before they leave the container.
+
+### Console principles (section U)
+
+- Dense tables, not cards; state shown as text and colour; one primary action per view.
+- Every change is previewed before it runs, with its scope: which cabinets change, and how.
+- Inheritance (fleet, client, site, cabinet) is shown in one settings table, never explained in prose.
+- At most one helper line per control; no internal names; relative times with the exact time on hover.
+- Every flow has a Playwright test that drives it end to end on synthetic data and checks accessibility (WCAG 2.1 AA with axe).
+- Desktop first: 1280 px minimum, no mobile layout.
+
+### The demo fleet at rest (PR 13)
+
+121 cabinets on a normal day. PR 13 holds the demo to at most 15% of cabinets with an open alert, at most 5% major and no fleet-wide
+alert at rest. The crash incident (6 of 20 cabinets at one site after a storage driver update, 2 restarting in a loop) is a guided
+scenario, not the resting state. Corrections enforcement made show in the cabinets' history as "put back", not as alerts.
+
+| Condition | Cabinets | Severity |
+|---|---|---|
+| Drawer link lost (adapter "Ethernet 2", 172.23.0.1 last seen 07:42) | 1 | Major |
+| Offline (one since last night, one moved and not yet back on the network) | 2 | Major |
+| Kept service will not start (the scanner service) | 1 | Major |
+| A standard could not be held (a clinic group policy turns the firewall back on) | 1 | Major |
+| Low disk space | 2 | Warning, major |
+| Blue screen in the last 7 days | 1 | Minor |
+| Fingerprint scanner dropping off since a driver update | 1 | Minor |
+| Windows update failed | 1 | Minor |
+| Wrong time zone, and a clock 7 minutes off | 2 | Minor |
+| Site DNS drift (one site, three cabinets, one bulk fix) | 3 | Minor |
+| Errors waiting to be mapped to an issue | 1 | Info |
 
 ## Decided by the owner (2026-11-30)
 
@@ -765,13 +1089,11 @@ starts when the one it depends on has merged.
     building blocks over repetition: one batch engine, one decision table, one set of console tables and command
     bars, one data loader.
 
-**Still needed from the owner:** a real sync and satellite pair, and a canary site, for section 13.
-
 ## Carried from the previous plan
 
 Kept from the plan this one replaced (git history has it whole). Items it listed elsewhere are in the sections above.
 
-**A green repository:** ten consecutive green runs on `main` (old item 1.4); the flaky tests are in section 10.
+**A green repository:** ten consecutive green runs on `main` (old item 1.4); the flaky tests are PRs 8 and 9.
 
 ### Development branch only
 
