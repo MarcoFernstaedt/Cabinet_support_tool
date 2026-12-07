@@ -10,6 +10,9 @@ An internal support tool that lets Mashura support staff diagnose CUBEX and Zimb
 - Server: a Node service that authenticates staff, relays their requests to agents, stores results, raises alerts and keeps the audit log. It originates no command without a person's approval: every command traces back to a person clicking something, or to a change an Admin approved with an authenticator code that names what follows from it (a replaced cabinet's settings put back on its replacement, issued in that Admin's name; 05-server-spec.md "Replacing a cabinet").
 - Agent: a C# Windows service on each cabinet, split into a low-privilege network process and a privileged broker that never touches the network. It connects outward to the server, polls for commands, runs only operations in its fixed catalog, and reports results. It also watches the cabinet in the background and reports errors and changes.
 
+The containers, deployment, trust boundaries and the main flows are drawn in
+[architecture and flows](../platform/architecture.md).
+
 ## Request flow
 
 1. A support member clicks an action in the console.

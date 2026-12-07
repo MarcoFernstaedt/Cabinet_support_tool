@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D199](#d199-the-architecture-is-drawn-containers-deployment-trust-boundaries-and-the-main-flows-as-diagrams-kept-in-the-repository-2026-12-07) | 2026-12-07 | The architecture is drawn: containers, deployment, trust boundaries and the main flows, as diagrams kept in the repository |
 | [D198](#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07) | 2026-12-07 | The specs describe what is built; milestone and roadmap specs retire, and a link check holds every reference |
 | [D197](#d197-the-plan-cache-tests-survive-another-tests-database-work-the-lock-test-waits-for-its-holder-the-claim-race-waits-for-the-claim-and-the-signing-test-reports-what-happened-when-one-admin-signs-two-waiting-versions-at-the-same-moment-2026-12-07) | 2026-12-07 | The plan-cache tests survive another test's database work, the lock test waits for its holder, the claim race waits for the claim, and the signing test reports what happened when one Admin signs two waiting versions at the same moment |
 | [D196](#d196-five-tests-that-failed-on-timing-not-on-what-they-check-now-wait-for-the-event-they-depend-on-2026-12-07) | 2026-12-07 | Five tests that failed on timing, not on what they check, now wait for the event they depend on |
@@ -202,6 +203,36 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D8](#d8-database-setup-waits-up-to-300-seconds-per-statement-pr-132) |  | Database setup waits up to 300 seconds per statement (PR #132) |
 | [D9](#d9-result-outbox-each-pending-result-gets-a-strictly-later-write-time-pr-132) |  | Result outbox: each pending result gets a strictly later write time (PR #132) |
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
+
+---
+
+## D199. The architecture is drawn: containers, deployment, trust boundaries and the main flows, as diagrams kept in the repository (2026-12-07)
+
+**Decision.** Plan PR 11. A new `docs/platform/architecture.md` draws, in Mermaid, the system's context, its containers, the
+server's and the agent's components, a deployment, and the trust boundaries, then follows seven flows step by step: enrollment
+(and a replacement cabinet), the heartbeat and long poll, a privileged write through the broker, a package checked on the
+cabinet, a staged rollout, an approval request, and the enforcement policy's signing and offline hold. Each diagram has a short
+text saying what it shows and naming the spec section it comes from. The top-level README, `docs/platform/README.md` and 01 link
+to it.
+
+**Why.** The specs state each rule in text, one component at a time. Following a request across the console, server, agent and
+broker meant reading four files; a reviewer at the end-of-project review needs the whole path on one page.
+
+**Considered.**
+- *Diagrams as images (draw.io, PNG).* Rejected: an image cannot be reviewed in a diff, and drifts from the text unseen.
+- *Putting the diagrams in 01.* Not done: 01 is the rule; the drawings explain it, and a spec reader does not need thirteen diagrams
+  first. 01 links to them.
+- *Generating the diagrams from code.* Not done: the flows cross processes and machines that no single source describes; the
+  reference generated from code is PR 12's.
+
+**Costs.** A change to a drawn flow updates its diagram in the same PR; nothing checks that automatically beyond the links.
+
+**Proven.**
+- All 14 Mermaid diagrams in the repository (13 new, and the README's) parse with Mermaid 11.4.1 in Chromium.
+- The link check passes, including every link and heading the new page names.
+- Each flow was checked against the code it draws: package staging (the network process downloads to its own folder, the broker
+  copies it to staging, then checks hash, signature and publisher), a replacement's settings put back, and approval escalation
+  (Tier 2 first, Admins after 5 minutes, expiry at 30).
 
 ---
 
