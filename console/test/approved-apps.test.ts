@@ -18,7 +18,7 @@ test("a name the server would refuse is refused on the page", () => {
 test("an entry needs a name, a full .exe path, a service name for a service, and no duplicate", () => {
   assert.equal(entryProblem(app(), []), null);
   assert.match(entryProblem(app({ name: " " }), [])!, /name/);
-  for (const path of ["scan.exe", "C:\\Vendor\\scan.bat", "\\\\server\\share\\scan.exe", "C:\\Vendor\\..\\scan.exe", "C:\\Ven<dor\\scan.exe",
+  for (const path of ["scan.exe", "C:\\Vendor\\scan.bat", "\\\\server\\share\\scan.exe", "C:\\Vendor\\..\\scan.exe", "C:\\..\\Vendor\\scan.exe", "C:\\Ven<dor\\scan.exe",
     "C:\\scan.exe", "C:\\a\\\\scan.exe", "C:\\Vendor.\\scan.exe", "C:\\Vendor \\scan.exe"])
     assert.match(entryProblem(app({ path }), [])!, /full path/, path);
   assert.match(entryProblem(app({ kind: "service" }), [])!, /service/);

@@ -22,13 +22,13 @@ public sealed class ApprovedApps
     public static ApprovedApps None { get; } = new([]);
 
     /// <summary>The contract's approvedAppKey; checked again so a tampered list cannot name something else.</summary>
-    private static readonly Regex KeyPattern = new("^app:[^\\\\/:*?\"<>|]{1,59}$", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
+    private static readonly Regex KeyPattern = new("^app:[^\\\\/:*?\"<>|]{1,59}\\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
 
     /// <summary>The contract's windowsProgramPath: an absolute local path to a program file, no arguments.</summary>
-    private static readonly Regex ProgramPattern = new(@"^[A-Za-z]:\\(?!.*(^|\\)\.{1,2}(\\|$))[^\u0000-\u001f\u007f<>:""/|?*]+\.[Ee][Xx][Ee]$", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
+    private static readonly Regex ProgramPattern = new(@"^(?![\s\S]*\\\.{1,2}(\\|\z))[A-Za-z]:\\[^\u0000-\u001f\u007f<>:""/|?*]+\.[Ee][Xx][Ee]\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
 
     /// <summary>The contract's shortText: one line, no control characters.</summary>
-    private static readonly Regex TextPattern = new("^[^\u0000-\u001f\u007f]*$", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
+    private static readonly Regex TextPattern = new("^[^\u0000-\u001f\u007f]*\\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
 
     private const int MostEntries = 32;
 

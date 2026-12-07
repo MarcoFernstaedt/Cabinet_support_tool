@@ -1321,6 +1321,19 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
 - **Steps run one at a time**, the next sent when the last answers (by the recorded result, and a minute sweep as a safety net);
   a step that fails, is refused or times out stops the run there.
 
+## Path segments ending in a dot or a space (2026-12-07, open)
+
+Windows drops a trailing dot or space from a path segment, so `C:\Vendor\.. \Windows\System32\cmd.exe` names `C:\Windows\...`
+although its text has no exact `..` step. The contract's `windowsProgramPath`, and the `disk.folders` and `files.list` path
+patterns, refuse only exact `.` and `..` steps (decision-log D190), and the agent's approved-list program pattern does the same.
+The console (`pathShapeOk` in `console/src/lib/approved-apps.ts`) and the server (`server/src/services/program-path.ts`) refuse a
+segment ending in a dot or a space, and the agent's folder check (`FilesListing.Canonical`) does too, so an approved list and a
+folder listing are covered. `firewall.setRule` is not: its program path is checked by the contract alone and goes to the firewall's
+CreateRule as given, so a rule can name another program than its text reads.
+
+Open: whether the contract (and the agent's program pattern) should refuse a segment ending in a dot or a space, as the console
+and the server do. Suggested: yes, before firewall rules with a program path are used on cabinets. Found in the owner's review of #390.
+
 ## Applicability by Windows version (plan section 3, 2026-12-03, decided, one default open)
 
 A software-library package now declares the Windows versions it is for (a non-empty subset of `windows10` and `windows11`);
