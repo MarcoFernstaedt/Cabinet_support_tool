@@ -35,6 +35,8 @@ public sealed class AgentConnectionOptions
     public Upgrades.UpgradeCoordinator? Upgrades { get; init; }
     /// <summary>Each firewall profile's on/off state for the heartbeat (from the firewall watcher), so the server can compare it with the client's policy.</summary>
     public Func<FirewallProfileSwitches?>? FirewallProfiles { get; init; }
+    /// <summary>The enforcement policy revision the broker is holding now (§5.4), acknowledged in the heartbeat; null when none is held or an older agent build.</summary>
+    public Func<string?>? EnforcementRevision { get; init; }
     /// <summary>The cabinet's Windows time zone ID, compared by the server with its site's zone. Null when it cannot be read or is not a reportable ID.</summary>
     public Func<string?>? TimeZoneId { get; init; }
     /// <summary>A small load sample sent with each heartbeat, or null when none can be taken yet.</summary>
@@ -399,6 +401,7 @@ public sealed class AgentConnection(AgentConnectionOptions o)
                         UnsignedUpgrades = Upgrades.UpgradeTrust.AcceptsUnsignedPrograms ? true : null,
                         AgentVersion = o.AgentVersion, UptimeSeconds = o.UptimeSeconds(), ReadOnlyMode = o.Config.ReadOnlyMode, ClockSkewSeconds = skew,
                         FirewallProfiles = o.FirewallProfiles?.Invoke(), TimeZoneId = o.TimeZoneId?.Invoke(), Health = health,
+                        Enforcement = o.EnforcementRevision?.Invoke() is { } rev ? new HeartbeatEnforcement { Revision = rev } : null,
                     }, token).ConfigureAwait(false);
                     s.Link.Reached();
                     local.Reset();

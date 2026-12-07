@@ -32,6 +32,7 @@ export const ISSUE = {
   firmwareDrift: "00000000-0000-4000-8000-000000000128",
   peerDifference: "00000000-0000-4000-8000-000000000129",
   noIp: "00000000-0000-4000-8000-000000000130",
+  enforcementFailed: "00000000-0000-4000-8000-000000000131",
 } as const;
 
 /** What the engine knows about an event when it matches: the event as the agent sent it. */

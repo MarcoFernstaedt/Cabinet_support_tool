@@ -40,6 +40,8 @@ export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   config_versions: "client",
   diagnoses: "client",
   diagnosis_batches: "client",
+  enforcement_corrections: "client",
+  enforcement_policies: "client",
   enrollment_baselines: "client",
   enrollment_requests: "platform",
   error_daily: "client",
@@ -103,6 +105,7 @@ export const CROSS_REFERENCES: readonly string[] = [
   "remote_sessions -> users",
   "action_run_targets -> action_runs",
   "rollout_targets -> rollouts",
+  "enforcement_policies -> users",
 ];
 
 /** Columns that name a client's cabinet, site or client directly, for a client table with no foreign key to the directory. */

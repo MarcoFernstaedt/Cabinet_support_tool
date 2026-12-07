@@ -311,6 +311,21 @@ export function InstallTokens() {
   );
 }
 
+/** One role's kept-disabled list editor (satellite, sync or standalone). The list refines the fleet default for cabinets of that role. */
+function RoleDisabledEditor({ role }: { role: "satellite" | "sync" | "standalone" }) {
+  const d = useLoad<{ role: string; own: string[] | null; fleet: string[] | null }>(`/api/admin/disabled-services/role/${role}`);
+  if (!d.data) return null;
+  const fleet = d.data.fleet;
+  return (
+    <div style={{ marginTop: "0.75rem" }}>
+      <h4 style={{ margin: "0 0 0.25rem", textTransform: "capitalize" }}>{role}</h4>
+      <DisabledListEditor endpoint={`/api/admin/disabled-services/role/${role}`} own={d.data.own}
+        inherited={fleet && fleet.length ? `the fleet default (${fleet.join(", ")}).` : "no services are kept disabled (the fleet default)."}
+        what={`every ${role} cabinet without its own, its site's or its client's list`} editable onSaved={d.reload} />
+    </div>
+  );
+}
+
 export function ScannerDefault() {
   const scanner = useLoad<{ hardwareIds: string[] | null }>("/api/settings/scanner");
   const firewall = useLoad<{ policy: Policy }>("/api/admin/firewall-policy");
@@ -354,6 +369,11 @@ export function ScannerDefault() {
         <h2 id="fleet-disabled">Services kept disabled (fleet default)</h2>
         {disabled.data && <DisabledListEditor endpoint="/api/admin/disabled-services" own={disabled.data.names} inherited="no services are kept disabled."
           what="every cabinet without its own list" editable onSaved={disabled.reload} />}
+        <h3 id="role-disabled" style={{ marginTop: "1.5rem" }}>By role</h3>
+        <p className="muted small">A role's list applies to every cabinet of that role, refining the fleet default above; a client, site or cabinet list still overrides it. Use it for a per-role standard such as SQL kept disabled on every satellite.</p>
+        <RoleDisabledEditor role="satellite" />
+        <RoleDisabledEditor role="sync" />
+        <RoleDisabledEditor role="standalone" />
       </section>
       <section className="panel" aria-labelledby="fleet-drawer">
         <h2 id="fleet-drawer">Drawer addresses</h2>

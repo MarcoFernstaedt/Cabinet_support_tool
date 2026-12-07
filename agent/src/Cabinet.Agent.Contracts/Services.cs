@@ -138,6 +138,13 @@ public sealed record SignedApprovedList
     public required ApprovedListSignature Signature { get; init; }
 }
 
+/// <summary>A signed enforcement policy as the heartbeat answer carries it: base64 of the document's exact bytes and the signature over them.</summary>
+public sealed record SignedEnforcementPolicy
+{
+    public required string Document { get; init; }
+    public required EnforcementPolicySignature Signature { get; init; }
+}
+
 public enum ApprovedAppKind { Application, Service }
 
 public enum ApprovedListLevel { Fleet, Client, Site, Cabinet }
@@ -176,6 +183,47 @@ public sealed record ApprovedListKeys
 {
     public required int Version { get; init; }
     public required IReadOnlyList<ApprovedListKey> Keys { get; init; }
+}
+
+/// <summary>Whether an enforced standard is held (put back) or only observed (reported). From the signed policy's item.</summary>
+public enum EnforcementMode { Hold, Observe }
+
+/// <summary>
+/// One cabinet's enforcement policy as an Admin signs it (agent/enforcement-policy.schema.json; docs/spec/09-open-decisions.md
+/// "Enforcement engine (§5.4)"). The broker reads this only after the signature over its exact bytes has verified against a
+/// list-signing key compiled into the agent, and then holds the items whose mode is Hold even while it cannot reach the server.
+/// </summary>
+public sealed record EnforcementPolicyDocument
+{
+    public required string Product { get; init; }
+    public required Guid CabinetId { get; init; }
+    /// <summary>The cabinet's role when the policy was issued: sync, satellite or standalone.</summary>
+    public required string Role { get; init; }
+    /// <summary>True when the role is sync: the broker never applies a kept-disabled list on a sync cabinet.</summary>
+    public required bool SyncCabinet { get; init; }
+    public required string Revision { get; init; }
+    public required DateTimeOffset IssuedAt { get; init; }
+    public required IReadOnlyList<EnforcementItem> Items { get; init; }
+    /// <summary>Service names that are both kept running and kept disabled: never enforced either way.</summary>
+    public required IReadOnlyList<string> Conflicts { get; init; }
+}
+
+/// <summary>One enforced standard: its category, its mode, and the desired value shaped per category (held in its raw JSON).</summary>
+public sealed record EnforcementItem
+{
+    /// <summary>services.watched, services.disabled, firewall.policy or usb.suspendOff.</summary>
+    public required string Category { get; init; }
+    public required EnforcementMode Mode { get; init; }
+    /// <summary>The desired value: a string[] of service names, the three firewall switches, or a boolean, per category.</summary>
+    public required System.Text.Json.JsonElement Desired { get; init; }
+}
+
+/// <summary>The detached signature over an enforcement-policy document's exact bytes (agent/enforcement-policy-signature.schema.json).</summary>
+public sealed record EnforcementPolicySignature
+{
+    public required string KeyId { get; init; }
+    public required string Algorithm { get; init; }
+    public required string Signature { get; init; }
 }
 
 /// <summary>

@@ -576,12 +576,86 @@ share a revision. The kept-disabled
 safeguards already resolved (never on a sync cabinet; a service that is both kept-running and kept-disabled is a conflict) ride along
 for the broker to honour in PR 5.
 
-**Open parameters still to pin before PR 5's agent build (not blocking PR 4).**
-1. The age after which a *change* (as opposed to a put-back) is no longer enforced — §5.4 left this undefined. Proposed default: 14
-   days from the policy revision's issue, put-backs always continuing. Confirm the value.
-2. Whether a dedicated **role-level** kept-disabled list is wanted (watched-running already has one from the role baseline). Proposed:
-   add it in PR 5 mirroring `services.watched.role.<role>`, so "SQL disabled on satellites" is a role standard, not a per-site setting.
-3. The **handover** hold's exact mechanics (both agents acknowledging a durable hold before role-sensitive changes) — designed in PR 5.
+**Open parameters — confirmed with the owner (2026-12-05), PR 5's agent build proceeds on these.**
+1. **No change-age cutoff.** The agent always enforces the current desired state, however old the change; there is no staleness
+   window. The owner's words: a standing standard (e.g. the fleet firewall-off default, or a client whose firewall must be *on*)
+   "could always be like that unless we change it and [the] agent should enforce it". The put-back/change distinction is therefore
+   not built: the broker holds whatever the current signed policy says. **The agent enforces even when it cannot reach the server**
+   (§5.4's "even offline"): it holds from the last signed policy document it stored, with no server round trip, so a cabinet that
+   loses contact keeps its standards. This is why the policy is a *signed, self-contained document* the broker can trust on its own.
+2. **Yes, a role-level kept-disabled list.** PR 5 adds `services.disabled.role.<role>` mirroring `services.watched.role.<role>`, so
+   "SQL disabled on satellites" is one fleet-level standard, editable per client/site/cabinet where a cabinet needs it running
+   instead (the conflict and sync-cabinet safeguards still apply). The owner wants the fleet default set in one place and narrowed
+   as needed: some cabinets keep a service running, others disabled.
+3. **Rollout mode: Hold immediately.** When enforcement first reaches a cabinet already in service, each enforceable standard starts
+   in **Hold** (the recorded default), not an Observe-first rollout — the fleet is 8,000+ cabinets and cannot be promoted by hand.
+   Observe stays available per scope (fleet/client/site/cabinet) for anything the owner wants to watch rather than hold.
+4. **Handover hold — deferred to a follow-up PR (PR 5b).** The old/new-agent durable-hold mechanics are still underspecified; PR 5
+   ships the testable core (broker put-back for the four categories, revision acknowledgement, signature verification, offline
+   enforcement, and the server-side correction recording + an alert when a put-back fails) and the handover hold follows once designed.
+5. **Capture-on-deploy stays PR 8 (next).** The owner also wants, when enforcement first reaches an *existing* cabinet, its current
+   network/DNS/IP setup captured as the baseline with an alert on later change (to revert, edit config, or work with the client's
+   team). Network stays observe-only — never auto-changed — so this is the PR 8 "capture-on-deploy baseline + drift/change alert"
+   build, sequenced immediately after PR 5, not folded into it.
+
+**Open question raised during the PR 5 server build (2026-12-05): what unit does the Admin sign?** The approved-list pattern we are
+reusing signs a small number of **per-level** documents (one each for the fleet, a client, a site, a cabinet that overrides) and the
+heartbeat hands each cabinet whichever level is *in force* for it — one signature covers thousands of cabinets. But the enforcement
+policy modelled in `enforcement.ts` is **per-cabinet**: it resolves four standards (watched, disabled, firewall, USB), each possibly
+in force at a different level, plus the per-cabinet mode (hold/observe), role and sync-cabinet flag, into one document. Signed as
+modelled, that is **one Admin signature per cabinet — 8,000+ signatures, re-triggered whenever any governing default moves** (a single
+fleet firewall-default flip re-signs the whole fleet). That collides with the owner's "can't manually do each" and must be settled
+before the server assembly and the C# broker are built on it, since the choice decides the signed document's shape and how much
+resolution logic lives on the agent:
+  - **(A) Per-cabinet document, signed in one automated batch.** Faithful to the model already built (the committed
+    `enforcement-policy` schema is per-cabinet). The server resolves every cabinet's exact policy; the Admin signs the batch in a
+    single offline ceremony on their own computer (P-256 signing is microseconds each; the human approves the run once, not each
+    cabinet). All trusted resolution (conflict/sync-cabinet gating, most-specific-wins) stays on the server, and the broker only
+    verifies and applies — the smallest, most auditable agent. Cost: a fleet-wide change needs a re-sign run before it reaches any
+    cabinet (the old signed policy stays in force until then, exactly as the approved list behaves today — arguably a feature, since
+    it keeps a second person in the loop). **Builder's recommendation**, as it keeps the agent minimal and matches the owner's
+    delegation ("look into which is best and proceed") while setting the fleet default in one place.
+  - **(B) Per-level standard documents, broker resolves.** Sign each level's standard lists (a handful of documents, exactly like the
+    approved list); the cabinet receives the signed level-documents that apply to it and the **broker** combines them and applies the
+    conflict/sync-cabinet gating. Fewest signatures and no re-sign on scale. Cost: moves trusted resolution logic into the C# broker,
+    and the per-cabinet mode (hold/observe) overrides still need their own signed per-level documents — more agent logic and a larger
+    Windows-tested surface.
+  - **(C)** Something else the owner prefers.
+This is logged per the "stop and ask rather than guessing" rule; the committed schema assumed (A) and would be revised for (B).
+
+**Decided (2026-12-05): (A) per-cabinet document, signed in one automated batch.** The owner confirmed the builder's recommendation.
+The server resolves and writes each cabinet's exact policy bytes; an Admin signs the batch in a single offline ceremony on their own
+computer (the signing tool iterates — P-256 signing is microseconds each — and the human approves the run once). All trusted
+resolution stays on the server and the broker only verifies the signature against its compiled-in keys and applies, keeping the agent
+minimal. A fleet-wide change re-emits the affected cabinets' documents for the next signing run; until the Admin signs, each cabinet
+holds its last signed policy (same behaviour as the approved list, and it keeps a second person in the loop before a new standard is
+enforced). The committed per-cabinet `enforcement-policy` schema stands; PR 5 builds the server assembly and the batch signing tool
+(`agent/install/Sign-EnforcementPolicy.ps1`, mirroring `Sign-ApprovedList.ps1`) on it.
+
+**Built (PR 5, 2026-12-06).** The server half (PR 4 before it) and now the agent half are in:
+- *Contracts:* `agent/enforcement-policy` and `agent/enforcement-policy-signature` schemas; the heartbeat answer carries the signed
+  policy and the heartbeat carries the revision acknowledgement (both version-gated — the answer field reaches only agents from 0.4.0,
+  since the heartbeat-answer contract is closed); the event schema gains the `enforcement` kind (fields `category`, `revision`).
+- *Server:* the per-cabinet document assembly, the pending→live batch-signing flow (assemble, download to-sign, upload signature,
+  verify, promote), version-gated heartbeat delivery, and the correction recording with the enforcement-failed alert (a put-back
+  Windows refused or that still reads back wrong; it closes when the category is next corrected). Owner's decision, 2026-12-07: a
+  setting the agent keeps putting back is the hold working and raises no alert; only a failure does. The repeated-correction alert
+  0054 added was replaced by this in 0055.
+- *Agent (C#, 0.4.0):* `EnforcementPolicyTrust` (verify the signature against the compiled-in list-signing keys, same keys as the
+  approved list), `EnforcementPolicyFile` (read and resolve the held policy from the persisted heartbeat answer — the offline hold —
+  with the Hold-only, sync-cabinet and conflict safeguards), `EnforcementWatcher` (the broker's 30-second put-back of kept-disabled
+  services, firewall policy and USB selective-suspend-off; keeping services running stays the service watcher's job), and
+  `EnforcementJournal` (the held revision and the corrections, broker-written and network-read — the same one-way channel as the
+  firewall journal). The agent build compiles the whole solution and runs its Core and Contracts tests; the firewall and USB runtime
+  behaviour is proven on windows-latest CI and the owner's Windows testing.
+
+**Still deferred:** the handover hold (PR 5b) and capture-on-deploy (PR 8), as scoped above.
+
+**PR 5 review (2026-12-06, owner).** Four refinements from the owner's review of the PR, confirmed and built:
+- **Read-only cabinets are never put back, and the broker records nothing there.** On a cabinet the client runs read-only, `EnforcementWatcher` returns before it compares anything: no put-back, no journalled correction and so no repeated-correction alert. It still acknowledges the held revision, and the hold resumes the moment read-only is turned off. What the console shows for such a cabinet is the state the cabinet already reports of itself (its firewall profiles, and the services and power reads). A read-only cabinet does not *report* drift either: decided by the owner on 2026-12-07, since an enforced standard alerts only when enforcement fails (corrected 2026-12-07 after the owner's review: an earlier wording said it recorded drift, which it never did).
+- **Kept-running services have no hold/observe mode.** They are kept running by the service watcher, never a broker put-back, so `services.watched` carries no settable mode: the server refuses to set one, the console shows it as the service watcher's rather than a Hold/Observe choice. The other three standards keep the mode.
+- **A role change does not lift the policy already held: the cabinet keeps enforcing it until an Admin re-signs at the new role (deliberate in PR 5).** The signed document carries the role it was signed for (it is in the revision hash). When a cabinet's role changes, the server stops serving the old document, and the console sees the mismatch because the current revision moves away from the signed one and the cabinet shows as waiting for a signature. But the broker keeps its stored hold: only a newer signed document replaces it, and an answer that carries none never lifts it (an unsigned "drop the hold" would let anyone who controls the server switch enforcement off). So until the Admin re-signs, the cabinet keeps enforcing the policy of its old role — on a satellite promoted to sync, that includes the satellite's kept-disabled list. The fix is the handover hold (PR 5b): a policy for the new role is stamped and signed **before** the role switch takes effect, so the cabinet never runs a role it holds no policy for. Until then, re-sign at the new role as part of any role change (corrected 2026-12-07 after the owner's review: an earlier wording implied the broker drops a wrong-role policy, which it does not).
+- **The firewall-vs-network split.** Firewall on/off is enforced; networking (static/DHCP, DNS) stays observe-only and is never changed — its drift and last working value are shown so the client's team can set a cabinet up. That capture is the PR 8 build above; pointing satellites at the sync cabinet is a later step.
 
 ### Which standards need an authenticator code (decided)
 

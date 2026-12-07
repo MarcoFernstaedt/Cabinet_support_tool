@@ -168,6 +168,46 @@ test("kept-disabled lists: the most specific level wins, null inherits, []; Tier
   assert.equal((await disabledLevels(db.app, cabinetId)).source, "none");
 });
 
+test("role-level kept-disabled list: a role default refines the fleet default and is overridden by a client; Admin only; role name validated", async () => {
+  const t1 = await account("tier1"); const c1 = await signIn(t1);
+  const t2 = await account("tier2"); const c2 = await signIn(t2);
+  const adm = await account("admin"); const ca = await signIn(adm);
+  // The shared cabinet is standalone here (the previous test set it back).
+  assert.equal((await db.app.query<any>("SELECT role FROM cabinets WHERE id = $1", [cabinetId])).rows[0].role, "standalone");
+
+  // Only an Admin may set a role list; Tier 1 may read it.
+  assert.equal((await call("PUT", "/api/admin/disabled-services/role/standalone", { names: ["MSSQLSERVER"] }, c2)).status, 403);
+  assert.equal((await call("PUT", "/api/admin/disabled-services/role/standalone", { names: ["MSSQLSERVER"] }, ca)).status, 200);
+  assert.deepEqual([(await disabledLevels(db.app, cabinetId)).source, (await disabledLevels(db.app, cabinetId)).effective], ["role", ["MSSQLSERVER"]]);
+
+  // The role default refines the fleet default: with both set, the role list wins for a cabinet of that role.
+  await call("PUT", "/api/admin/disabled-services", { names: ["SpoolerX"] }, ca);
+  assert.deepEqual([(await disabledLevels(db.app, cabinetId)).source, (await disabledLevels(db.app, cabinetId)).effective], ["role", ["MSSQLSERVER"]]);
+
+  // A client list still overrides the role default.
+  await call("PUT", `/api/clients/${clientId}/disabled-services`, { names: ["SQLBrowser"] }, c2);
+  assert.equal((await disabledLevels(db.app, cabinetId)).source, "client");
+  await call("PUT", `/api/clients/${clientId}/disabled-services`, { names: null }, c2);
+  assert.equal((await disabledLevels(db.app, cabinetId)).source, "role");
+
+  // A role with no list of its own falls back to the fleet default.
+  assert.equal((await db.app.query<any>("UPDATE cabinets SET role = 'satellite' WHERE id = $1", [cabinetId])).rowCount, 1);
+  assert.deepEqual([(await disabledLevels(db.app, cabinetId)).source, (await disabledLevels(db.app, cabinetId)).effective], ["fleet", ["SpoolerX"]]);
+  await db.app.query<any>("UPDATE cabinets SET role = 'standalone' WHERE id = $1", [cabinetId]);
+
+  // The GET shape: the role's own list and the fleet default.
+  assert.deepEqual((await call("GET", "/api/admin/disabled-services/role/standalone", undefined, c1)).body, { role: "standalone", own: ["MSSQLSERVER"], fleet: ["SpoolerX"] });
+
+  // The role name is validated: an unknown role is a 404 on read and a 400 on write.
+  assert.equal((await call("GET", "/api/admin/disabled-services/role/nope", undefined, c1)).status, 404);
+  assert.equal((await call("PUT", "/api/admin/disabled-services/role/nope", { names: ["A"] }, ca)).status, 400);
+
+  // Clean up.
+  await call("PUT", "/api/admin/disabled-services/role/standalone", { names: null }, ca);
+  await call("PUT", "/api/admin/disabled-services", { names: null }, ca);
+  assert.equal((await disabledLevels(db.app, cabinetId)).source, "none");
+});
+
 test("service events: an automatic restart opens a minor alert per service, 3 failed restarts a major one that recovery resolves, a missing service a minor one", async () => {
   await storeEvents(db.app, cabinetId, { events: [serviceEvent("BioScanSvc", "restarted")] });
   assert.deepEqual(await alertFor("service:restarted:BioScanSvc"), { state: "open", severity: "minor", title: "Service restarted automatically: BioScanSvc", occurrences: 1 });

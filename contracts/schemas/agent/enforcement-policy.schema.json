@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/agent/enforcement-policy.schema.json",
+  "title": "enforcement-policy",
+  "description": "One cabinet's enforcement policy as an Admin signs it (docs/spec/09-open-decisions.md, \"Enforcement engine (§5.4)\"). The server resolves the cabinet's enforceable standards and writes these exact bytes; an Admin signs them on their own computer with the list-signing key (the same key and ceremony as the approved list), and the cabinet's broker checks the signature against the keys compiled into the agent before it holds anything. The broker then enforces the items under mode \"hold\" even when it cannot reach the server, from the last document it stored. The product field keeps this signature from ever being mistaken for an approved list or a release. Identity (a rename) is not carried: the revision is a stable hash of what decides behaviour.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["product", "cabinetId", "role", "syncCabinet", "revision", "issuedAt", "items", "conflicts"],
+  "properties": {
+    "product": {
+      "const": "mashura-enforcement-policy"
+    },
+    "cabinetId": {
+      "description": "The cabinet this policy is for; the agent applies it only to itself.",
+      "$ref": "../common.schema.json#/$defs/uuid"
+    },
+    "role": {
+      "description": "The cabinet's role when the policy was issued.",
+      "enum": ["sync", "satellite", "standalone"]
+    },
+    "syncCabinet": {
+      "description": "True when the role is sync: the broker never applies a kept-disabled list on a sync cabinet (the safeguard).",
+      "type": "boolean"
+    },
+    "revision": {
+      "description": "A stable SHA-256 over everything that decides behaviour (the held items, role, syncCabinet and conflicts). The agent acknowledges this revision, so it can never hold one policy while another is in force.",
+      "$ref": "../common.schema.json#/$defs/sha256"
+    },
+    "issuedAt": {
+      "description": "When the server assembled the policy for signing.",
+      "$ref": "../common.schema.json#/$defs/timestamp"
+    },
+    "items": {
+      "description": "The enforceable standards, each with its mode and desired value. Network is never here (no network standard is enforced).",
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["category", "mode", "desired"],
+        "properties": {
+          "category": {
+            "enum": ["services.watched", "services.disabled", "firewall.policy", "usb.suspendOff"]
+          },
+          "mode": {
+            "enum": ["hold", "observe"]
+          },
+          "desired": {}
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "category": {"enum": ["services.watched", "services.disabled"]},
+              "mode": {"enum": ["hold", "observe"]},
+              "desired": {
+                "description": "The service key names kept running (services.watched) or kept disabled (services.disabled).",
+                "type": "array",
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {"$ref": "../common.schema.json#/$defs/serviceName"}
+              }
+            }
+          },
+          {
+            "properties": {
+              "category": {"const": "firewall.policy"},
+              "mode": {"enum": ["hold", "observe"]},
+              "desired": {"$ref": "../common.schema.json#/$defs/firewallProfileSwitches"}
+            }
+          },
+          {
+            "properties": {
+              "category": {"const": "usb.suspendOff"},
+              "mode": {"enum": ["hold", "observe"]},
+              "desired": {
+                "description": "True when USB selective suspend is held off.",
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "conflicts": {
+      "description": "Service key names that are both kept running and kept disabled: a contradiction the broker never enforces either way.",
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {"$ref": "../common.schema.json#/$defs/serviceName"}
+    }
+  }
+}

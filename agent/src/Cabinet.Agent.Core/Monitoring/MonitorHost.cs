@@ -20,6 +20,11 @@ public sealed class MonitorSources
     /// The broker does the restarting; this side only reports what changed.
     /// </summary>
     public Func<IReadOnlyList<string>?, CancellationToken, Task<IReadOnlyList<WatchedServiceStatus>>>? Watch { get; init; }
+    /// <summary>
+    /// The broker's enforcement corrections (§5.4): given the last sequence number this side reported, the put-backs the broker has
+    /// made since, oldest first. The broker does the enforcing and records them; this side only turns each one into an event.
+    /// </summary>
+    public Func<long, IReadOnlyList<Services.EnforcementCorrection>>? EnforcementCorrections { get; init; }
     /// <summary>The configuration collector (docs/spec/15-baselines-and-config.md): every category, from the same read operations a technician would run.</summary>
     public Func<CancellationToken, Task<ConfigSnapshotOutput>>? Config { get; init; }
     /// <summary>crash.list, for the new-dump monitor.</summary>
@@ -123,6 +128,11 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
             var reporter = new Services.ServiceWatchReporter(new StateFile<Services.ServiceWatchReporter.Seen>(State("service-watch-reported.json")), clock);
             loops.Add(Loop("watched services", _every.WatchedServices, TimeSpan.FromSeconds(5), t => WatchedServicesOnceAsync(reporter, t), token));
         }
+        if (sources.EnforcementCorrections is not null)
+        {
+            var store = new StateFile<EnforcementReported>(State("enforcement-reported.json"));
+            loops.Add(Loop("enforcement corrections", _every.WatchedServices, TimeSpan.FromSeconds(7), t => { EnforcementCorrectionsOnce(store); return Task.CompletedTask; }, token));
+        }
         if (sources.Config is not null && configQueue is not null)
         {
             var watch = new ConfigWatch(new StateFile<ConfigWatch.State>(State("config-state.json")), configQueue, clock, log);
@@ -167,6 +177,37 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
             log($"Watched service {e.Detail!.Fields!["service"]}: {e.Detail.Fields["change"]}.");
             Add(e);
         }
+    }
+
+    /// <summary>
+    /// Turns each new broker enforcement put-back into a correction event (§5.4), keeping the last sequence number reported so a
+    /// restart never sends the same one twice. The event id is derived from the correction, so the queue drops a duplicate anyway.
+    /// </summary>
+    public void EnforcementCorrectionsOnce(StateFile<EnforcementReported> store)
+    {
+        EnforcementReported seen = store.Load();
+        long last = seen.LastSeq;
+        bool any = false;
+        foreach (Services.EnforcementCorrection c in sources.EnforcementCorrections!(last))
+        {
+            var fields = new Dictionary<string, string>
+            {
+                ["category"] = c.Category, ["revision"] = c.Revision, ["outcome"] = c.Failed ? "failed" : "corrected",
+            };
+            Add(new AgentEvent
+            {
+                EventId = EventIds.For($"enforcement|{c.Category}|{c.Revision}|{c.Seq}"),
+                Kind = EventKind.Enforcement, OccurredAt = c.At, SeverityHint = c.Failed ? SeverityHint.Major : SeverityHint.Minor,
+                Detail = new EventDetail
+                {
+                    Message = c.Failed ? $"The agent could not put back an enforced standard ({c.Category})." : $"The agent put back an enforced standard ({c.Category}).",
+                    Fields = fields,
+                },
+            });
+            log($"Enforcement: {(c.Failed ? "could not put back" : "put back")} {c.Category} (revision {EventText.ShortText(c.Revision, 12)}).");
+            if (c.Seq > seen.LastSeq) { seen.LastSeq = c.Seq; any = true; }
+        }
+        if (any) store.Save(seen);
     }
 
     /// <summary>One drive check: the warnings go to the queue, and the whole report is kept for the next heartbeat to send once.</summary>
@@ -284,6 +325,12 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
             try { await Task.Delay(every, clock, token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
         }
     }
+}
+
+/// <summary>What the enforcement-correction reporter has already turned into events, so a restart never reports a put-back twice.</summary>
+public sealed class EnforcementReported
+{
+    public long LastSeq { get; set; }
 }
 
 /// <summary>Whether a log has new entries with given event IDs since the last look (any level).</summary>

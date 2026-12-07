@@ -17,9 +17,12 @@ public sealed class FakeFirewall : IFirewallControl
     public FirewallStateOutput Read() => new() { Profiles = Profiles.Values.OrderBy(p => p.Profile).ToList(), Rules = Rules.ToList(), RulesTruncated = false, Snapshots = [] };
     /// <summary>Like Windows when it refuses the change: the profile is left as it was.</summary>
     public bool ProfileFails;
+    /// <summary>Like a group policy that wins: Windows accepts the change, but the profile reads back as it was.</summary>
+    public bool ProfileIgnored;
     public void SetProfile(FirewallProfile p, bool enabled, FirewallAction i, FirewallAction o)
     {
         if (ProfileFails) throw new IOException("SetProfile failed");
+        if (ProfileIgnored) return;
         Profiles[p] = Profiles[p] with { Enabled = enabled, DefaultInbound = i, DefaultOutbound = o };
     }
     public int CountRules(string name) => Rules.Count(r => r.Name == name);

@@ -25,6 +25,19 @@ public interface IFirewallControl
     void Import(string path);
 }
 
+/// <summary>
+/// USB selective suspend on the active power plan, as the broker reads and sets it for enforcement (docs/spec/09-open-decisions.md
+/// "Enforcement engine (§5.4)"). The Windows implementation uses powercfg by full path; tests use an in-memory one. "Off" means the
+/// setting is disabled on both power sources — the state a cabinet whose scanner must never sleep is held to.
+/// </summary>
+public interface IUsbSuspend
+{
+    /// <summary>True when USB selective suspend is off on both power sources, false when it is on for either, null when it cannot be read.</summary>
+    bool? SuspendOff();
+    /// <summary>Turns USB selective suspend off (true) or on (false) on the active power plan.</summary>
+    void SetSuspendOff(bool off);
+}
+
 /// <summary>One network adapter's IPv4 and DNS settings, as the broker changes them.</summary>
 public interface INetworkControl
 {

@@ -93,6 +93,7 @@ test("a column owner that sets another feature's column, or writes its table any
     "cabinets services/sync-cabinets.ts", "cabinets services/watched-services.ts", "clients services/approved-apps.ts",
     "clients services/client-scanner.ts", "clients services/device-settings.ts",
     "clients services/firewall-policy.ts", "clients services/time.ts", "clients services/watched-services.ts", "clients services/writes.ts",
+    "enforcement_policies services/cabinets.ts",
     "sites services/approved-apps.ts", "sites services/device-settings.ts",
     "sites services/firewall-policy.ts", "sites services/network-baseline.ts", "sites services/settings.ts", "sites services/time.ts",
     "sites services/watched-services.ts",

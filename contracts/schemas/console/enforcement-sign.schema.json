@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/enforcement-sign.schema.json",
+  "title": "enforcement-sign",
+  "description": "An Admin's signature for one cabinet's enforcement policy (docs/spec/09-open-decisions.md \"Enforcement engine (§5.4)\"): the signature Sign-EnforcementPolicy.ps1 made over the exact document the server stamped for this cabinet and revision. The server checks it over those exact bytes, with a key the agents hold, before the policy goes into force. No step-up code: the signature is the Admin's confirmation, made on their own computer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cabinetId", "revision", "signature"],
+  "properties": {
+    "cabinetId": {
+      "description": "The cabinet whose policy this signs; checked against the address.",
+      "$ref": "../common.schema.json#/$defs/uuid"
+    },
+    "revision": {
+      "description": "The policy revision the signature is for, as the server stamped it and offered it for signing.",
+      "$ref": "../common.schema.json#/$defs/sha256"
+    },
+    "signature": {"$ref": "../agent/enforcement-policy-signature.schema.json"}
+  }
+}
