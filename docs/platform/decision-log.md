@@ -26,11 +26,15 @@ closed, so a new field only goes to an agent that parses it). The agent (bumped 
 - `EnforcementJournal` — the revision held and the corrections made, written by the broker and read by the network service (the same
   one-way file channel as the firewall journal, since the broker never opens a socket). The network service **acknowledges the held
   revision in the heartbeat** (so the console sees a cabinet lagging a newly signed policy) and turns each correction into an
-  `enforcement` event; the server records it and raises the repeated-correction alert (≥5 of one category in 24h). The broker puts a
-  drifted standard back on every 30-second check, but the journal records **at most one correction per category an hour**, so something
-  fighting the policy (a group policy, another tool) costs at most 96 rows a day per cabinet instead of thousands against the SQL Server
-  Express ceiling; the alert then means five separate hours with drift. The server keeps `enforcement_corrections` for 7 days (only the
-  24-hour alert window is read; each correction's history stays in events) and the nightly retention run prunes it in audited batches.
+  `enforcement` event. Each put-back is read back, and the event says whether it held (`corrected`) or not (`failed`: Windows refused
+  it, or it still reads back wrong, as when a group policy wins). **Only a failure raises an alert** (owner's decision, 2026-12-07: a
+  setting the agent keeps putting back is the hold working); the alert is major and closes when the category is next corrected. 0055
+  replaces the repeated-correction alert 0054 added, closing any open under the old meaning, and leaves 0054 unchanged. The broker
+  puts a drifted standard back on every 30-second check, but the journal records **at most one correction and one failure per category
+  an hour**, so something fighting the policy costs at most a few hundred rows a day per cabinet instead of thousands against the SQL
+  Server Express ceiling. The server keeps `enforcement_corrections` for 7 days (only the last day is read; each one's history stays
+  in events) and the nightly retention run prunes it in audited batches. Read-only cabinets stay silent: nothing is put back or
+  reported there.
 
 **Why.** The owner chose genuine agent-side put-back (D184) and asked to test the agent on a real Windows machine. Admin-signing (not
 server-signing) keeps the agent's two-process, deny-by-default guarantee: a compromised server cannot mint privileged auto-actions

@@ -36,9 +36,13 @@ public sealed class FakeServices : IServicePlatform
 
     public string? KeyName(string name) => Services.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Like a group policy that sets the start type back: the call succeeds, the start type does not change.</summary>
+    public bool IgnoreStartType;
+
     public void SetStartType(string name, ServiceStartType startType)
     {
         Calls.Add($"starttype {name} {startType}");
+        if (IgnoreStartType) return;
         Services[name] = Services[name] with { Start = startType };
     }
 

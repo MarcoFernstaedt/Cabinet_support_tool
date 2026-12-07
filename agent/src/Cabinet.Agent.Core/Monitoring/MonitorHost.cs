@@ -190,14 +190,21 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
         bool any = false;
         foreach (Services.EnforcementCorrection c in sources.EnforcementCorrections!(last))
         {
-            var fields = new Dictionary<string, string> { ["category"] = c.Category, ["revision"] = c.Revision };
+            var fields = new Dictionary<string, string>
+            {
+                ["category"] = c.Category, ["revision"] = c.Revision, ["outcome"] = c.Failed ? "failed" : "corrected",
+            };
             Add(new AgentEvent
             {
                 EventId = EventIds.For($"enforcement|{c.Category}|{c.Revision}|{c.Seq}"),
-                Kind = EventKind.Enforcement, OccurredAt = c.At, SeverityHint = SeverityHint.Minor,
-                Detail = new EventDetail { Message = $"The agent put back an enforced standard ({c.Category}).", Fields = fields },
+                Kind = EventKind.Enforcement, OccurredAt = c.At, SeverityHint = c.Failed ? SeverityHint.Major : SeverityHint.Minor,
+                Detail = new EventDetail
+                {
+                    Message = c.Failed ? $"The agent could not put back an enforced standard ({c.Category})." : $"The agent put back an enforced standard ({c.Category}).",
+                    Fields = fields,
+                },
             });
-            log($"Enforcement: put back {c.Category} (revision {EventText.ShortText(c.Revision, 12)}).");
+            log($"Enforcement: {(c.Failed ? "could not put back" : "put back")} {c.Category} (revision {EventText.ShortText(c.Revision, 12)}).");
             if (c.Seq > seen.LastSeq) { seen.LastSeq = c.Seq; any = true; }
         }
         if (any) store.Save(seen);

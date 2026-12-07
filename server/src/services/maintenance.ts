@@ -190,7 +190,7 @@ export async function runRetention(pool: Pool, o: BatchOptions = RETENTION_BATCH
   const incidents = await pruneClosedIncidents(pool, cut(r.alertsDays), o);
   const approvals = await pruneClosedApprovals(pool, cut(r.jobsDays), o);
   const actionRuns = await pruneClosedActionRuns(pool, cut(r.jobsDays), o);
-  // The enforcement engine's corrections serve only the repeated-correction alert's window; their history is in events (D185).
+  // The enforcement engine's corrections: only the last day is read; their history is in events (D185).
   const enforcementCorrections = await pruneOldEnforcementCorrections(pool, cut(CORRECTIONS_KEPT_DAYS), o);
   const run = { events, eventsCleared, opsCounters, commandResults, alerts, firewallChanges, sessions, stepUpTokens, diagnoses, boots, jobs, healthRolledUp: samples.rolledUp,
     notifications, configChanges, healthTransitions, incidents, approvals, actionRuns, enforcementCorrections };

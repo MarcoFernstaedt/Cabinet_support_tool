@@ -73,7 +73,7 @@ export async function storeEvents(pool: Pool, cabinetId: string, batch: EventBat
           detail: { eventId: e.eventId, check, message: e.detail?.message ?? null, fields: e.detail?.fields ?? {} } });
       // The firewall history is commands.ts's (D84).
       if (e.kind === "firewall_changed") await recordFirewallEvent(c, cabinetId, e);
-      // A broker correction (it put an enforced setting back): recorded, and a category that keeps drifting raises an alert.
+      // A broker correction or failure (it put an enforced setting back, or could not): recorded, and a failure raises an alert.
       if (e.kind === "enforcement") await recordEnforcementCorrection(c, cabinetId, e);
     }
     const processed = await processBatch(c, cabinetId, stored, inserted[0]?.version ?? null);

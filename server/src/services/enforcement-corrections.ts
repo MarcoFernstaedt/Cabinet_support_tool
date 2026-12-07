@@ -1,10 +1,10 @@
-// Recording the broker's corrections and the repeated-correction alert (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)").
-// When the broker puts an enforced setting back it reports a kind-enforcement event; events.ts hands each one here. The correction is
-// recorded, and when one category has been put back several times on a cabinet in a short window an alert is raised, so an operator can
-// find what keeps changing it (a group policy, another management tool, or a fault) and work with the client's team. The agent is still
-// holding the standard; the alert is about the repeated change, not a failure to enforce.
+// Recording the broker's corrections and the enforcement-failed alert (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)").
+// When the broker puts an enforced setting back it reports a kind-enforcement event with its outcome; events.ts hands each one here. Every
+// one is recorded. Only a failure raises an alert (owner's decision, 2026-12-07): a setting the agent keeps putting back is the hold
+// working, while one it cannot hold (Windows refused it, or a group policy wins) leaves the cabinet outside its signed policy. The alert
+// closes when the same category is next corrected.
 import { ISSUE } from "./rules.js";
-import { upsertAlert } from "./alerts.js";
+import { closeSignatureAlert, upsertAlert } from "./alerts.js";
 import type { Queryable } from "../db/db.js";
 import { checkRetentionCutoff, inBatches, RETENTION_BATCH, type BatchOptions } from "../db/batches.js";
 import type { Event } from "../contracts.js";
@@ -17,44 +17,43 @@ const CATEGORY_TITLE: Record<string, string> = {
   "usb.suspendOff": "USB selective suspend",
 };
 
-/**
- * This many corrections of one category... The agent reports at most one correction per category an hour (EnforcementJournal.ReportEvery),
- * so this is five separate hours with drift, not five put-backs in a burst. */
-export const REPEATED_CORRECTION_COUNT = 5;
-/** ...within this many hours raises the repeated-correction alert. */
-export const REPEATED_CORRECTION_WINDOW_HOURS = 24;
+/** The window the console's summary counts over. */
+export const RECENT_WINDOW_HOURS = 24;
+
+const failedSignature = (cabinetId: string, category: string) => `enforcement_failed|${cabinetId}|${category}`;
 
 /**
- * Records one broker correction and, when a category keeps drifting on the cabinet, raises (or folds into) the repeated-correction
- * alert. Runs in the caller's transaction (events.ts storeEvents). A correction whose category is not a known enforceable standard is
- * ignored — the event contract requires one, so this is only a guard.
+ * Records one broker correction or failure. A failure raises (or folds into) the enforcement-failed alert for its category; a correction
+ * closes that alert if it is open. Runs in the caller's transaction (events.ts storeEvents). A category that is not a known enforceable
+ * standard is ignored (the event contract requires one, so this is only a guard); an outcome other than failed counts as corrected,
+ * which is what an absent outcome means.
  */
 export async function recordEnforcementCorrection(c: Queryable, cabinetId: string, e: Event): Promise<void> {
   const category = e.detail?.fields?.category;
   if (typeof category !== "string" || !(category in CATEGORY_TITLE)) return;
   const revision = typeof e.detail?.fields?.revision === "string" ? e.detail.fields.revision : null;
+  const failed = e.detail?.fields?.outcome === "failed";
   const at = new Date(e.occurredAt);
-  await c.query("INSERT INTO enforcement_corrections (cabinet_id, category, revision, event_id, at) VALUES ($1, $2, $3, $4, $5)",
-    [cabinetId, category, revision, e.eventId, (Number.isNaN(at.getTime()) ? new Date() : at).toISOString()]);
-  const recent = Number((await c.query<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM enforcement_corrections WHERE cabinet_id = $1 AND category = $2 AND at >= DATEADD(hour, -${REPEATED_CORRECTION_WINDOW_HOURS}, SYSUTCDATETIME())`,
-    [cabinetId, category])).rows[0]?.n ?? 0);
-  if (recent >= REPEATED_CORRECTION_COUNT)
-    await upsertAlert(c, { cabinetId, issueTypeId: ISSUE.enforcementRepeated, severity: "minor",
-      signature: `enforcement_repeated|${cabinetId}|${category}`, title: `${CATEGORY_TITLE[category]} keeps being put back`,
+  await c.query("INSERT INTO enforcement_corrections (cabinet_id, category, revision, outcome, event_id, at) VALUES ($1, $2, $3, $4, $5, $6)",
+    [cabinetId, category, revision, failed ? "failed" : "corrected", e.eventId, (Number.isNaN(at.getTime()) ? new Date() : at).toISOString()]);
+  if (failed)
+    await upsertAlert(c, { cabinetId, issueTypeId: ISSUE.enforcementFailed, severity: "major",
+      signature: failedSignature(cabinetId, category), title: `${CATEGORY_TITLE[category]} could not be held`,
       seenAt: new Date(), ruleId: null, eventId: e.eventId });
+  else
+    await closeSignatureAlert(c, "enforcement", cabinetId, failedSignature(cabinetId, category), "The agent put the standard back and it held.");
 }
 
-/** One cabinet's recent corrections, grouped by category, for the console: how many of each in the alert window. */
-export async function cabinetCorrections(db: Queryable, cabinetId: string): Promise<{ category: string; count: number; lastAt: string }[]> {
-  const rows = (await db.query<{ category: string; n: number; last_at: Date | string }>(
-    `SELECT category, COUNT(*) AS n, MAX(at) AS last_at FROM enforcement_corrections
-       WHERE cabinet_id = $1 AND at >= DATEADD(hour, -${REPEATED_CORRECTION_WINDOW_HOURS}, SYSUTCDATETIME())
+/** One cabinet's recent corrections and failures, grouped by category, for the console. */
+export async function cabinetCorrections(db: Queryable, cabinetId: string): Promise<{ category: string; count: number; failed: number; lastAt: string }[]> {
+  const rows = (await db.query<{ category: string; n: number; failed: number; last_at: Date | string }>(
+    `SELECT category, COUNT(*) AS n, SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed, MAX(at) AS last_at FROM enforcement_corrections
+       WHERE cabinet_id = $1 AND at >= DATEADD(hour, -${RECENT_WINDOW_HOURS}, SYSUTCDATETIME())
        GROUP BY category ORDER BY category`, [cabinetId])).rows;
-  return rows.map(r => ({ category: r.category, count: Number(r.n), lastAt: typeof r.last_at === "string" ? r.last_at : r.last_at.toISOString() }));
+  return rows.map(r => ({ category: r.category, count: Number(r.n), failed: Number(r.failed), lastAt: typeof r.last_at === "string" ? r.last_at : r.last_at.toISOString() }));
 }
 
-/** Corrections are kept this many days. Only the alert window is ever read; each correction's history stays in the events table. */
+/** Corrections are kept this many days. Only the last day is ever read; each correction's history stays in the events table. */
 export const CORRECTIONS_KEPT_DAYS = 7;
 
 /** Removes corrections from before `cutoff`, in batches, each batch audited (the nightly retention run, maintenance.ts). */

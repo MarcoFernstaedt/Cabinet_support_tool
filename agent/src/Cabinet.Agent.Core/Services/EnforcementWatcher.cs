@@ -8,8 +8,10 @@ namespace Cabinet.Agent.Core.Services;
 /// policy — resolved from the last signed document the broker verified, so it keeps enforcing even while the server is unreachable —
 /// and puts back any enforced standard that has drifted: a kept-disabled service re-disabled (and stopped), the firewall profiles set
 /// as the policy says, and USB selective suspend forced off or on. Keeping the watched services running is the existing
-/// <see cref="ServiceWatcher"/>'s job and is not repeated here. Each put-back is recorded in the <see cref="EnforcementJournal"/>, from
-/// which the network service reports it; the revision held is recorded there too, for the heartbeat acknowledgement.
+/// <see cref="ServiceWatcher"/>'s job and is not repeated here. Each put-back is read back to check it held, and recorded in the
+/// <see cref="EnforcementJournal"/> as corrected or failed, from which the network service reports it; the revision held is recorded
+/// there too, for the heartbeat acknowledgement. Only a failure raises an alert on the server (owner's decision, 2026-12-07): a setting
+/// the agent keeps putting back is the hold working.
 ///
 /// The broker only verifies and applies: all the trusted resolution (which level wins, the conflict and sync-cabinet safeguards) was
 /// done on the server and is fixed in the signed document. The one guard kept here is the compiled-in refused list — the agent's own
@@ -33,7 +35,7 @@ public sealed class EnforcementWatcher(
         if (held.Revision is not { } revision) return; // nothing is held
 
         // A read-only cabinet rejects every write (docs/spec/04-agent-spec.md), so nothing is put back there and nothing is recorded: the
-        // broker returns before it compares anything, so no correction is journalled and no repeated-correction alert can be raised. The
+        // broker returns before it compares anything, so no correction or failure is journalled and no alert can be raised. The
         // revision held is still acknowledged, and the hold resumes the moment read-only is turned off. The console still shows what the
         // cabinet reports of its own state where it already does (its firewall profiles, and the services and power reads).
         bool readOnlyNow;
@@ -50,30 +52,42 @@ public sealed class EnforcementWatcher(
             Correct("usb.suspendOff", revision, now, () => EnsureUsb(off), null);
     }
 
-    /// <summary>Runs one category's put-back and, if it changed something, records the correction. One category failing never stops the rest.</summary>
-    private void Correct(string category, string revision, DateTimeOffset now, Func<bool> act, string? detail)
+    /// <summary>What one category's put-back did: nothing had drifted, it was put back and reads back right, or it could not be.</summary>
+    private enum Outcome { Nothing, Corrected, Failed }
+
+    /// <summary>
+    /// Runs one category's put-back and records what happened: a correction when it changed something that reads back right, a failure
+    /// when Windows refused it or it still reads back wrong (a group policy that wins, for example). One category failing never stops the rest.
+    /// </summary>
+    private void Correct(string category, string revision, DateTimeOffset now, Func<Outcome> act, string? detail)
     {
+        Outcome outcome;
         try
         {
-            if (act()) journal.Append(category, revision, now);
+            outcome = act();
+            if (outcome == Outcome.Failed)
+                log($"Enforcement {category}{(detail is null ? "" : $" ({detail})")}: put back, but it still reads back wrong; will try again.");
         }
         catch (ServiceControlException e)
         {
             log($"Enforcement {category}{(detail is null ? "" : $" ({detail})")}: Windows refused the change (error {e.Code}); will try again.");
+            outcome = Outcome.Failed;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             log($"Enforcement {category}: {e.GetType().Name}: {OperationRunner.Truncate(e.Message)}");
+            outcome = Outcome.Failed;
         }
+        if (outcome != Outcome.Nothing) journal.Append(category, revision, now, failed: outcome == Outcome.Failed);
     }
 
     /// <summary>Keeps a service disabled: its start type set to Disabled and, if it is running, stopped. The refused list is never touched.</summary>
-    private bool EnsureDisabled(string name)
+    private Outcome EnsureDisabled(string name)
     {
-        if (ServiceRules.IsRefused(name)) return false;
+        if (ServiceRules.IsRefused(name)) return Outcome.Nothing;
         string? key = services.KeyName(name);
-        if (key is null || ServiceRules.IsRefused(key)) return false;
-        if (services.Query(key) is not { } facts) return false;
+        if (key is null || ServiceRules.IsRefused(key)) return Outcome.Nothing;
+        if (services.Query(key) is not { } facts) return Outcome.Nothing;
         bool acted = false;
         if (facts.StartType != ServiceStartType.Disabled)
         {
@@ -87,11 +101,14 @@ public sealed class EnforcementWatcher(
             acted = true;
             log($"Enforcement: stopped {name} to keep it disabled.");
         }
-        return acted;
+        if (!acted) return Outcome.Nothing;
+        // A stop can still be finishing; anything else (running again, or not disabled) means the put-back did not hold.
+        return services.Query(key) is { StartType: ServiceStartType.Disabled, State: ServiceState.Stopped or ServiceState.StopPending }
+            ? Outcome.Corrected : Outcome.Failed;
     }
 
     /// <summary>Sets each firewall profile on or off as the policy says, keeping its default actions. One correction covers the whole change.</summary>
-    private bool EnsureFirewall(FirewallProfileSwitches want)
+    private Outcome EnsureFirewall(FirewallProfileSwitches want)
     {
         bool acted = false;
         foreach (FirewallProfileState p in firewall.Read().Profiles)
@@ -104,15 +121,17 @@ public sealed class EnforcementWatcher(
                 log($"Enforcement: turned the {p.Profile} firewall profile {(wanted ? "on" : "off")}.");
             }
         }
-        return acted;
+        if (!acted) return Outcome.Nothing;
+        return firewall.Read().Profiles.All(p => p.Enabled == want.For(p.Profile)) ? Outcome.Corrected : Outcome.Failed;
     }
 
     /// <summary>Forces USB selective suspend off or on. It acts only when the current state can be read and differs, so an unreadable setting never thrashes.</summary>
-    private bool EnsureUsb(bool off)
+    private Outcome EnsureUsb(bool off)
     {
-        if (usb.SuspendOff() is not { } current || current == off) return false;
+        if (usb.SuspendOff() is not { } current || current == off) return Outcome.Nothing;
         usb.SetSuspendOff(off);
         log($"Enforcement: set USB selective suspend {(off ? "off" : "on")}.");
-        return true;
+        // Unreadable after the write is not called a failure: it was readable a moment ago, and the next check looks again.
+        return usb.SuspendOff() == !off ? Outcome.Failed : Outcome.Corrected;
     }
 }

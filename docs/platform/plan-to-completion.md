@@ -364,8 +364,9 @@ Every command honours the abilities (1.1) and approvals (1.2).
 ### 5.4 Kept settings
 
 - The agent itself puts a kept service back within seconds, even offline from the server (the broker already has
-  its own recovery timer). The server records each correction. Repeated corrections raise an alert naming the
-  service, the cabinet and what keeps changing it.
+  its own recovery timer). The server records each correction. Only a put-back that fails (Windows refuses it, or
+  it still reads back wrong) raises an alert, naming the standard and the cabinet; it closes when the standard holds
+  again (owner's decision, 2026-12-07).
 - **What is new is that enforcement becomes role-dependent, and a role can change.** The agent holds a
   signed policy record with the role and the revision it came from, and acknowledges the revision it has
   applied. The record is not enforced for *changes* after a stated age; put-backs continue, because a stopped
@@ -384,8 +385,8 @@ Every command honours the abilities (1.1) and approvals (1.2).
 > and delivering it in the heartbeat (version-gated to agents from 0.4.0), the broker verifying it against the compiled-in
 > list-signing keys and putting back the kept-disabled services, the firewall policy and USB selective-suspend-off (keeping services
 > running stays the existing service watcher's job), enforcing from the last signed document even while the server is unreachable,
-> acknowledging the held revision in the heartbeat, and the server recording each correction and raising the repeated-correction
-> alert. **The handover hold is deferred to a follow-up (PR 5b):** the old/new-agent durable-hold mechanics are still underspecified,
+> acknowledging the held revision in the heartbeat, and the server recording each correction and raising an alert only when a
+> put-back fails. **The handover hold is deferred to a follow-up (PR 5b):** the old/new-agent durable-hold mechanics are still underspecified,
 > so PR 5 ships the testable core without it.
 
 Safeguards:

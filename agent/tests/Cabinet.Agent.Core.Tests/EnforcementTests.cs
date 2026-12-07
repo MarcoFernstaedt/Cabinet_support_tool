@@ -15,7 +15,9 @@ public sealed class FakeUsb : IUsbSuspend
     public bool? Current;
     public List<bool> Sets { get; } = [];
     public bool? SuspendOff() => Current;
-    public void SetSuspendOff(bool off) { Sets.Add(off); Current = off; }
+    /// <summary>Like a power policy that wins: the call succeeds, the setting reads back unchanged.</summary>
+    public bool IgnoreSet;
+    public void SetSuspendOff(bool off) { Sets.Add(off); if (!IgnoreSet) Current = off; }
 }
 
 /// <summary>Signs enforcement policies with a throwaway list-signing key, the way the Admin ceremony does.</summary>
@@ -447,6 +449,59 @@ public class EnforcementTests
         Assert.Equal(4, journal.Since(-1).Count);
     }
 
+    [Fact]
+    public void A_put_back_windows_refuses_is_recorded_as_a_failure()
+    {
+        var firewall = new FakeFirewall { ProfileFails = true };
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        Watcher(new FakeServices(), firewall, new FakeUsb(),
+            new HeldPolicy { Revision = Rev, Firewall = new FirewallProfileSwitches { Domain = false, Private = false, Public = false } }, journal, new ManualClock(Fixtures.Start)).Tick();
+        EnforcementCorrection one = Assert.Single(journal.Since(-1));
+        Assert.Equal("firewall.policy", one.Category);
+        Assert.True(one.Failed);
+    }
+
+    [Fact]
+    public void A_put_back_that_reads_back_wrong_is_a_failure_and_one_that_holds_again_is_reported_at_once()
+    {
+        var firewall = new FakeFirewall { ProfileIgnored = true }; // a group policy wins
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var watcher = Watcher(new FakeServices(), firewall, new FakeUsb(),
+            new HeldPolicy { Revision = Rev, Firewall = new FirewallProfileSwitches { Domain = false, Private = false, Public = false } }, journal, clock);
+
+        watcher.Tick();
+        clock.Advance(EnforcementWatcher.CheckEvery);
+        watcher.Tick(); // still failing: not reported twice inside the hour
+        Assert.True(Assert.Single(journal.Since(-1)).Failed);
+
+        // The group policy is removed: the next put-back holds and is reported straight away, so the server can close its alert.
+        firewall.ProfileIgnored = false;
+        clock.Advance(EnforcementWatcher.CheckEvery);
+        watcher.Tick();
+        Assert.Equal([true, false], journal.Since(-1).Select(c => c.Failed));
+    }
+
+    [Fact]
+    public void A_service_that_will_not_stay_disabled_is_a_failure()
+    {
+        var services = new FakeServices();
+        services.IgnoreStartType = true;
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        Watcher(services, new FakeFirewall(), new FakeUsb(),
+            new HeldPolicy { Revision = Rev, KeepDisabled = ["BioScanSvc"] }, journal, new ManualClock(Fixtures.Start)).Tick();
+        Assert.True(Assert.Single(journal.Since(-1)).Failed);
+    }
+
+    [Fact]
+    public void Usb_suspend_that_reads_back_unchanged_is_a_failure()
+    {
+        var usb = new FakeUsb { Current = false, IgnoreSet = true };
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        Watcher(new FakeServices(), new FakeFirewall(), usb, new HeldPolicy { Revision = Rev, UsbSuspendOff = true }, journal, new ManualClock(Fixtures.Start)).Tick();
+        Assert.True(Assert.Single(journal.Since(-1)).Failed);
+    }
+
     // ---- The network service turning corrections into events ---------------------------------------------------------
 
     [Fact]
@@ -467,6 +522,8 @@ public class EnforcementTests
         Assert.Equal(EventKind.Enforcement, first.Kind);
         Assert.Equal("services.disabled", first.Detail.Fields!["category"]);
         Assert.Equal(Rev, first.Detail.Fields!["revision"]);
+        Assert.Equal("corrected", first.Detail.Fields!["outcome"]);
+        Assert.Equal(SeverityHint.Minor, first.SeverityHint);
 
         // Looking again with nothing new reports nothing (the sequence high-water mark was saved).
         host.EnforcementCorrectionsOnce(store);
@@ -476,5 +533,13 @@ public class EnforcementTests
         journal.Append("usb.suspendOff", Rev, Fixtures.Start);
         host.EnforcementCorrectionsOnce(store);
         Assert.Equal(3, queue.Count);
+
+        // A failure is reported as one, and as major.
+        journal.Append("usb.suspendOff", Rev, Fixtures.Start, failed: true);
+        host.EnforcementCorrectionsOnce(store);
+        Assert.Equal(4, queue.Count);
+        var failed = JsonSerializer.Deserialize<AgentEvent>(queue.Peek()[3].Json, ContractJson.Options)!;
+        Assert.Equal("failed", failed.Detail.Fields!["outcome"]);
+        Assert.Equal(SeverityHint.Major, failed.SeverityHint);
     }
 }

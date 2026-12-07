@@ -1,13 +1,13 @@
-// Recording the broker's corrections and the repeated-correction alert, on a real SQL Server (docs/spec/09-open-decisions.md
-// "Enforcement engine (§5.4)"). A kind-enforcement event is recorded as a correction; when one category keeps drifting on a cabinet in
-// the window, the repeated-correction alert is raised and folds; a different category is its own alert; and the acked revision from a
-// heartbeat is stored so the console can see a lag.
+// Recording the broker's corrections and the enforcement-failed alert, on a real SQL Server (docs/spec/09-open-decisions.md
+// "Enforcement engine (§5.4)"). Every kind-enforcement event is recorded; corrections that held never raise an alert, however many; a
+// failure raises one per category, folds, and closes when that category is corrected again; and the acked revision from a heartbeat is
+// stored so the console can see a lag.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 import { storeEvents } from "../src/services/events.js";
-import { cabinetCorrections, CORRECTIONS_KEPT_DAYS, pruneOldEnforcementCorrections, REPEATED_CORRECTION_COUNT } from "../src/services/enforcement-corrections.js";
+import { cabinetCorrections, CORRECTIONS_KEPT_DAYS, pruneOldEnforcementCorrections } from "../src/services/enforcement-corrections.js";
 import { recordHeartbeat } from "../src/services/cabinets.js";
 import { ISSUE } from "../src/services/rules.js";
 import type { Event } from "../src/contracts.js";
@@ -22,39 +22,46 @@ const correction = (category: string, over: Record<string, unknown> = {}): Event
 let db: TestDatabase;
 const count = async (sql: string, p: unknown[]) => Number((await db.app.query<{ n: number }>(sql, p)).rows[0]?.n ?? 0);
 
-test("broker corrections are recorded and a category that keeps drifting raises one folding alert", async t => {
+test("only a put-back that fails raises an alert, and it closes when the standard is held again", async t => {
   db = await createTestDatabase();
   t.after(async () => { await db.drop(); });
   await db.app.query(`INSERT INTO clients ([id],[name]) VALUES ($1,$2)`, [id.client, "Corrections client"]);
   await db.app.query(`INSERT INTO sites ([id],[client_id],[name]) VALUES ($1,$2,$3)`, [id.site, id.client, "Corrections site"]);
   await db.app.query(`INSERT INTO cabinets ([id],[site_id],[name],[role],[status]) VALUES ($1,$2,$3,$4,$5)`, [id.cabinet, id.site, "Corrections cabinet", "satellite", "active"]);
 
-  const alertCount = () => count("SELECT COUNT(*) AS n FROM alerts WHERE cabinet_id = $1 AND issue_type_id = $2 AND state <> 'resolved'", [id.cabinet, ISSUE.enforcementRepeated]);
+  const openAlerts = () => count("SELECT COUNT(*) AS n FROM alerts WHERE cabinet_id = $1 AND issue_type_id = $2 AND state <> 'resolved'", [id.cabinet, ISSUE.enforcementFailed]);
 
-  // Below the threshold: corrections are recorded, no alert yet.
-  for (let i = 0; i < REPEATED_CORRECTION_COUNT - 1; i++) await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy")] });
-  assert.equal(await count("SELECT COUNT(*) AS n FROM enforcement_corrections WHERE cabinet_id = $1 AND category = 'firewall.policy'", [id.cabinet]), REPEATED_CORRECTION_COUNT - 1);
-  assert.equal(await alertCount(), 0, "not raised before the threshold");
+  // Corrections that held, however many and with or without an outcome field, are recorded and raise nothing: that is the hold working.
+  for (let i = 0; i < 8; i++) await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy", i % 2 ? { outcome: "corrected" } : {})] });
+  assert.equal(await count("SELECT COUNT(*) AS n FROM enforcement_corrections WHERE cabinet_id = $1 AND outcome = 'corrected'", [id.cabinet]), 8);
+  assert.equal(await openAlerts(), 0, "successful put-backs never alert");
 
-  // The one that reaches the threshold raises the alert; further ones fold into it (occurrences climb, no new alert).
-  await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy")] });
-  assert.equal(await alertCount(), 1);
-  await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy")] });
-  assert.equal(await alertCount(), 1, "the same category folds into one alert");
-  const occ = await count("SELECT occurrences AS n FROM alerts WHERE cabinet_id = $1 AND signature = $2", [id.cabinet, `enforcement_repeated|${id.cabinet}|firewall.policy`]);
-  assert.ok(occ >= 2, "the alert's occurrences climb as corrections keep coming");
+  // A failure raises a major alert for its category; another failure folds into it.
+  await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy", { outcome: "failed" })] });
+  await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy", { outcome: "failed" })] });
+  assert.equal(await openAlerts(), 1, "one alert per category, folding");
+  assert.equal(await count("SELECT COUNT(*) AS n FROM alerts WHERE cabinet_id = $1 AND signature = $2 AND severity = 'major'", [id.cabinet, `enforcement_failed|${id.cabinet}|firewall.policy`]), 1);
 
-  // A different category is its own alert, and only once it crosses the threshold.
-  for (let i = 0; i < REPEATED_CORRECTION_COUNT - 1; i++) await storeEvents(db.app, id.cabinet, { events: [correction("services.disabled")] });
-  assert.equal(await alertCount(), 1, "the other category has not crossed the threshold");
-  await storeEvents(db.app, id.cabinet, { events: [correction("services.disabled")] });
-  assert.equal(await alertCount(), 2, "a second category raises its own alert");
+  // A failure in another category is its own alert; a correction in an unrelated category closes neither.
+  await storeEvents(db.app, id.cabinet, { events: [correction("services.disabled", { outcome: "failed" })] });
+  await storeEvents(db.app, id.cabinet, { events: [correction("usb.suspendOff")] });
+  assert.equal(await openAlerts(), 2);
 
-  // The console view groups the recent corrections by category.
-  const grouped = await cabinetCorrections(db.app, id.cabinet);
-  const byCat = Object.fromEntries(grouped.map(g => [g.category, g.count]));
-  assert.equal(byCat["firewall.policy"], REPEATED_CORRECTION_COUNT + 1);
-  assert.equal(byCat["services.disabled"], REPEATED_CORRECTION_COUNT);
+  // The firewall held again: its alert closes by itself, the other stays open.
+  await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy", { outcome: "corrected" })] });
+  assert.equal(await openAlerts(), 1);
+  assert.equal(await count("SELECT COUNT(*) AS n FROM alerts WHERE cabinet_id = $1 AND signature = $2 AND state = 'resolved'", [id.cabinet, `enforcement_failed|${id.cabinet}|firewall.policy`]), 1);
+
+  // An unknown outcome is not trusted as a failure (the contract refuses it; this is the server's guard).
+  await storeEvents(db.app, id.cabinet, { events: [correction("usb.suspendOff", { outcome: "maybe" })] });
+  assert.equal(await openAlerts(), 1);
+
+  // The console view groups the last day by category, with its failures.
+  const grouped = Object.fromEntries((await cabinetCorrections(db.app, id.cabinet)).map(g => [g.category, g]));
+  assert.equal(grouped["firewall.policy"]?.count, 11);
+  assert.equal(grouped["firewall.policy"]?.failed, 2);
+  assert.equal(grouped["services.disabled"]?.failed, 1);
+  assert.equal(grouped["usb.suspendOff"]?.failed, 0);
 
   // A correction whose category is not a known standard is not recorded (a guard; the contract requires a known one).
   await storeEvents(db.app, id.cabinet, { events: [correction("network.something")] });
