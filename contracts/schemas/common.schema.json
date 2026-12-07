@@ -232,14 +232,12 @@
         "eventlog.query",
         "boot.history",
         "crash.list",
-        "storage.health",
         "eventlog.get",
         "devices.list",
         "usb.ports",
         "drivers.list",
         "peripheral.status",
         "updates.status",
-        "disk.smart",
         "files.list",
         "network.config",
         "network.test",
@@ -284,6 +282,14 @@
         "network.hosts",
         "config.snapshot",
         "session.open"
+      ]
+    },
+    "retiredOperationName": {
+      "description": "Operations an agent before plan PR 5 (decision-log D193) still lists in its capability report. They are in no catalog, so nothing issues them; a report naming them is accepted and they are never offered.",
+      "type": "string",
+      "enum": [
+        "storage.health",
+        "disk.smart"
       ]
     },
     "rejectionCode": {
@@ -366,7 +372,7 @@
       "type": "string",
       "minLength": 4,
       "maxLength": 260,
-      "pattern": "^[A-Za-z]:\\\\(?!.*(^|\\\\)\\.{1,2}(\\\\|$))[^\\u0000-\\u001f\\u007f<>:\"/|?*]+\\.[Ee][Xx][Ee]$"
+      "pattern": "^(?![\\s\\S]*\\\\\\.{1,2}(\\\\|$))[A-Za-z]:\\\\[^\\u0000-\\u001f\\u007f<>:\"/|?*]+\\.[Ee][Xx][Ee]$"
     },
     "firewallRule": {
       "description": "One Windows firewall rule, as structured fields only. No free-text rule strings.",
@@ -1300,7 +1306,14 @@
           "uniqueItems": true,
           "maxItems": 128,
           "items": {
-            "$ref": "#/$defs/operationName"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/operationName"
+              },
+              {
+                "$ref": "#/$defs/retiredOperationName"
+              }
+            ]
           }
         },
         "packageTypes": {

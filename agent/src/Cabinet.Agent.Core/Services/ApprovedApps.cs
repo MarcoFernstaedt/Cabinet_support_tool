@@ -22,24 +22,27 @@ public sealed class ApprovedApps
     public static ApprovedApps None { get; } = new([]);
 
     /// <summary>The contract's approvedAppKey; checked again so a tampered list cannot name something else.</summary>
-    private static readonly Regex KeyPattern = new("^app:[^\\\\/:*?\"<>|]{1,59}$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex KeyPattern = new("^app:[^\\\\/:*?\"<>|]{1,59}\\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
 
     /// <summary>The contract's windowsProgramPath: an absolute local path to a program file, no arguments.</summary>
-    private static readonly Regex ProgramPattern = new(@"^[A-Za-z]:\\(?!.*(^|\\)\.{1,2}(\\|$))[^\u0000-\u001f\u007f<>:""/|?*]+\.[Ee][Xx][Ee]$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex ProgramPattern = new(@"^(?![\s\S]*\\\.{1,2}(\\|\z))[A-Za-z]:\\[^\u0000-\u001f\u007f<>:""/|?*]+\.[Ee][Xx][Ee]\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
 
     /// <summary>The contract's shortText: one line, no control characters.</summary>
-    private static readonly Regex TextPattern = new("^[^\u0000-\u001f\u007f]*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex TextPattern = new("^[^\u0000-\u001f\u007f]*\\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
 
     private const int MostEntries = 32;
 
-    public ApprovedApps(IEnumerable<ApprovedAppEntry> entries)
+    public ApprovedApps(IEnumerable<ApprovedAppEntry> entries) : this(entries, KeyPattern) { }
+
+    /// <summary>The list with its key checked by <paramref name="keyPattern"/>: the tests' way to make one entry's match run out of time.</summary>
+    internal ApprovedApps(IEnumerable<ApprovedAppEntry> entries, Regex keyPattern)
     {
         var kept = new List<ApprovedApp>();
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (ApprovedAppEntry entry in entries)
         {
             if (kept.Count == MostEntries) break;
-            if (!Usable(entry) || !keys.Add(entry.Key)) continue;
+            if (!Usable(entry, keyPattern) || !keys.Add(entry.Key)) continue;
             kept.Add(new ApprovedApp(entry.Key, entry.Kind, entry.Name, entry.Path, entry.ServiceName));
         }
         Entries = kept;
@@ -87,10 +90,11 @@ public sealed class ApprovedApps
                 $"{name} (process {processId}) is not on this cabinet's approved list, so the agent will not end it.");
     }
 
-    private static bool Usable(ApprovedAppEntry entry) =>
-        KeyPattern.IsMatch(entry.Key)
-        && entry.Name.Length is > 0 and <= 256 && TextPattern.IsMatch(entry.Name)
-        && entry.Path.Length is >= 4 and <= 260 && ProgramPattern.IsMatch(entry.Path)
+    /// <summary>Whether the contract would allow the entry. A check that runs out of time drops this entry alone; the rest are kept.</summary>
+    private static bool Usable(ApprovedAppEntry entry, Regex keyPattern) =>
+        ServiceRules.Matches(keyPattern, entry.Key)
+        && entry.Name.Length is > 0 and <= 256 && ServiceRules.Matches(TextPattern, entry.Name)
+        && entry.Path.Length is >= 4 and <= 260 && ServiceRules.Matches(ProgramPattern, entry.Path)
         && entry.Kind switch
         {
             ApprovedAppKind.Service => entry.ServiceName is not null && ServiceRules.IsValidName(entry.ServiceName),

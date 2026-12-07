@@ -21,7 +21,7 @@ import { pruneClosedIncidents } from "./incidents.js";
 import { pruneClosedApprovals } from "./approvals.js";
 import { pruneClosedActionRuns } from "./action-runs.js";
 import { CORRECTIONS_KEPT_DAYS, pruneOldEnforcementCorrections } from "./enforcement-corrections.js";
-import { forecastFleet } from "./disk-forecast.js";
+import { checkDiskSpace } from "./disk-space.js";
 import { dropRolledUpHealthSamples } from "./cabinets.js";
 
 /** On a check a person asks for, stop after this many entries: the whole log is the weekly, off-peak check's job. */
@@ -223,7 +223,7 @@ export const chainCheckMode = (day: Date): "full" | "incremental" => (day.getDay
 
 /**
  * Runs the chain check and retention every day at a fixed quiet time (`at`, server local time, default 02:30), the chain check whole once a
- * week; the notifications table is trimmed every hour.
+ * week; every hour the notifications table is trimmed and each cabinet's drives are checked for free space.
  */
 export function scheduleDailyJobs(pool: Pool, log: (message: string) => void, options: { at?: string; runIf?: (job: "daily" | "hourly") => Promise<boolean> } = {}): () => void {
   const at = parseDailyTime(options.at);
@@ -238,8 +238,6 @@ export function scheduleDailyJobs(pool: Pool, log: (message: string) => void, op
     await runRetention(pool).catch(() => { opsMeter.count("retention", "failed"); log("Retention failed to run."); });
     await closeStaleSecurityAlerts(pool).then(n => { if (n > 0) log(`Closed ${n} security alert(s) not seen again for 14 days.`); },
       () => log("Closing stale security alerts failed to run."));
-    // The free-space forecast for each reporting cabinet (D152): it used to follow the daily SMART report, which is gone.
-    await forecastFleet(pool, id => log(`The free-space forecast failed for cabinet ${id}.`)).catch(() => log("The free-space forecast failed to run."));
   };
   const plan = () => {
     const delay = Math.max(1_000, nextRunAt(at).getTime() - Date.now());
@@ -247,7 +245,13 @@ export function scheduleDailyJobs(pool: Pool, log: (message: string) => void, op
     timer.unref();
   };
   plan();
-  const hourly = setInterval(() => { void allowed("hourly").catch(() => false).then(ok => ok ? pruneNotifications(pool) : 0).catch(() => log("Pruning notifications failed to run.")); }, 3_600_000);
+  const hourly = setInterval(() => {
+    void allowed("hourly").catch(() => false).then(async ok => {
+      if (!ok) return;
+      await pruneNotifications(pool).catch(() => log("Pruning notifications failed to run."));
+      await checkDiskSpace(pool).catch(() => log("The disk space check failed to run."));
+    });
+  }, 3_600_000);
   hourly.unref();
   return () => { if (timer) clearTimeout(timer); clearInterval(hourly); };
 }

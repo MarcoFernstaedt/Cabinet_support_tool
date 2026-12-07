@@ -1,7 +1,7 @@
 // Admin home, pending cabinets, installing a cabinet and the scanner default. The other admin screens are in their own files.
 import { PolicyEditor, type Policy } from "../../components/FirewallPolicy";
 import { useEffect, useMemo, useState } from "react";
-import { DrawerAddressesEditor, PortsEditor, ScannerIdsEditor } from "../../components/DeviceSettings";
+import { DiskThresholdsEditor, DrawerAddressesEditor, PortsEditor, ScannerIdsEditor, type DiskThresholds } from "../../components/DeviceSettings";
 import type { DrawerAddress } from "../../lib/drawer";
 import { api, describeError } from "../../lib/api";
 import { Link } from "../../lib/router";
@@ -226,14 +226,22 @@ export function PendingCard({ p, clients, onDone }: { p: Pending; clients: Known
             <label className="field"><span>Replaces</span>
               <select value={replacing?.id ?? ""} onChange={e => {
                 const old = candidates.find(c => c.id === e.target.value);
-                // Replacing usually keeps the old name: offered, and still editable.
-                setForm(f => ({ ...f, replacesCabinetId: e.target.value, ...(old ? { cabinet: old.name } : {}) }));
+                // Replacing usually keeps the old name: filled in, and still editable. Back to "a new cabinet", a name that is still the
+                // old cabinet's goes back to the new PC's, since a new cabinet cannot share a name at its site.
+                setForm(f => {
+                  const was = candidates.find(c => c.id === f.replacesCabinetId);
+                  return { ...f, replacesCabinetId: e.target.value,
+                    ...(old ? { cabinet: old.name } : was && f.cabinet === was.name ? { cabinet: p.fingerprints.hostname } : {}) };
+                });
               }}>
                 <option value="">Nothing: a new cabinet</option>
                 {candidates.map(c => <option key={c.id} value={c.id}>{c.name}{c.online ? "" : c.lastHeartbeatAt ? ` (not heard from since ${fullTime(c.lastHeartbeatAt)})` : " (never connected)"}</option>)}
               </select></label>
           )}
           {replacing && <span className="muted small">{replacing.name} is retired and its settings are copied to this cabinet. Its history stays on its page.</span>}
+          {replacing && form.cabinet !== p.fingerprints.hostname && (
+            <button type="button" className="btn small ghost" onClick={() => setForm(f => ({ ...f, cabinet: p.fingerprints.hostname }))}>
+              Use the new PC&apos;s name, {p.fingerprints.hostname}</button>)}
           {form.role === "satellite" && !keepsLink && choices.length > 1 && (
             <label className="field"><span>Sync cabinet</span>
               <select required value={form.syncCabinetId} onChange={e => setForm(f => ({ ...f, syncCabinetId: e.target.value }))}>
@@ -335,6 +343,7 @@ export function ScannerDefault() {
   const watched = useLoad<{ names: string[] | null }>("/api/admin/watched-services");
   const disabled = useLoad<{ names: string[] | null }>("/api/admin/disabled-services");
   const drawer = useLoad<{ addresses: DrawerAddress[]; source: "fleet" | "default" }>("/api/settings/drawer-addresses");
+  const disk = useLoad<{ thresholds: DiskThresholds; source: "fleet" | "default" }>("/api/admin/disk-thresholds");
   return (
     <div className="page">
       <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Device defaults" }]} />
@@ -379,6 +388,11 @@ export function ScannerDefault() {
         <h2 id="fleet-drawer">Drawer addresses</h2>
         <p className="muted small">The fixed addresses a cabinet's drawer adapter uses. A cabinet whose Ethernet adapter holds one of these is green. Across the whole fleet.</p>
         {drawer.data && <DrawerAddressesEditor current={drawer.data.addresses} source={drawer.data.source} editable onSaved={drawer.reload} />}
+      </section>
+      <section className="panel" aria-labelledby="fleet-disk">
+        <h2 id="fleet-disk">Low disk space (fleet default)</h2>
+        <p className="muted small">When a drive raises the "Low disk space" alert: a warning below both the percent and the size, major below either. Each drive is judged on its own, once an hour.</p>
+        {disk.data && <DiskThresholdsEditor key={JSON.stringify(disk.data)} current={disk.data.thresholds} source={disk.data.source} editable onSaved={disk.reload} />}
       </section>
     </div>
   );

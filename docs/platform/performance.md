@@ -120,7 +120,7 @@ Target: 10,000 cabinets in one SQL Server **Express** database (10 GB at most, 1
 - **`events` is clustered on an ever-increasing `seq`**; `event_id` is the nonclustered primary key. New events append at the end instead of splitting pages all over a random-GUID index.
 - **Indexes:** `events_alert` covers only events that have an alert; the index on `events.occurred_at` alone was dropped (no query used it: the fleet-wide 30-day reads cover the whole table). Added for retention: `commands_result_at` (filtered), `firewall_changes_occurred`, `diagnoses_started`, `cabinet_boots_booted`; for the offline jobs `alerts_open_issue`.
 - **Command answers are stored out of the row**: page compression does not shrink `varchar(max)` values, and in the row a 3 KB answer left pages half empty and was read by every scan of the command history.
-- **Load samples older than 48 hours become one row per hour** (min, average, max) in `health_hourly`; the trend chart and the disk-space forecast read both.
+- **Load samples older than 48 hours become one row per hour** (min, average, max) in `health_hourly`; the trend chart reads both.
 - **Events are kept 90 days by default**, but after 30 days the bulky `detail` and `source` JSON of events that have no alert is cleared (nightly, batched, then the clustered index is reorganized to give the pages back). Alerted events, security events and the crash records the crash timelines read stay whole. See "Events: 90 days within 10 GB" below.
 
 ### Measured bytes per row (including the table's indexes)
@@ -367,7 +367,7 @@ Each item was measured with SQL Server's own statistics (`sys.dm_exec_query_stat
 
 - The tail at 8,000: heartbeat p95 3.4 s while the median is 0.1 s. Most likely the cabinets' first heartbeats (in an 8-minute run many are; every simulated cabinet also differs from the firewall policy, so each first heartbeat opens an alert, which a real fleet rarely does). A longer run on the real server shows whether it persists.
 - An agent pauses all its loops when any request gets a 503, so a shed heartbeat also delays commands. Changing that is a protocol decision (spec 03 "Admission control").
-- The other scenarios (restart, regional outage with a 3-day backlog, no-ramp, failover during commands, event storm) passed at 300 cabinets; they have not been run at 8,000 or 10,000.
+- The other scenarios (restart, regional outage with a 3-day backlog, no-ramp, failover during commands, event storm) passed at 300 cabinets and, as of this October run, had not been run at 8,000 or 10,000. They have since run at 10,000 on a shared machine ("10,000-cabinet scenario suite" below).
 
 ## Console views at 10,000 cabinets (F21.R4, November 2026)
 

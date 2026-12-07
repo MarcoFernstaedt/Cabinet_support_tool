@@ -187,62 +187,6 @@ public class ScannerWatchTests
     }
 }
 
-public class DriveWatchTests
-{
-    private static DriveSmart Drive(long realloc = 0, long pending = 0, int? wear = 10, bool? predict = false, DriveHealth health = DriveHealth.Healthy, int? temp = 35) => new()
-    {
-        Model = "NVMe 256GB", SerialNumber = "S123", Health = health, PredictFailure = predict, TemperatureCelsius = temp, PowerOnHours = 20000,
-        ReallocatedSectors = realloc, PendingSectors = pending, UncorrectableErrors = 0, WearPercent = wear,
-    };
-
-    private static DiskSmartOutput Out(params DriveSmart[] d) => new() { Drives = d };
-
-    [Fact]
-    public void A_healthy_drive_raises_nothing()
-    {
-        var w = new DriveWatch(new StateFile<DriveWatch.State>(null));
-        Assert.Empty(w.Check(Out(Drive()), Fixtures.Start));
-    }
-
-    [Fact]
-    public void Warns_early_and_again_only_when_it_gets_worse()
-    {
-        using var dir = new TempDir();
-        var store = new StateFile<DriveWatch.State>(Path.Combine(dir.Path, "drive.json"));
-        var e = Assert.Single(new DriveWatch(store).Check(Out(Drive(realloc: 8)), Fixtures.Start));
-        Assert.Equal(EventKind.SmartWarning, e.Kind);
-        Assert.Equal(SeverityHint.Minor, e.SeverityHint);
-        Assert.Equal("reallocated_sectors", e.Detail.Fields!["reasons"]);
-        Assert.True(new EventQueue(null).Enqueue(e));
-
-        Assert.Empty(new DriveWatch(store).Check(Out(Drive(realloc: 8)), Fixtures.Start)); // same reading, after a restart
-        Assert.Empty(new DriveWatch(store).Check(Out(Drive(realloc: 6)), Fixtures.Start)); // a dip is not news
-        var worse = Assert.Single(new DriveWatch(store).Check(Out(Drive(realloc: 12)), Fixtures.Start));
-        Assert.Equal("true", worse.Detail.Fields!["worsened"]);
-        var failing = Assert.Single(new DriveWatch(store).Check(Out(Drive(realloc: 12, predict: true, health: DriveHealth.Failing)), Fixtures.Start));
-        Assert.Equal(SeverityHint.Major, failing.SeverityHint);
-    }
-
-    [Theory]
-    [InlineData(0, 0, 80, 35, "wear")]
-    [InlineData(0, 3, 10, 35, "pending_sectors")]
-    [InlineData(0, 0, 10, 61, "temperature")]
-    public void Each_early_sign_is_named(long realloc, long pending, int wear, int temp, string reason)
-    {
-        var w = new DriveWatch(new StateFile<DriveWatch.State>(null));
-        Assert.Contains(reason, Assert.Single(w.Check(Out(Drive(realloc, pending, wear, temp: temp)), Fixtures.Start)).Detail.Fields!["reasons"]);
-    }
-
-    [Fact]
-    public void A_damaged_state_file_starts_fresh()
-    {
-        using var dir = new TempDir();
-        string path = Path.Combine(dir.Path, "drive.json");
-        File.WriteAllText(path, "{\"drives\": 42");
-        Assert.Single(new DriveWatch(new StateFile<DriveWatch.State>(path)).Check(Out(Drive(realloc: 1)), Fixtures.Start));
-    }
-}
-
 public class FirewallWatchTests
 {
     private static ReportedFirewallRule Rule(string name, FirewallAction action = FirewallAction.Allow, string? ports = "443") => new()
@@ -483,43 +427,6 @@ public class MonitorHostTests
         // A server that sends no setting (an older one) leaves the agent watching, as before.
         settings.Apply(new HeartbeatResponse { ServerTime = Fixtures.Start, Scanner = new HeartbeatScanner { HardwareIds = null } });
         Assert.True(settings.ScannerWatched);
-    }
-}
-
-public class DriveSnapshotTests
-{
-    private static DriveSmart Drive(string serial, int? wear = 5) => new() { Model = "SSD", SerialNumber = serial, Health = DriveHealth.Healthy, PredictFailure = false, TemperatureCelsius = 38,
-        PowerOnHours = 1000, ReallocatedSectors = 0, PendingSectors = 0, UncorrectableErrors = 0, WearPercent = wear };
-
-    [Fact]
-    public async Task The_drive_report_is_kept_for_one_heartbeat_even_when_nothing_is_wrong_and_is_not_sent_twice()
-    {
-        var drives = new List<DriveSmart> { Drive("A1"), Drive("B2") };
-        var queue = new EventQueue(null);
-        var host = new MonitorHost(new MonitorSources { Drives = _ => Task.FromResult(new DiskSmartOutput { Drives = drives }) }, new MonitorSettings(null, null), queue, null, new ManualClock(Fixtures.Start), _ => { });
-        Assert.Null(host.PeekDriveSnapshot());
-        await host.DrivesOnceAsync(new DriveWatch(new StateFile<DriveWatch.State>(null)), default);
-        Assert.Equal(0, queue.Count);                       // healthy drives raise no event ...
-        var report = host.PeekDriveSnapshot()!;
-        Assert.Equal(["A1", "B2"], report.Select(d => d.SerialNumber));   // ... but are reported
-        Assert.Equal(["A1", "B2"], host.PeekDriveSnapshot()!.Select(d => d.SerialNumber));   // and kept when the heartbeat fails
-        host.DrivesSent(report);
-        Assert.Null(host.PeekDriveSnapshot());              // sent once the server accepted it
-        await host.DrivesOnceAsync(new DriveWatch(new StateFile<DriveWatch.State>(null)), default);
-        var newer = host.PeekDriveSnapshot()!;
-        host.DrivesSent(report);                            // the old report being acknowledged does not drop a newer one
-        Assert.Same(newer, host.PeekDriveSnapshot());
-    }
-
-    [Fact]
-    public async Task A_failing_drive_still_raises_its_warning_and_is_in_the_report()
-    {
-        var bad = Drive("C3") with { Health = DriveHealth.Failing, PredictFailure = true };
-        var queue = new EventQueue(null);
-        var host = new MonitorHost(new MonitorSources { Drives = _ => Task.FromResult(new DiskSmartOutput { Drives = [bad] }) }, new MonitorSettings(null, null), queue, null, new ManualClock(Fixtures.Start), _ => { });
-        await host.DrivesOnceAsync(new DriveWatch(new StateFile<DriveWatch.State>(null)), default);
-        Assert.Equal(1, queue.Count);
-        Assert.Single(host.PeekDriveSnapshot()!);
     }
 }
 

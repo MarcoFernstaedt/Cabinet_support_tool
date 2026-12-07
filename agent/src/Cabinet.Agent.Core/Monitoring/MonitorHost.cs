@@ -8,7 +8,6 @@ namespace Cabinet.Agent.Core.Monitoring;
 public sealed class MonitorSources
 {
     public Func<CancellationToken, Task<IReadOnlyList<DeviceFacts>>>? Devices { get; init; }
-    public Func<CancellationToken, Task<DiskSmartOutput>>? Drives { get; init; }
     public Func<CancellationToken, Task<FirewallStateOutput>>? Firewall { get; init; }
     /// <summary>The allowed logs present on this cabinet.</summary>
     public Func<CancellationToken, Task<IReadOnlyList<string>>>? Logs { get; init; }
@@ -27,6 +26,8 @@ public sealed class MonitorSources
     public Func<long, IReadOnlyList<Services.EnforcementCorrection>>? EnforcementCorrections { get; init; }
     /// <summary>The configuration collector (docs/spec/15-baselines-and-config.md): every category, from the same read operations a technician would run.</summary>
     public Func<CancellationToken, Task<ConfigSnapshotOutput>>? Config { get; init; }
+    /// <summary>The network category alone, for the look that follows a network change (<see cref="MonitorHost.NetworkChanged"/>).</summary>
+    public Func<CancellationToken, Task<ConfigSnapshotOutput>>? NetworkConfig { get; init; }
     /// <summary>crash.list, for the new-dump monitor.</summary>
     public Func<CancellationToken, Task<CrashListOutput>>? Dumps { get; init; }
     /// <summary>boot.history over the last two days, for the short-uptime monitor.</summary>
@@ -40,12 +41,17 @@ public sealed class MonitorIntervals
     public TimeSpan FirstEventLogLook { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan FirewallLog { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan FirewallFull { get; init; } = TimeSpan.FromMinutes(5);
-    public TimeSpan Drives { get; init; } = TimeSpan.FromDays(1);
-    public TimeSpan FirstDriveCheck { get; init; } = TimeSpan.FromMinutes(10);
     public TimeSpan WatchedServices { get; init; } = TimeSpan.FromSeconds(60);
     /// <summary>How often the configuration is collected; only categories that changed are sent (and every category once a day).</summary>
     public TimeSpan Config { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan FirstConfigLook { get; init; } = TimeSpan.FromSeconds(90);
+    /// <summary>
+    /// After Windows reports a network change, the network is looked at once it has been quiet this long, so a link that drops and
+    /// comes back within it reports nothing.
+    /// </summary>
+    public TimeSpan NetworkSettle { get; init; } = TimeSpan.FromSeconds(60);
+    /// <summary>The least time between two looks that follow network changes, so a site-wide blip cannot become a burst of uploads.</summary>
+    public TimeSpan NetworkLookGap { get; init; } = TimeSpan.FromMinutes(5);
     /// <summary>New crash dumps and short uptimes. The first look comes soon after start, when a crash that just happened is most useful.</summary>
     public TimeSpan Crashes { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan FirstCrashLook { get; init; } = TimeSpan.FromSeconds(60);
@@ -62,6 +68,7 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
     private readonly MonitorIntervals _every = intervals ?? new MonitorIntervals();
     private readonly ScannerWatch _scanner = new();
     private readonly SemaphoreSlim _firewallNow = new(0, 1);
+    private readonly SemaphoreSlim _networkChanged = new(0, 1);
 
     private volatile FirewallProfileSwitches? _firewallProfiles;
 
@@ -70,25 +77,16 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
     /// <summary>Called when the firewall profile switches differ from the last ones read (not on the first read), whoever changed them.</summary>
     public Action? FirewallProfilesChanged { get; set; }
 
-    private readonly object _drivesGate = new();
-    private IReadOnlyList<DriveSmart>? _drivesToSend;
-
-    /// <summary>The drives as the daily check last saw them, until a heartbeat that carried them has been accepted (<see cref="DrivesSent"/>).</summary>
-    public IReadOnlyList<DriveSmart>? PeekDriveSnapshot()
-    {
-        lock (_drivesGate) return _drivesToSend;
-    }
-
-    /// <summary>The server accepted a heartbeat that carried this report: it is not sent again. A newer report that arrived meanwhile is kept.</summary>
-    public void DrivesSent(IReadOnlyList<DriveSmart> sent)
-    {
-        lock (_drivesGate) if (ReferenceEquals(_drivesToSend, sent)) _drivesToSend = null;
-    }
-
     /// <summary>Looks at the firewall now instead of waiting (after a platform change, so it is attributed promptly).</summary>
     public void FirewallNow()
     {
         try { if (_firewallNow.CurrentCount == 0) _firewallNow.Release(); } catch (SemaphoreFullException) { }
+    }
+
+    /// <summary>Windows reported a network change: the network is looked at again once it settles (see <see cref="MonitorIntervals.NetworkSettle"/>).</summary>
+    public void NetworkChanged()
+    {
+        try { if (_networkChanged.CurrentCount == 0) _networkChanged.Release(); } catch (SemaphoreFullException) { }
     }
 
     private string? State(string name) => stateDir is null ? null : Path.Combine(stateDir, name);
@@ -118,11 +116,6 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
                 }, token));
             }
         }
-        if (sources.Drives is not null)
-        {
-            var watch = new DriveWatch(new StateFile<DriveWatch.State>(State("drive-health.json")));
-            loops.Add(Loop("drive health", _every.Drives, _every.FirstDriveCheck, t => DrivesOnceAsync(watch, t), token));
-        }
         if (sources.Watch is not null)
         {
             var reporter = new Services.ServiceWatchReporter(new StateFile<Services.ServiceWatchReporter.Seen>(State("service-watch-reported.json")), clock);
@@ -145,6 +138,7 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
                 int queued = watch.Observe(await sources.Config(t).ConfigureAwait(false));
                 if (queued > 0) log($"Configuration: {queued} categor{(queued == 1 ? "y" : "ies")} queued for the server.");
             }, token));
+            if (sources.NetworkConfig is not null) loops.Add(NetworkChangeLoopAsync(watch, sources.NetworkConfig, token));
         }
         if (sources.Dumps is not null)
         {
@@ -208,14 +202,6 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
             if (c.Seq > seen.LastSeq) { seen.LastSeq = c.Seq; any = true; }
         }
         if (any) store.Save(seen);
-    }
-
-    /// <summary>One drive check: the warnings go to the queue, and the whole report is kept for the next heartbeat to send once.</summary>
-    public async Task DrivesOnceAsync(DriveWatch watch, CancellationToken token)
-    {
-        var output = await sources.Drives!(token).ConfigureAwait(false);
-        lock (_drivesGate) _drivesToSend = output.Drives.Take(32).ToList();
-        foreach (var e in watch.Check(output, clock.GetUtcNow())) Add(e);
     }
 
     /// <summary>One look for new crash dumps, for tests and the harness.</summary>
@@ -296,6 +282,31 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception e) { log($"Monitor firewall: {e.GetType().Name}: {OperationRunner.Truncate(e.Message)}"); }
             try { await _firewallNow.WaitAsync(_every.FirewallFull, token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+        }
+    }
+
+    /// <summary>
+    /// One network look per settled change: waits for a change, then until the network has been quiet for the settle time, then looks
+    /// (only a changed network is queued, as on the regular look), then keeps the gap before the next. A change during the gap is
+    /// looked at when it ends.
+    /// </summary>
+    private async Task NetworkChangeLoopAsync(ConfigWatch watch, Func<CancellationToken, Task<ConfigSnapshotOutput>> network, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await _networkChanged.WaitAsync(token).ConfigureAwait(false);
+                while (await _networkChanged.WaitAsync(_every.NetworkSettle, token).ConfigureAwait(false)) { }
+            }
+            catch (OperationCanceledException) { return; }
+            try
+            {
+                if (watch.Observe(await network(token).ConfigureAwait(false)) > 0) log("Configuration: the network changed and was queued for the server.");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception e) { log($"Monitor network change: {e.GetType().Name}: {OperationRunner.Truncate(e.Message)}"); }
+            try { await Task.Delay(_every.NetworkLookGap, clock, token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
         }
     }
 

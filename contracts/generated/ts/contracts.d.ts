@@ -384,63 +384,64 @@ export interface AgentCapabilities {
    * @maxItems 128
    */
   operations: (
-    | "system.info"
-    | "eventlog.channels"
-    | "eventlog.query"
-    | "boot.history"
-    | "crash.list"
-    | "storage.health"
-    | "eventlog.get"
-    | "devices.list"
-    | "usb.ports"
-    | "drivers.list"
-    | "peripheral.status"
-    | "updates.status"
-    | "disk.smart"
-    | "files.list"
-    | "network.config"
-    | "network.test"
-    | "network.trace"
-    | "database.connectivity"
-    | "system.performance"
-    | "network.listeners"
-    | "firewall.state"
-    | "network.setIp"
-    | "network.setDns"
-    | "firewall.setProfile"
-    | "firewall.applyPolicy"
-    | "firewall.setRule"
-    | "firewall.restore"
-    | "package.install"
-    | "driver.uninstall"
-    | "updates.uninstall"
-    | "services.list"
-    | "processes.list"
-    | "service.control"
-    | "service.setStartType"
-    | "time.status"
-    | "time.setZone"
-    | "time.sync"
-    | "network.renewLease"
-    | "network.flushDns"
-    | "system.security"
-    | "software.list"
-    | "startup.list"
-    | "sessions.list"
-    | "shares.list"
-    | "reliability.list"
-    | "disk.folders"
-    | "dns.cache"
-    | "power.status"
-    | "system.restart"
-    | "process.end"
-    | "system.checkHealth"
-    | "power.set"
-    | "system.hardware"
-    | "system.identity"
-    | "network.hosts"
-    | "config.snapshot"
-    | "session.open"
+    | (
+        | "system.info"
+        | "eventlog.channels"
+        | "eventlog.query"
+        | "boot.history"
+        | "crash.list"
+        | "eventlog.get"
+        | "devices.list"
+        | "usb.ports"
+        | "drivers.list"
+        | "peripheral.status"
+        | "updates.status"
+        | "files.list"
+        | "network.config"
+        | "network.test"
+        | "network.trace"
+        | "database.connectivity"
+        | "system.performance"
+        | "network.listeners"
+        | "firewall.state"
+        | "network.setIp"
+        | "network.setDns"
+        | "firewall.setProfile"
+        | "firewall.applyPolicy"
+        | "firewall.setRule"
+        | "firewall.restore"
+        | "package.install"
+        | "driver.uninstall"
+        | "updates.uninstall"
+        | "services.list"
+        | "processes.list"
+        | "service.control"
+        | "service.setStartType"
+        | "time.status"
+        | "time.setZone"
+        | "time.sync"
+        | "network.renewLease"
+        | "network.flushDns"
+        | "system.security"
+        | "software.list"
+        | "startup.list"
+        | "sessions.list"
+        | "shares.list"
+        | "reliability.list"
+        | "disk.folders"
+        | "dns.cache"
+        | "power.status"
+        | "system.restart"
+        | "process.end"
+        | "system.checkHealth"
+        | "power.set"
+        | "system.hardware"
+        | "system.identity"
+        | "network.hosts"
+        | "config.snapshot"
+        | "session.open"
+      )
+    | ("storage.health" | "disk.smart")
   )[];
   /**
    * @maxItems 8
@@ -748,14 +749,12 @@ export interface ActionPropose {
         | "eventlog.query"
         | "boot.history"
         | "crash.list"
-        | "storage.health"
         | "eventlog.get"
         | "devices.list"
         | "usb.ports"
         | "drivers.list"
         | "peripheral.status"
         | "updates.status"
-        | "disk.smart"
         | "files.list"
         | "network.config"
         | "network.test"
@@ -825,14 +824,12 @@ export interface ActionPropose {
         | "eventlog.query"
         | "boot.history"
         | "crash.list"
-        | "storage.health"
         | "eventlog.get"
         | "devices.list"
         | "usb.ports"
         | "drivers.list"
         | "peripheral.status"
         | "updates.status"
-        | "disk.smart"
         | "files.list"
         | "network.config"
         | "network.test"
@@ -1464,14 +1461,12 @@ export interface CommandRequest {
     | "eventlog.query"
     | "boot.history"
     | "crash.list"
-    | "storage.health"
     | "eventlog.get"
     | "devices.list"
     | "usb.ports"
     | "drivers.list"
     | "peripheral.status"
     | "updates.status"
-    | "disk.smart"
     | "files.list"
     | "network.config"
     | "network.test"
@@ -1576,6 +1571,30 @@ export interface DemoMode {
  */
 export interface DisabledServices {
   names: WatchedServiceNames | null;
+}
+
+/**
+ * Sets the low disk space thresholds at a scope (fleet, client, site or cabinet), or removes this scope's own (null) so the level above applies again. A drive warns when it is below both the warning percent and the warning size, and is major when it is below either the major percent or the major size. The server also refuses a major threshold above its warning one. An Admin. The scope is in the URL path; this is the body.
+ */
+export interface DiskThresholds {
+  thresholds: null | {
+    /**
+     * Warn below this percent of the drive free (and below warnFreeGb).
+     */
+    warnPercent: number;
+    /**
+     * Warn below this many gigabytes free (and below warnPercent).
+     */
+    warnFreeGb: number;
+    /**
+     * Major below this percent of the drive free.
+     */
+    majorPercent: number;
+    /**
+     * Major below this many gigabytes free.
+     */
+    majorFreeGb: number;
+  };
 }
 
 /**
@@ -2363,14 +2382,12 @@ export interface RunbookPropose {
           | "eventlog.query"
           | "boot.history"
           | "crash.list"
-          | "storage.health"
           | "eventlog.get"
           | "devices.list"
           | "usb.ports"
           | "drivers.list"
           | "peripheral.status"
           | "updates.status"
-          | "disk.smart"
           | "files.list"
           | "network.config"
           | "network.test"
@@ -2430,14 +2447,12 @@ export interface RunbookPropose {
           | "eventlog.query"
           | "boot.history"
           | "crash.list"
-          | "storage.health"
           | "eventlog.get"
           | "devices.list"
           | "usb.ports"
           | "drivers.list"
           | "peripheral.status"
           | "updates.status"
-          | "disk.smart"
           | "files.list"
           | "network.config"
           | "network.test"
@@ -2502,14 +2517,12 @@ export interface RunbookPropose {
           | "eventlog.query"
           | "boot.history"
           | "crash.list"
-          | "storage.health"
           | "eventlog.get"
           | "devices.list"
           | "usb.ports"
           | "drivers.list"
           | "peripheral.status"
           | "updates.status"
-          | "disk.smart"
           | "files.list"
           | "network.config"
           | "network.test"
@@ -2569,14 +2582,12 @@ export interface RunbookPropose {
           | "eventlog.query"
           | "boot.history"
           | "crash.list"
-          | "storage.health"
           | "eventlog.get"
           | "devices.list"
           | "usb.ports"
           | "drivers.list"
           | "peripheral.status"
           | "updates.status"
-          | "disk.smart"
           | "files.list"
           | "network.config"
           | "network.test"
@@ -3101,14 +3112,12 @@ export interface DiagnosticModule {
           | "eventlog.query"
           | "boot.history"
           | "crash.list"
-          | "storage.health"
           | "eventlog.get"
           | "devices.list"
           | "usb.ports"
           | "drivers.list"
           | "peripheral.status"
           | "updates.status"
-          | "disk.smart"
           | "files.list"
           | "network.config"
           | "network.test"
@@ -3172,14 +3181,12 @@ export interface DiagnosticModule {
           | "eventlog.query"
           | "boot.history"
           | "crash.list"
-          | "storage.health"
           | "eventlog.get"
           | "devices.list"
           | "usb.ports"
           | "drivers.list"
           | "peripheral.status"
           | "updates.status"
-          | "disk.smart"
           | "files.list"
           | "network.config"
           | "network.test"
@@ -3396,14 +3403,12 @@ export interface DiagnosticModule {
       | "eventlog.query"
       | "boot.history"
       | "crash.list"
-      | "storage.health"
       | "eventlog.get"
       | "devices.list"
       | "usb.ports"
       | "drivers.list"
       | "peripheral.status"
       | "updates.status"
-      | "disk.smart"
       | "files.list"
       | "network.config"
       | "network.test"
@@ -3556,14 +3561,12 @@ export interface Command {
     | "eventlog.query"
     | "boot.history"
     | "crash.list"
-    | "storage.health"
     | "eventlog.get"
     | "devices.list"
     | "usb.ports"
     | "drivers.list"
     | "peripheral.status"
     | "updates.status"
-    | "disk.smart"
     | "files.list"
     | "network.config"
     | "network.test"
@@ -4011,14 +4014,38 @@ export interface Heartbeat {
    */
   timeZoneId?: string;
   /**
-   * A small sample of how loaded the cabinet is, for trends: processor use since the last heartbeat, memory in use, and free space on the system drive. Absent until the agent has two readings to compare, and from older agents.
+   * A small sample of how loaded the cabinet is, for trends: processor use since the last heartbeat, memory in use, and free space on the system drive, with each fixed drive's size and free space about once an hour. Absent until the agent has two readings to compare, and from older agents.
    */
   health?: {
     cpuPercent: number;
     memoryUsedPercent: number;
     diskFreePercent: number;
     /**
-     * Each physical drive's own health report, sent once after the agent's daily drive check (not with every heartbeat), so the server can keep a history and see a drive getting worse before it fails. The same fields as the disk.smart read.
+     * Each fixed drive's size and free space in bytes, sent about once an hour (not with every heartbeat), so the server can alert on a drive running out of room by percent and by size. Absent from agents before this field, which are judged by diskFreePercent alone.
+     *
+     * @minItems 1
+     * @maxItems 8
+     */
+    volumes?: [
+      {
+        /**
+         * The drive letter and colon, as Windows names it.
+         */
+        drive: string;
+        sizeBytes: number;
+        freeBytes: number;
+      },
+      ...{
+        /**
+         * The drive letter and colon, as Windows names it.
+         */
+        drive: string;
+        sizeBytes: number;
+        freeBytes: number;
+      }[]
+    ];
+    /**
+     * Each physical drive's own health report, sent once a day by agents before plan PR 5 (decision-log D152, D193). Accepted so their heartbeats are not refused; the server keeps none of it, and current agents never send it.
      *
      * @maxItems 32
      */
@@ -4516,80 +4543,6 @@ export interface CrashListOutput {
   truncated: boolean;
 }
 
-export interface StorageHealthParams {}
-
-export interface StorageHealthOutput {
-  /**
-   * UTC time, ISO 8601, always ending in Z.
-   */
-  takenAt: string;
-  /**
-   * @maxItems 32
-   */
-  drives: {
-    /**
-     * The Windows disk number.
-     */
-    number: number;
-    model: string | null;
-    bus: "nvme" | "sata" | "sas" | "usb" | "raid" | "other" | "unknown";
-    nvme: {
-      criticalWarnings: {
-        spareBelowThreshold: boolean;
-        temperatureOutOfRange: boolean;
-        reliabilityDegraded: boolean;
-        readOnly: boolean;
-        volatileBackupFailed: boolean;
-        persistentMemoryReadOnly: boolean;
-      };
-      /**
-       * The composite temperature; null when the drive did not report one or reported one no drive can be.
-       */
-      temperatureCelsius: number | null;
-      availableSparePercent: number | null;
-      spareThresholdPercent: number | null;
-      /**
-       * How much of the drive's rated endurance is used; it may pass 100.
-       */
-      percentageUsed: number;
-      dataReadBytes: number;
-      dataWrittenBytes: number;
-      powerCycles: number;
-      powerOnHours: number;
-      unsafeShutdowns: number;
-      /**
-       * Unrecovered data integrity errors.
-       */
-      mediaErrors: number;
-      errorLogEntries: number;
-      warningTemperatureMinutes: number;
-      criticalTemperatureMinutes: number;
-    } | null;
-    /**
-     * Why there is no health log: the drive is not NVMe, its driver does not pass the query on, or the answer could not be read.
-     */
-    nvmeProblem: ("not_nvme" | "not_supported" | "unreadable") | null;
-  }[];
-  /**
-   * @maxItems 32
-   */
-  volumes: {
-    letter: string | null;
-    label: string | null;
-    fileSystem: "ntfs" | "refs" | "fat32" | "exfat" | "fat" | "other" | "unknown";
-    sizeBytes: number;
-    freeBytes: number;
-    /**
-     * The volume's HealthStatus, which for a volume is the file system's own repair state: none (Healthy), scan_needed, spot_fix_needed or full_repair_needed (chkdsk /scan, /spotfix or /f); unknown for any other value.
-     */
-    repair: "none" | "scan_needed" | "spot_fix_needed" | "full_repair_needed" | "unknown";
-    /**
-     * The volume's dirty bit: Windows will check the file system at the next start. Null when it could not be read.
-     */
-    dirty: boolean | null;
-  }[];
-}
-
 export interface EventlogGetParams {
   /**
    * The event logs the agent may read, compiled in (docs/spec/04-agent-spec.md, widened in milestone 1 to every channel useful for diagnosis; see docs/spec/09-open-decisions.md). Logs that record sign-ins, credentials, remote sessions, script or command text, or printed document names are never readable: Security, PowerShell, Sysmon, Winlogon, User Profile, TerminalServices, NTLM, Kerberos, CAPI2, AAD and PrintService/Operational are deliberately absent.
@@ -4901,18 +4854,6 @@ export interface UpdatesStatusOutput {
     classification: string | null;
     isSecurity: boolean;
   }[];
-}
-
-/**
- * Operations that take no parameters accept only an empty object.
- */
-export interface DiskSmartParams {}
-
-export interface DiskSmartOutput {
-  /**
-   * @maxItems 32
-   */
-  drives: DriveHealthReport[];
 }
 
 export interface FilesListParams {
@@ -6398,7 +6339,7 @@ export interface CatalogEntry {
   rateClass: "read" | "write" | "network_test";
   safetyNet?: boolean;
 }
-export type OperationName = "system.info" | "eventlog.channels" | "eventlog.query" | "boot.history" | "crash.list" | "storage.health" | "eventlog.get" | "devices.list" | "drivers.list" | "peripheral.status" | "updates.status" | "disk.smart" | "files.list" | "network.config" | "network.test" | "network.trace" | "database.connectivity" | "system.performance" | "network.listeners" | "usb.ports" | "firewall.state" | "services.list" | "processes.list" | "network.setIp" | "network.setDns" | "firewall.setProfile" | "firewall.applyPolicy" | "firewall.setRule" | "firewall.restore" | "package.install" | "updates.uninstall" | "driver.uninstall" | "service.control" | "service.setStartType" | "time.status" | "time.setZone" | "time.sync" | "network.renewLease" | "network.flushDns" | "system.security" | "software.list" | "startup.list" | "sessions.list" | "shares.list" | "reliability.list" | "disk.folders" | "dns.cache" | "power.status" | "system.hardware" | "system.identity" | "network.hosts" | "config.snapshot" | "system.restart" | "process.end" | "system.checkHealth" | "session.open" | "power.set";
+export type OperationName = "system.info" | "eventlog.channels" | "eventlog.query" | "boot.history" | "crash.list" | "eventlog.get" | "devices.list" | "drivers.list" | "peripheral.status" | "updates.status" | "files.list" | "network.config" | "network.test" | "network.trace" | "database.connectivity" | "system.performance" | "network.listeners" | "usb.ports" | "firewall.state" | "services.list" | "processes.list" | "network.setIp" | "network.setDns" | "firewall.setProfile" | "firewall.applyPolicy" | "firewall.setRule" | "firewall.restore" | "package.install" | "updates.uninstall" | "driver.uninstall" | "service.control" | "service.setStartType" | "time.status" | "time.setZone" | "time.sync" | "network.renewLease" | "network.flushDns" | "system.security" | "software.list" | "startup.list" | "sessions.list" | "shares.list" | "reliability.list" | "disk.folders" | "dns.cache" | "power.status" | "system.hardware" | "system.identity" | "network.hosts" | "config.snapshot" | "system.restart" | "process.end" | "system.checkHealth" | "session.open" | "power.set";
 
 /** A command whose params are typed for its operation. */
 export type TypedCommand<O extends OperationName = OperationName> = O extends OperationName
@@ -6412,13 +6353,11 @@ export interface OperationTypes {
   "eventlog.query": { params: EventlogQueryParams; output: EventlogQueryOutput };
   "boot.history": { params: BootHistoryParams; output: BootHistoryOutput };
   "crash.list": { params: CrashListParams; output: CrashListOutput };
-  "storage.health": { params: StorageHealthParams; output: StorageHealthOutput };
   "eventlog.get": { params: EventlogGetParams; output: EventlogGetOutput };
   "devices.list": { params: DevicesListParams; output: DevicesListOutput };
   "drivers.list": { params: DriversListParams; output: DriversListOutput };
   "peripheral.status": { params: PeripheralStatusParams; output: PeripheralStatusOutput };
   "updates.status": { params: UpdatesStatusParams; output: UpdatesStatusOutput };
-  "disk.smart": { params: DiskSmartParams; output: DiskSmartOutput };
   "files.list": { params: FilesListParams; output: FilesListOutput };
   "network.config": { params: NetworkConfigParams; output: NetworkConfigOutput };
   "network.test": { params: NetworkTestParams; output: NetworkTestOutput };

@@ -6,6 +6,340 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D193. The storage-health reads leave the agent and the contracts; older agents' reports are still accepted (2026-12-07)
+
+**Decision.** Plan PR 5, finishing D152 (which removed drive health from the server and left the agent for later). `storage.health` and
+`disk.smart` leave the operation catalog, their operation contracts and examples, the command and broker contracts, and the agent: the
+two broker reads, the SMART decoder, the NVMe health-log reader, the daily drive check and its `smart_warning`, and the heartbeat's drive
+report. The server's own refusal list (`RETIRED_OPERATIONS`) goes with them, since a name in no catalog is already refused as unknown;
+the demo's outputs for the two reads go too.
+
+Three things stay, because agents in the field still send them:
+- the heartbeat's `health.drives` and the `smart_warning` event kind, both accepted and kept nowhere (as since D152);
+- the two names in a capability report, through a separate `retiredOperationName` list in `common.schema.json`. A capability report's
+  `operations` items point at the operation-name enum, so removing the names there alone would refuse every heartbeat from an agent
+  that reports capabilities and still has the reads;
+- the activity report's labels for the two reads, which name commands already in the history.
+
+**Why.** The plan orders the dead code removed. D152 kept the contract entries until no older agent remained; this keeps that promise
+narrower: the names leave everything a command can use, and stay only where an older agent's report is read.
+
+**Considered.**
+- *Keeping both names in the operation-name enum.* Rejected: every command, runbook, action and console request would go on
+  accepting them, with only the server's list refusing them.
+- *Loosening capability reports to any string.* Rejected: the report is checked against the catalog so a hostile name is refused; the
+  two retired names are the only exception it needs.
+- *Removing the `disk_failing` demo scenario.* Not done: since D152 it raises its drive alert from Windows' own System-log disk errors,
+  which the platform keeps.
+
+**Costs.** A cabinet that upgrades keeps its old `drive-health.json` state file, which nothing reads. An agent before this change still
+reads SMART once a day and sends it; the server ignores it, as since D152.
+
+**Proven.**
+- `server/test/storage-health-retired.test.ts` (4 tests): an older agent's drive report and `smart_warning` are accepted and nothing is
+  kept or alerted on; neither name is a catalog operation and issuing either is refused as unknown; no CI workflow issues them; a
+  heartbeat from an agent that lists both in its capability report is accepted and its report is kept and used, while a report naming
+  any other unknown operation is refused.
+- Contract examples: `heartbeat/valid/capabilities-with-retired-reads.json` (the existing
+  `heartbeat/invalid/capabilities-unknown-operation.json` still refuses any other name), and `command/invalid` and
+  `command-request/invalid` for each retired name. The heartbeat example that still carries `drives` stays
+  valid for the schema and is left out of the agent's C# round trip, since this agent has no such field.
+- Agent: the solution builds with no warnings; the drive-check, SMART-decoder and storage-health tests are removed with their code,
+  and the broker tests that used `disk.smart` as a sample read use another.
+
+---
+
+## D192. A transaction refuses a second statement while one is running, at once, with a named error (2026-12-07)
+
+**Decision.** Plan PR 4. `Tx.query` (`server/src/db/db.ts`) keeps the statement in flight. One sent while another runs is rejected
+with `TransactionBusy` before it reaches the driver. `transaction()` waits for the running statement before it rolls back. Work that
+returns with a statement still running is refused with `TransactionBusy` after that statement ends, and nothing is committed. The
+in-flight mark clears in the first reaction to the statement's outcome, so a caller that awaits one statement can send the next at once.
+
+**Why.** In #386, five reads resolved with `Promise.all` on an open transaction. A transaction is one connection serving one request
+at a time. The driver refused the second read and then left the rollback waiting for the first, which hung the server suite until
+CI's 40-minute step timeout (fixed in a3ab016d by reading in turn). With this check the same mistake fails its test in the time the
+first statement takes. No other code does this today: every other `Promise.all` in the server runs on the pool (the demo's reports,
+a network diagnosis batch) or touches no database, and the full server suite raises no `TransactionBusy`.
+
+**Considered.**
+- *Queueing the second statement behind the first.* Rejected: it hides the mistake, and code that fans out reads on the pool (where
+  each gets its own connection) would silently run in turn inside a transaction with no sign of it.
+- *A lint rule against `Promise.all` near a transaction.* Rejected: the work passes the transaction to helpers that also run on the
+  pool, as in #386, so the source does not show which `Queryable` a helper is given.
+
+**Costs.** One promise reaction per statement on a transaction. `Pool.query` is unchanged: concurrent statements on the pool stay
+allowed and each takes its own connection.
+
+**Proven.** `server/test/transaction-busy.test.ts` (4 tests, against SQL Server):
+- two statements sent together are refused with `TransactionBusy` while the first (a 2-second wait) runs, nothing is committed, and
+  the pool and a later transaction work;
+- a statement left running when the work returns is waited for and refused, and its insert is not committed;
+- 56 statements awaited in turn, by `await` and by `.then` chains, run with no refusal;
+- a statement that fails leaves the transaction free for the next.
+
+Against `db.ts` from before this change, the first two fail and the file hangs until the test runner's timeout, as CI did. The full
+server suite passes with the check in place.
+
+---
+
+## D191. A replacement keeps the old name by default, from the console and the command line (2026-12-07)
+
+**Decision.** Plan PR 3 (closes #289). The command line's `approve` takes `--replaces <cabinetId>`, checked against the same
+`approve-enrollment` contract as the console and passed to the same `approveEnrollment` with the same approved-programs signing keys,
+so a re-enrolled machine approved from the command line replaces its old cabinet instead of becoming a second one, and with list
+signing on its copied approved programs wait for a signature as they do from the console. `--replaces` must be a cabinet ID: an
+empty value (an unset variable in a script) is refused rather than approving a new cabinet. With `--replaces`, `--cabinet` may be
+left out and the old cabinet's name is used, as the console fills it in; any other name may be given. A name stored with a trailing
+space still counts as the same name, so the old cabinet is renamed out of the way rather than the approval refused as a duplicate. In the console, choosing what a cabinet replaces
+still fills in the old name, a button beside it puts the new PC's name back in one click, and choosing "a new cabinet" again
+restores the new PC's name when the old cabinet's was still filled in (a new cabinet cannot share a name at its site).
+
+**Why.** Issue #289: the console could express a replacement and the command line could not, so the same re-enrollment from the
+command line left a duplicate with stale health. The plan's PR 3 asks for the old name by default, the new PC's in one click and any
+name accepted.
+
+**Considered.** *Refusing a re-enrollment on the command line, pointing to the console* (the issue's other option). Rejected: the
+command line approves cabinets on its own before the console exists (09-open-decisions.md "Approval before the console exists"),
+and the server's checks already cover a replacement whatever the caller.
+
+**Costs.** The name lookup when `--cabinet` is left out reads the cabinet before the operator is authorised; the command line runs on
+the server with the operator's own database access, so it reveals nothing the operator could not already read. Every rule about what
+may be replaced (active, same site, same role, at most once) stays in `approveEnrollment`.
+
+**Proven.**
+- `server/test/cli-replacement.test.ts` (5 tests, running the real command line against SQL Server): `--replaces` alone, with the id
+  in capitals, takes the old name, links the new cabinet, retires and renames the old one and audits the approval, the replacement
+  and the revocation; `--cabinet` gives another name and the old cabinet keeps its own; an unknown id with no name, an unknown id
+  with a name, a cabinet at another site, an id that is SQL text and an empty `--replaces` (each with and without a name), and
+  neither `--cabinet` nor `--replaces` are each refused with their own message, with no cabinet written and the request still
+  pending; a cabinet stored as "Ward 5 " is replaced under that name; with list signing on, the old cabinet's approved programs are
+  copied as a change waiting for a signature and nothing is in force. Each of the last three fails when its fix is taken back out
+  (no signing keys passed, `--replaces ""` accepted, the old name compared untrimmed).
+- `server/test/console-replacement-e2e.test.ts`, in a real browser: choosing the cabinet fills in its name; the one-click button puts
+  the new PC's name back and then hides; choosing "a new cabinet" restores the new PC's name; a name typed over is kept when
+  "a new cabinet" is chosen again; the approval, sent with the new PC's name, names the new cabinet WARD3-NEWDRIVE and retires the
+  old one under its own name.
+
+---
+
+## D190. Input patterns end at the end of the text, and a path's "no . or .. step" check covers the root (2026-12-07)
+
+**Decision.** The agent's service name pattern (`ServiceRules`) and the approved list's name and program path patterns
+(`ApprovedApps`) end with `\z` instead of `$`. The "no `.` or `..` step" lookahead in the program path pattern, and in the
+contract's `windowsProgramPath` and the `disk.folders` and `files.list` path patterns (and the console's copy of the program path
+rule), now starts at the beginning of the path, so it also sees the backslash after the drive, and looks across the whole text
+(`[\s\S]*` instead of `.*`), so a line separator before the step cannot hide it.
+
+**Why.** Found in the owner's review of #389, both checked against the real classes. .NET's `$` also matches before a final line
+feed, so `BioScanSvc` followed by a line feed passed the agent's re-check of a service name, where the contract's ECMA-262 `$`
+refuses it: the re-check was looser than the rule it repeats. The lookahead began after `C:\`, where neither its `^` (not the start
+of the text) nor a backslash comes before the first step, so `C:\..\tool.exe` was a valid program path in the contract and on the
+agent, and `C:\..\Windows` a valid folder for `disk.folders` and `files.list`. The agent's own folder check
+(`FilesListing.Canonical`) already refused a `..` step, so no listing escaped; the contract now refuses it first, as it was meant to.
+In ECMA-262 the `.` stops at a line terminator, so a path with U+2028 or U+2029 before the step (`C:\a<U+2028>\..\Windows`) also
+passed the contract's lookahead (found in review of this change); `[\s\S]` matches every character in both engines.
+
+**Considered.** *Leaving the contract alone, fixing the agent only.* Rejected: `firewall.setRule` takes its program path from the
+contract alone, so a rule naming `C:\..\` was valid and reached the agent, and `files.list` and `disk.folders` sent the agent a
+request it then failed instead of one refused up front. The approved list was not open: the console's `pathShapeOk` and the
+server's program-path canonicalizer already refuse a `..` part there.
+
+**Costs.** None for a well-formed value: a file or folder whose name merely contains dots (`v1..2`, `..tool.exe`) is still allowed;
+only a step that is exactly `.` or `..` is refused. A segment ending in a dot or a space (`C:\Vendor\.. \Windows`, which Windows
+reads as `..`) is still accepted by the contract and the agent's program pattern; the console and the server refuse it, and the
+contract's rule for it is an open decision (docs/spec/09-open-decisions.md, "Path segments ending in a dot or a space"). An approved
+list key's rule allows any character but a few path ones, so a key with a line feed inside it is valid in the contract and on the
+agent alike; a trailing one after 59 characters is now refused by the agent as the contract refuses it.
+
+**Proven.**
+- `contracts/examples`: `files.list` with `C:\..\Windows`, `disk.folders` with `C:\.\Windows` and a firewall rule whose program is
+  `C:\..\Windows\System32\cmd.exe`, each now invalid (each was valid under the old pattern); the same three with a U+2028 or
+  U+2029 before the `..` step, each valid under the `.*` lookahead and now invalid; the contract suite passes.
+- `agent/tests/Cabinet.Agent.Core.Tests`: a service name with a line break at either end is refused; an approved entry whose name,
+  path or service name ends in a line feed, whose 59-character key is followed by one, or whose path has a `.` or `..` step from
+  the root or after a line separator, is dropped, and a path with dots inside names is kept. Both fail with the old patterns.
+
+---
+
+## D189. Drawer link lost: a major alert when a cabinet's drawer address is gone, seen within about a minute (2026-12-07)
+
+**Decision.** Plan PR 2. After a stored configuration batch changes a cabinet's network, `checkDrawerLink`
+(`server/src/services/drawer-link.ts`) reads the network in force. When no connected adapter other than Wi-Fi has an address on one of
+the fleet's drawer networks, and one of the cabinet's earlier kept network versions had one, it raises a major "Drawer link lost" alert
+(issue `drawer_link_lost`, migration 0057) naming the adapter, the address and when that version was last reported. It closes the alert,
+audited, when the address is back. On the agent, a Windows network change starts a network-only look once the network has been quiet for
+60 seconds, at most once every 5 minutes, through the same change-only watcher as the regular 15-minute look.
+
+**Why.** The owner asked for a lost drawer link to be an alert, not something a technician finds in the drawer check. The network
+report already carries each adapter's type, connection and addresses, so the rule is plain address comparison on the server, with no new
+agent operation and no new permission.
+
+**Considered.**
+- *Alerting whenever no drawer link is present.* Rejected: a cabinet that has never had a drawer link would alert for ever. Only a
+  loss alerts.
+- *Matching only the listed address exactly.* Rejected for this alert: an adapter on the drawer network with another address is a
+  misconfigured link, which the drawer check already shows, not a lost one.
+- *A new table for the last time the address was seen.* Rejected: the kept network versions already say when the report that had it
+  was last made.
+- *Looking at the network on every change at once.* Rejected: a flapping link would upload on every flap. The 60-second settle drops a
+  brief flap, and the 5-minute gap caps a site-wide blip at one extra upload per cabinet.
+
+**Costs and limits.**
+- The time in the title is when the report with the address was last made, not the last moment it was there: the agent sends the
+  network only when it changes, and once a day.
+- Agents before this change send the network at their 15-minute look, so the alert can take up to 15 minutes there.
+- A network that keeps changing without a 60-second pause is looked at by the regular 15-minute look instead.
+- The check reads the kept network versions (at most 20) only when the network changed.
+
+**Proven.**
+- `server/test/drawer-link-sql.test.ts` (4 tests, through the real configuration ingest):
+  - a pulled cable raises one major alert naming the adapter and address, and a further change folds into it;
+  - the address back closes it, audited;
+  - a self-assigned address or Wi-Fi is not the link, and another address on the drawer network is;
+  - a cabinet that never had a link raises nothing;
+  - a second drawer address added by an Admin counts;
+  - malformed and hostile adapter values (strings for flags, numbers or objects in the address list, bad addresses, the next
+    network over, a route item, a null) are never the link.
+- `agent/tests/Cabinet.Agent.Core.Tests/ConfigTests.cs`, `ConfigMonitorTests` (2 new tests): no look without a change; changes in
+  quick succession are one look after the settle; a flap that ends before the settle queues nothing; looks keep their gap however often
+  the network changes.
+- `server/test/troubleshooting.test.ts` checks the new built-in runbook like the others.
+
+---
+
+## D188. A timed-out input match is a refused value, and the patterns' limit is 1 s instead of 50 ms (2026-12-07)
+
+**Decision.** The four regular expressions the agent checks input with (the service name in `ServiceRules`, and the approved list's
+key, name and program path in `ApprovedApps`) go through one helper, `ServiceRules.Matches`, which answers false when a match runs
+out of time: the value is refused like any other that does not match. The helper contains the failure; the limit is the backstop.
+The four share one limit, `ServiceRules.MatchTimeout`, of 1 second instead of 50 ms each.
+
+**Why.** On the Windows CI runner the service name check threw `RegexMatchTimeoutException` on the ten-character name `BioScanSvc`
+(agent-windows at `49018c3e`, on a docs-only pull request); the sibling job on the same commit passed. The owner measured the
+match at a quarter of a microsecond, so the 50 ms went on the runner pausing the thread. A longer limit only moves how long a pause
+has to be, and on a cabinet a suspended laptop, an antivirus scan or a hung disk can hold a thread far longer than a second. Thrown,
+the exception cost more than the value at every call site (owner's review of #389): out of `ServiceWatcher.SetList` it ended one of
+the broker's four pipe loops for good; in `ApprovedApps` it abandoned the list, so nothing was approved until the next read; in the
+service listing one name failed all of `services.list` and dropped the Services category from that config snapshot; and at the two
+direct checks it turned `invalid_params` into `execution_failed`. Through the helper the cost is the one value: a watched name or an
+approved entry is dropped and the rest are kept, and a listed service with a name that cannot be checked is left out.
+
+**Considered.**
+- *The longer limit alone.* Rejected in review: it makes the exception rarer, not harmless.
+- *Non-backtracking matching.* Rejected for now: the program path pattern uses a lookahead, which that engine does not support.
+
+**Costs.** A pattern that did run away would hold its thread for up to 1 s before the value is refused. None of these four can, on
+the inputs they are given, so a refusal from the limit means the thread was paused, and a good value can be refused that once; the
+next read (the watcher's next list, the approved list's next change, the next listing) checks it again.
+
+**Not in this change.** Two older faults in these patterns, from the same review, get their own fix: .NET's `$` matches before a
+final newline, so a key, name or service name ending in a line feed passes the agent's re-check where the contract's ECMA-262 `$`
+refuses it, and the program path's lookahead starts after the drive's backslash, so `C:\..\tool.exe` is accepted.
+
+**Proven.** `agent/tests/Cabinet.Agent.Core.Tests`: a pattern built with a 1 ms limit and a value that really runs it out (asserted
+to throw when matched directly) is refused through the helper, and a good value still matches; an approved list whose first entry's
+key check runs out of time keeps the entry after it. Both fail with the helper's catch removed. A megabyte-long service name is
+refused, and an approved list entry with a megabyte-long key, name, path or service name is dropped, each without reaching the
+limit. The full Core suite passes.
+
+---
+
+## D187. Low disk space on every drive: the agent reports its drives hourly, the server judges them against thresholds (2026-12-07)
+
+**Decision.** Plan PR 1. The agent (network service) adds each fixed drive's letter, size and free bytes to the heartbeat's
+`health.volumes` about once an hour, up to 8 drives. The server keeps the latest reading per drive in `cabinet_volumes` (migration
+0056), replaced whole by each report inside the heartbeat's own transaction, and an hourly check (`checkDiskSpace` in `server/src/services/disk-space.ts`, on the hourly
+lease in `maintenance.ts`) raises one "Low disk space" alert per drive: a warning below 10% *and* below 10 GB, major below 5% *or*
+below 2 GB. An Admin sets the thresholds for the fleet on Device defaults, with client, site and cabinet exceptions (settings keys,
+resolved cabinet, site, client, fleet, default, as enforcement modes are). The alert closes on its own only when a fresh reading shows
+the drive clear. The free-space forecast
+(`disk-forecast.ts`, and `trends.ts`, which only it used) is removed, and the first check closes its open alerts, audited like any automatic close.
+
+**Why.** The owner asked for an alert on every drive, not only C:, with thresholds and no trend (2026-12-07). The approved plan
+assumed every drive already reported its free space; only the system drive's percent did, so the owner chose to have the agent
+report drives (docs/spec/09-open-decisions.md, "Low disk space on every drive"). A size floor next to the percent keeps a large data
+drive from warning at 10% with 100 GB free, and the "or" for major still catches a small drive that is nearly full.
+
+**Considered.**
+- *A new agent operation, read on demand.* Rejected: a monitor needs the reading without anyone asking, and the heartbeat already
+  carries load samples, so this adds one optional field and no operation.
+- *Keeping a history per drive.* Rejected: thresholds need only the latest reading, and the owner asked for no trend.
+- *Raising from the heartbeat itself.* Rejected: an hourly set-based pass costs a few reads for the whole fleet and keeps alert writes
+  off the heartbeat path.
+- *Writing the drives after the heartbeat's transaction.* Rejected in review: a report the contract allows but the table's key does
+  not (one letter twice) failed after the uptime had committed, and two heartbeats replacing the set at once could interleave. The
+  repeated letter is now refused before anything is written, and the replace runs under the heartbeat's lock on the cabinet row.
+- *Closing an alert when its drive is missing from the report.* Rejected in review: a drive whose read failed, or that the 8-drive
+  cap pushed out, would be called fine at the worst moment. Its alert stays open until a fresh reading lists the drive clear.
+- *Exception editors in the console now.* Deferred: the fleet thresholds have an editor on Admin, Device defaults; the client, site
+  and cabinet exceptions are set through the API until the settings table (plan PRs 29 and 30) shows every inherited setting in one
+  place, rather than adding one more single-purpose editor at each level.
+
+**Costs and limits.**
+- Up to 8 rows per cabinet, about 64,000 for 8,000 cabinets, each cabinet's set replaced once an hour: about 2 replaces a second across the fleet.
+- A cabinet with no fresh drive reading but a fresh load sample is judged on its system drive by the percent thresholds alone: an
+  agent before this change, or one whose drive read keeps failing. That percent alert closes when its percent is clear, or once
+  the cabinet sends drives again.
+- A drive the agent stops reporting keeps its alert open; it closes on a fresh reading that lists it clear, or by hand.
+- A reading older than 3 hours is not judged and its alert is left open; the offline alert covers a silent cabinet. Demo cabinets
+  are not judged.
+- The percent is compared in whole numbers (`free * 100 < percent * size`, as bigint), so a drive exactly at a threshold is never
+  read as below it.
+- An alert keeps the title it was raised with; the current free space is on the cabinet.
+
+**Proven.**
+- `server/test/disk-space-sql.test.ts` (4 tests): a forecast alert left open is closed and audited; a heartbeat's drives replace the stored set; one alert per low drive, none repeated
+  on an unchanged hour; a warning escalates to major; a recovered drive closes its own alert and leaves the other; a drive missing
+  from the report keeps its alert until a reading lists it clear; a warning needs both thresholds; an older agent's percent alert,
+  closed once it sends drives; a cabinet whose drive reading went stale judged by its percent with the drive's alert left open; stale
+  and demo cabinets left alone; a heartbeat naming a drive twice refused with nothing written (no uptime, no sample, no drives), and
+  twelve racing heartbeats leaving one whole set; thresholds
+  resolved cabinet to fleet, removal restoring the level above, every change audited; refused bodies (major above warning, fractions,
+  out of range, text, extra fields, arrays), a malformed scope id, an unknown client and a stored value gone bad; the threshold
+  edges without a database, including 29 GB free of 100 GB against a 29% major threshold (not major), bigint byte counts as SQL
+  Server returns them, and fractional or malformed counts.
+- `server/test/console-device-settings-e2e.test.ts`, in a real browser: the fleet thresholds shown as the built-in default, a major
+  percent above the warning one cannot be saved, a good set saved and shown as set here, then restored to the default; both audited.
+- `VolumeReport.System()` asks a drive nothing until it is known to be fixed, so an empty optical drive or a slow network share is
+  never queried; it reads the real machine's drives, so it is not unit tested.
+- `server/test/storage-health-retired.test.ts` (3 tests, kept from the removed `disk-forecast.test.ts`): the pre-D152 drive health
+  heartbeat and event still accepted and ignored, the retired reads refused with the drive tables gone, and no CI workflow issuing one.
+- `agent/tests/Cabinet.Agent.Core.Tests/VolumeReportTests.cs` (7 tests): only ready fixed lettered drives, in order, at most 8, a
+  letter once, free never above size; sent again an hour after the server accepted them and not before; a clock set back or a failed
+  read handled.
+- Contract examples under `contracts/examples/envelopes/heartbeat/` and `contracts/examples/console/disk-thresholds/`, valid and
+  invalid (a path instead of a letter, a zero size, negative free, too many drives, an extra field; thresholds missing a field, as a
+  fraction, too high, with an extra field, empty, as text).
+
+---
+
+## D186. The plan to completion is re-ordered after five adversarial passes: 96 PRs, with hardening, notifications and a pilot track first (2026-12-07)
+
+**Decision.** `plan-to-completion.md` gets a new "Order": PR 0 (this revision) and 96 numbered PRs, each one feature. The owner's
+asks and the hardening come first (disk thresholds per drive, a drawer-link-lost alert, a replacement inheriting the old name,
+transactions that fail fast, retiring the unused storage-health read path, no silent server failures, alert notifications by
+webhook, and the flaky tests). Then documentation (written from the code, with C4 diagrams in Mermaid and generated reference),
+scale (SQL Server 2025 Express, resumable downloads, per-loop backoff, cheap first contact, a metrics endpoint, a
+10,000-cabinet baseline, a recovery point set from it, and the operations guide), a pilot track (the production CA loader, key ceremony tooling and the
+silent installer), and a user experience workstream that replaces section 4. The remaining sections follow the owner's order of
+2026-11-30.
+
+**Why.** The D167 estimate of about 70 PRs was low, and the passes found work it did not hold: the last 10,000-cabinet run missed
+its own command-delivery target; the 10 GB Express ceiling sat close to the first-year data estimate; two server failures were
+written only to logs; alerts reached no one outside the console; a lost drawer link raised no alert; flaky tests turned unrelated PRs
+red; the demo showed a disaster at rest; and the console needed a single settings table, previews and multi-select rather than
+stacked forms. Each finding is listed in the plan with the PR that fixes it.
+
+**Alternatives considered.** Keeping the field work last (the owner chose to move the pilot track up, so a canary site runs early);
+turning the firewall on fleet-wide with a rule set per role (the owner kept it off, with client and site exceptions that add the sync
+cabinet's SQL-port allow rule automatically); alerting on repeated corrections (the owner chose failure-only, D185).
+
+**Cost.** About 26 PRs more than D167 estimated. Documentation, screenshots and the operations guide are each written once, after the work
+they describe (the console guide after the user experience PRs, the operations guide after the baseline), so they are not rewritten.
+
+---
+
 ## D185. Enforcement engine, agent put-back: the broker verifies an Admin-signed per-cabinet policy and holds it, even offline, and acknowledges its revision (2026-12-06)
 
 **Decision.** PR 5 adds the agent half of the §5.4 enforcement engine on top of D184's server-side foundation. The server now

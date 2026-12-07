@@ -15,6 +15,13 @@ export interface QueryOptions {
 export class QueryTimeout extends Error {
   constructor(readonly timeoutMs: number) { super(`the statement was stopped after ${timeoutMs} ms`); this.name = "QueryTimeout"; }
 }
+/**
+ * A statement sent on a transaction while another was still running on it. A transaction is one connection, which serves one request at
+ * a time; the driver's own refusal of the second leaves the first's rollback waiting for ever, so the second is refused before it is sent.
+ */
+export class TransactionBusy extends Error {
+  constructor(what: string) { super(`${what} while another statement was still running on the same transaction; await each query in turn`); this.name = "TransactionBusy"; }
+}
 export interface Queryable { query<R = any>(text: string, params?: readonly unknown[], options?: QueryOptions): Promise<QueryResult<R>>; }
 
 /** A NULL for a varbinary column (a plain null binds as text, which SQL Server will not convert to binary). */
@@ -109,12 +116,24 @@ async function run<R>(make: (conf?: { requestTimeout: number }) => sql.Request, 
   return { rows, rowCount: result.recordset ? rows.length : result.rowsAffected.reduce((a, b) => a + b, 0) };
 }
 
-/** A transaction in progress: the same `query`, on one connection. */
+/** A transaction in progress: the same `query`, on one connection, one statement at a time. */
 export class Tx implements Queryable {
+  private running: Promise<unknown> | null = null;
   constructor(private readonly tx: sql.Transaction) {}
   query<R = any>(text: string, params: readonly unknown[] = [], options?: QueryOptions): Promise<QueryResult<R>> {
+    if (this.running) return Promise.reject(new TransactionBusy("a statement was sent"));
     // mssql 12 takes per-request overrides ({ requestTimeout }); its type definitions do not list them yet.
-    return run<R>(conf => new (sql.Request as unknown as new (parent: sql.Transaction, conf?: { requestTimeout: number }) => sql.Request)(this.tx, conf), text, params, options);
+    const result = run<R>(conf => new (sql.Request as unknown as new (parent: sql.Transaction, conf?: { requestTimeout: number }) => sql.Request)(this.tx, conf), text, params, options);
+    // Cleared in the first reaction to the statement's outcome, so a caller awaiting it can send the next one at once.
+    const done = (): void => { if (this.running === running) this.running = null; };
+    const running: Promise<unknown> = this.running = result.then(done, done);
+    return result;
+  }
+  /** Resolves once no statement is running; true when one was. */
+  async settled(): Promise<boolean> {
+    if (!this.running) return false;
+    await this.running;
+    return true;
   }
 }
 
@@ -173,11 +192,15 @@ export class Pool implements Queryable {
     for (let attempt = 1; ; attempt++) {
       const tx = new sql.Transaction(this.pool);
       await tx.begin();
+      const t = new Tx(tx);
       try {
-        const result = await fn(new Tx(tx));
+        const result = await fn(t);
+        // A statement fn did not await would be cut off by the commit; it is waited for, and the work is not committed.
+        if (await t.settled()) throw new TransactionBusy("the transaction ended");
         await tx.commit();
         return result;
       } catch (e) {
+        await t.settled();
         await tx.rollback().catch(() => undefined);
         if (!isDeadlock(e) || attempt >= 3) throw e;
       }

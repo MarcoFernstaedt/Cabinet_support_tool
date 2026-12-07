@@ -7,12 +7,12 @@ import { packageProducts } from "./packages.js";
 export type { AgentCapabilities };
 
 export const UNREPORTED_OPERATIONS: ReadonlySet<string> = new Set([
-  "boot.history", "config.snapshot", "crash.list", "database.connectivity", "devices.list", "disk.folders", "disk.smart", "dns.cache",
+  "boot.history", "config.snapshot", "crash.list", "database.connectivity", "devices.list", "disk.folders", "dns.cache",
   "driver.uninstall", "drivers.list", "eventlog.channels", "eventlog.get", "eventlog.query", "files.list", "firewall.applyPolicy",
   "firewall.restore", "firewall.setProfile", "firewall.setRule", "firewall.state", "network.config", "network.flushDns", "network.hosts",
   "network.listeners", "network.renewLease", "network.setDns", "network.setIp", "network.test", "network.trace", "package.install",
   "peripheral.status", "power.set", "power.status", "process.end", "processes.list", "reliability.list", "service.control",
-  "service.setStartType", "services.list", "sessions.list", "shares.list", "software.list", "startup.list", "storage.health",
+  "service.setStartType", "services.list", "sessions.list", "shares.list", "software.list", "startup.list",
   "system.checkHealth", "system.hardware", "system.identity", "system.info", "system.performance", "system.restart", "system.security",
   "time.setZone", "time.status", "time.sync", "updates.status", "updates.uninstall", "usb.ports",
 ]);

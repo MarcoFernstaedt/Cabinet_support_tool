@@ -8,6 +8,7 @@ import { captureForEnrollment } from "./baselines.js";
 import { evaluateHealth } from "./cabinet-health.js";
 import { likeContains } from "./sql-like.js";
 import { followStoredNetwork } from "./sync-cabinets.js";
+import { checkDrawerLink } from "./drawer-link.js";
 import { checkPeerDifferencesAround } from "./peer-differences.js";
 
 /** Verifies and stores snapshots, then brings the cabinet's drift and health up to date once. */
@@ -21,6 +22,8 @@ export async function ingestAndEvaluate(pool: Pool, cabinetId: string, snapshots
   await evaluateHealth(pool, cabinetId, new Date(), summary.first + summary.changed > 0 ? summary.latestObservedAt : null);
   // A sync cabinet's satellites follow the address it reports, unless an Admin set one.
   if (summary.categoriesChanged.includes("network")) await followStoredNetwork(pool, cabinetId);
+  // A drawer link that was there and is gone raises its alert; one that is back closes it (drawer-link.ts).
+  if (summary.categoriesChanged.includes("network")) await checkDrawerLink(pool, cabinetId);
   return summary;
 }
 

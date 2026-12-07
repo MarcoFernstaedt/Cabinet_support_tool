@@ -13,7 +13,6 @@ internal static class Wmi
 {
     public const string CimV2 = @"root\cimv2";
     public const string RootWmi = @"root\wmi";
-    public const string Storage = @"root\Microsoft\Windows\Storage";
 
     public static List<Dictionary<string, object?>> Query(string scope, string wql, int max = 20_000)
     {

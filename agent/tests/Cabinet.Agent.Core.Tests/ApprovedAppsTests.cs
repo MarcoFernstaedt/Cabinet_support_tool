@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Cabinet.Agent.Contracts;
 using Cabinet.Agent.Core.Monitoring;
 using Cabinet.Agent.Core.Services;
@@ -112,6 +113,49 @@ public class ApprovedAppsTests
     {
         ApprovedAppEntry entry = ApprovedLists.Entry(kind: (ApprovedAppKind)99, serviceName: null);
         Assert.Empty(new ApprovedApps([entry]).Entries);
+    }
+
+    [Fact]
+    public void A_field_ending_in_a_line_feed_or_a_path_with_a_dot_step_anywhere_is_dropped()
+    {
+        ApprovedAppEntry[] entries =
+        [
+            ApprovedLists.Entry(name: "Biometric scanner\n"),
+            ApprovedLists.Entry(path: ApprovedLists.Dispenser + "\n"),
+            ApprovedLists.Entry(serviceName: "BioScanSvc\n"),
+            ApprovedLists.Entry(path: @"C:\..\Windows\System32\cmd.exe"),
+            ApprovedLists.Entry(path: @"C:\.\tool.exe"),
+            ApprovedLists.Entry(path: "C:\\a\u2028\\..\\Windows\\System32\\cmd.exe"),
+            ApprovedLists.Entry(key: "app:" + new string('k', 59) + "\n"),
+        ];
+        Assert.Empty(new ApprovedApps(entries).Entries);
+        Assert.Single(new ApprovedApps([ApprovedLists.Entry(path: @"C:\Tools\v1..2\..tool.exe")]).Entries);
+    }
+
+    [Fact]
+    public void Megabyte_long_fields_are_dropped_without_reaching_the_match_limit()
+    {
+        string huge = new('a', 1 << 20);
+        ApprovedAppEntry[] entries =
+        [
+            ApprovedLists.Entry(key: "app:" + huge),
+            ApprovedLists.Entry(name: huge),
+            ApprovedLists.Entry(path: @"C:\" + huge + ".exe"),
+            ApprovedLists.Entry(serviceName: huge),
+        ];
+        Assert.Empty(new ApprovedApps(entries).Entries);
+    }
+
+    [Fact]
+    public void An_entry_whose_check_runs_out_of_time_is_dropped_and_the_entries_after_it_are_kept()
+    {
+        var slow = new Regex(@"^app:(\w+\s?)*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(1));
+        string stuck = "app:" + new string('a', 40) + "!";
+        Assert.Throws<RegexMatchTimeoutException>(() => slow.IsMatch(stuck));
+
+        var list = new ApprovedApps([ApprovedLists.Entry(key: stuck), ApprovedLists.Entry(key: "app:scanner")], slow);
+
+        Assert.Equal(["app:scanner"], list.Entries.Select(e => e.Key));
     }
 
     [Fact]
