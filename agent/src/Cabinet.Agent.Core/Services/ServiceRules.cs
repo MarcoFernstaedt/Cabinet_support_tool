@@ -44,14 +44,26 @@ public static class ServiceRules
 
     /// <summary>
     /// The limit on every input pattern's match. Each pattern runs on a bounded input and fails fast, so the limit is only a backstop
-    /// against a pathological one; it is long enough that a busy machine pausing the thread does not trip it.
+    /// against a pathological one; it is long enough that a busy machine pausing the thread does not trip it. A match that reaches it
+    /// is a refused value (<see cref="Matches"/>), never an exception.
     /// </summary>
     internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
 
     private static readonly Regex Name = new("^[A-Za-z0-9_.$-](?:[A-Za-z0-9_.$ -]{0,78}[A-Za-z0-9_.$-])?$", RegexOptions.CultureInvariant, MatchTimeout);
 
+    /// <summary>
+    /// Whether <paramref name="value"/> matches an input pattern. A match that runs out of time answers false: the value is refused
+    /// like any other that does not match, so a thread paused past the limit (a suspended machine, a scan, a hung disk) costs that
+    /// one value, not the watcher's list, the broker's pipe, the approved list or the whole service listing.
+    /// </summary>
+    internal static bool Matches(Regex pattern, string value)
+    {
+        try { return pattern.IsMatch(value); }
+        catch (RegexMatchTimeoutException) { return false; }
+    }
+
     /// <summary>The same rule as the contract's serviceName, checked again before any name reaches Windows.</summary>
-    public static bool IsValidName(string? name) => name is not null && Name.IsMatch(name);
+    public static bool IsValidName(string? name) => name is not null && Matches(Name, name);
 
     public static bool IsRefused(string name) => Refused.Contains(name);
 

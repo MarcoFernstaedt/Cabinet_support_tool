@@ -6,24 +6,40 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
-## D188. The agent's input patterns get a 1 s match limit instead of 50 ms (2026-12-07)
+## D188. A timed-out input match is a refused value, and the patterns' limit is 1 s instead of 50 ms (2026-12-07)
 
 **Decision.** The four regular expressions the agent checks input with (the service name in `ServiceRules`, and the approved list's
-key, name and program path in `ApprovedApps`) share one match limit, `ServiceRules.MatchTimeout`, of 1 second instead of 50 ms each.
+key, name and program path in `ApprovedApps`) go through one helper, `ServiceRules.Matches`, which answers false when a match runs
+out of time: the value is refused like any other that does not match. The helper contains the failure; the limit is the backstop.
+The four share one limit, `ServiceRules.MatchTimeout`, of 1 second instead of 50 ms each.
 
 **Why.** On the Windows CI runner the service name check threw `RegexMatchTimeoutException` on the ten-character name `BioScanSvc`
-(agent-windows at `49018c3e`, on a docs-only pull request). Every pattern is anchored and runs on a bounded input (the name pattern
-stops at 80 characters, the approved list checks the name and path lengths first), so none can backtrack badly; the 50 ms limit was
-spent by the runner pausing the thread, not by the match. The limit stays as a backstop against a pathological input.
+(agent-windows at `49018c3e`, on a docs-only pull request); the sibling job on the same commit passed. The owner measured the
+match at a quarter of a microsecond, so the 50 ms went on the runner pausing the thread. A longer limit only moves how long a pause
+has to be, and on a cabinet a suspended laptop, an antivirus scan or a hung disk can hold a thread far longer than a second. Thrown,
+the exception cost more than the value at every call site (owner's review of #389): out of `ServiceWatcher.SetList` it ended one of
+the broker's four pipe loops for good; in `ApprovedApps` it abandoned the list, so nothing was approved until the next read; in the
+service listing one name failed all of `services.list` and dropped the Services category from that config snapshot; and at the two
+direct checks it turned `invalid_params` into `execution_failed`. Through the helper the cost is the one value: a watched name or an
+approved entry is dropped and the rest are kept, and a listed service with a name that cannot be checked is left out.
 
-**Considered.** *Non-backtracking matching.* Rejected for now: the program path pattern uses a lookahead, which that engine does not
-support, and the limit alone removes the failure.
+**Considered.**
+- *The longer limit alone.* Rejected in review: it makes the exception rarer, not harmless.
+- *Non-backtracking matching.* Rejected for now: the program path pattern uses a lookahead, which that engine does not support.
 
-**Costs.** A pattern that did run away would hold its thread for up to 1 s instead of 50 ms before it is refused. None of these four
-can, on the inputs they are given.
+**Costs.** A pattern that did run away would hold its thread for up to 1 s before the value is refused. None of these four can, on
+the inputs they are given, so a refusal from the limit means the thread was paused, and a good value can be refused that once; the
+next read (the watcher's next list, the approved list's next change, the next listing) checks it again.
 
-**Proven.** `agent/tests/Cabinet.Agent.Core.Tests`: a megabyte-long service name is refused, and an approved list entry with a
-megabyte-long key, name, path or service name is dropped, each without reaching the limit. The full Core suite passes (987, 1 skipped).
+**Not in this change.** Two older faults in these patterns, from the same review, get their own fix: .NET's `$` matches before a
+final newline, so a key, name or service name ending in a line feed passes the agent's re-check where the contract's ECMA-262 `$`
+refuses it, and the program path's lookahead starts after the drive's backslash, so `C:\..\tool.exe` is accepted.
+
+**Proven.** `agent/tests/Cabinet.Agent.Core.Tests`: a pattern built with a 1 ms limit and a value that really runs it out (asserted
+to throw when matched directly) is refused through the helper, and a good value still matches; an approved list whose first entry's
+key check runs out of time keeps the entry after it. Both fail with the helper's catch removed. A megabyte-long service name is
+refused, and an approved list entry with a megabyte-long key, name, path or service name is dropped, each without reaching the
+limit. The full Core suite passes.
 
 ---
 

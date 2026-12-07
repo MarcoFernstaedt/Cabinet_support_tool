@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Cabinet.Agent.Core.Monitoring;
 using Cabinet.Agent.Core.Services;
 
@@ -81,6 +82,17 @@ public class ServiceRuleTests
 
     [Fact]
     public void Service_names_over_80_characters_are_refused() => Assert.False(ServiceRules.IsValidName(new string('a', 81)));
+
+    [Fact]
+    public void A_match_that_runs_out_of_time_is_a_refused_value_not_an_exception()
+    {
+        var slow = new Regex(@"^(\w+\s?)*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(1));
+        string stuck = new string('a', 40) + "!";
+        Assert.Throws<RegexMatchTimeoutException>(() => slow.IsMatch(stuck));
+
+        Assert.False(ServiceRules.Matches(slow, stuck));
+        Assert.True(ServiceRules.Matches(slow, "BioScanSvc"));
+    }
 
     [Fact]
     public void A_megabyte_long_service_name_is_refused_without_reaching_the_match_limit() =>
