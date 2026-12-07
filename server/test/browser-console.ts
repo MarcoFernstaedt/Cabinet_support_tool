@@ -2,7 +2,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import type { Page } from "playwright";
-import { buildConsoleApi } from "../src/console-api/server.js";
+import { buildConsoleApi, type ConsoleApiOptions } from "../src/console-api/server.js";
 import { ResultStream } from "../src/console-api/stream.js";
 import { SecretBox } from "../src/auth/secrets.js";
 import { hashPassword } from "../src/auth/passwords.js";
@@ -36,7 +36,7 @@ export interface Console {
 export const DEMO_ON_LIMIT_MS = 90_000;
 
 /** A fresh install with one Admin (username ada.admin) who has not yet seen the getting-started tour. */
-export async function startConsole(staticDir: string): Promise<Console> {
+export async function startConsole(staticDir: string, options?: Pick<ConsoleApiOptions, "resolveWebhookHost">): Promise<Console> {
   const db = await createTestDatabase();
   let clock = Date.now();
   const port = await freePort();
@@ -44,7 +44,7 @@ export async function startConsole(staticDir: string): Promise<Console> {
   const secrets = new SecretBox(randomBytes(32).toString("base64"));
   const stream = new ResultStream(await startFeed(db), db.app);
   await stream.start();
-  const app = await buildConsoleApi({ pool: db.app, secrets, issuingKey: await developmentIssuingKey(tempDir()), origin, stream, staticDir, ...(process.env.LOGS ? {} : { logger: false }), now: () => clock });
+  const app = await buildConsoleApi({ pool: db.app, secrets, issuingKey: await developmentIssuingKey(tempDir()), origin, stream, staticDir, ...(process.env.LOGS ? {} : { logger: false }), now: () => clock, ...options });
   await app.listen({ host: "127.0.0.1", port });
   const password = "correct horse battery staple";
   const secret = totp.newSecret();
