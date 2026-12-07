@@ -1,4 +1,4 @@
-// Resolution notes (docs/spec/12-milestones-8-to-12.md "Resolution notes"): resolving an alert records what was wrong (the cause) and what fixed it
+// Resolution notes (docs/spec/05-server-spec.md "The troubleshooting workflow"): resolving an alert records what was wrong (the cause) and what fixed it
 // (one of the issue type's known fixes, or typed). Counting those per issue type is what puts "usually fixed by..." first on the next alert of
 // that type. Matching is exact: a known fix by its ID, a typed fix by its words, never by pattern.
 import type { Queryable } from "../db/db.js";

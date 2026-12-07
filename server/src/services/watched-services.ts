@@ -1,4 +1,4 @@
-// Watched services (docs/spec/12-milestones-8-to-12.md, milestone 10): the services a cabinet keeps running, set for the
+// Watched services (docs/spec/05-server-spec.md "Watched services"): the services a cabinet keeps running, set for the
 // fleet, a client, a site or a cabinet. The most specific level with a list wins; null inherits, [] watches nothing.
 // Tier 2 and up set them with a confirmation click; every change is audited. The list reaches the agent with each
 // heartbeat answer, and the broker does the restarting.

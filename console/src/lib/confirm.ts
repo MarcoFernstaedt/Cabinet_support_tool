@@ -1,5 +1,5 @@
 // How each operation is confirmed and who may run it, read from the operation catalog the agent and server use
-// (docs/spec/12-milestones-8-to-12.md "Confirmation levels"). The console only chooses which dialog to show; the
+// (docs/spec/02-security-model.md control 8). The console only chooses which dialog to show; the
 // server checks the role and the confirmation again on every request.
 import catalog from "@mashura/cabinet-contracts/schemas/operations/catalog.json";
 import type { Role } from "./session";

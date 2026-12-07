@@ -2,7 +2,7 @@
 .SYNOPSIS
   Signs a batch of per-cabinet enforcement policies with the Admin list-signing key, on the Admin's own computer.
 .DESCRIPTION
-  docs/spec/09-open-decisions.md "Enforcement engine (section 5.4)". When a standard changes, the server stamps each affected cabinet's
+  docs/spec/09-open-decisions.md "Enforcement engine". When a standard changes, the server stamps each affected cabinet's
   exact policy bytes and waits for a signature. An Admin downloads the batch from the console (the "to-sign" file, holding a
   "policies" array of { cabinetId, revision, document, fileName, stampedAt }), runs this script on it once, and uploads the
   signatures file it writes. The agents obey a policy only with a signature from a key compiled into them, so the server -- and

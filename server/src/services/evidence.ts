@@ -1,4 +1,4 @@
-// Evidence packages (docs/platform/data-classification.md, docs/spec/13-roadmap.md module 39): everything the platform
+// Evidence packages (docs/platform/data-classification.md, docs/spec/05-server-spec.md "Evidence"): everything the platform
 // holds about one cabinet for a period, in one file, so an investigation (a crash, a failing drive) can be handed on or
 // kept. Each section says where its data came from; each section and the whole package carry a SHA-256 of their
 // canonical JSON, so anyone can check nothing was changed afterwards; the export is in the audit log with that hash.

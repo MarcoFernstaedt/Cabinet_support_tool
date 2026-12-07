@@ -122,7 +122,7 @@ export function StepUpDialog({ open, action, target, description, onToken, onClo
   );
 }
 
-/** Confirmation with a click: single-cabinet changes that are quick to undo or heal themselves (docs/spec/12-milestones-8-to-12.md). */
+/** Confirmation with a click: single-cabinet changes that are quick to undo or heal themselves (docs/spec/02-security-model.md control 8). */
 export function ConfirmDialog({ open, title = "Confirm the change", description, confirmLabel = "Make the change", onConfirm, onClose }: {
   open: boolean; title?: string; description: ReactNode; confirmLabel?: string; onConfirm: () => Promise<void>; onClose: () => void;
 }) {

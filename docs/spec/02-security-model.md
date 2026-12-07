@@ -49,7 +49,7 @@ The agent can change things on client machines, so the whole system is a potenti
 
 - Passwords hashed with Argon2id. Login rate-limited per account and per address, with temporary lockout after repeated failures.
 - Two-factor authentication uses an authenticator app and is turned on per account. When it is on, login asks for the password and then the authenticator code.
-- Every account, of every role, must have two-factor on (changed in milestone 9, 12-milestones-8-to-12.md). Accounts set it up at first login and cannot turn it off themselves.
+- Every account, of every role, must have two-factor on. Accounts set it up at first login and cannot turn it off themselves.
 - Sessions stored on the server. The cookie is HttpOnly, Secure, SameSite Strict, and holds only a random session ID.
 - Sessions expire after an idle period and an absolute maximum.
 - State-changing requests also require a matching Origin header.
@@ -58,7 +58,7 @@ The agent can change things on client machines, so the whole system is a potenti
 
 ## Control 7: role-based access
 
-- Tier 1: read operations, event logs and alerts, plus firewall profile changes and applying the client firewall policy (milestone 9)
+- Tier 1: read operations, event logs and alerts, plus firewall profile changes (including turning a profile off with no time limit) and applying the client firewall policy, on one cabinet or in bulk
 - Tier 2: everything Tier 1 can do, plus every other write operation, the watched-services list and proposing symptom rules and runbooks
 - Admin: everything Tier 2 can do, plus user administration, cabinet approval, client and site management, the software library, approving symptom rules, suppressions, fleet safety controls, settings, audit review and agent upgrades
 - Abilities (decision-log D168): an Admin can grant a person of any role an ability, for every client or for named clients: run rollouts, configure cabinets, change roles and hand over sync, send library packages, run read, change or high-risk actions, run SQL reads or changes, and run changes or high-risk work without approval. The server checks the ability for every client the work reaches, before it starts and again before each batch it has still to send. A withdrawn ability pauses the work at its next batch. An Admin holds every ability.
@@ -68,8 +68,21 @@ The agent can change things on client machines, so the whole system is a potenti
 ## Control 8: step-up authentication
 
 - Viewing is frictionless. There is no per-site or per-cabinet password.
-- Since milestone 9, confirmation is matched to risk (12-milestones-8-to-12.md "Confirmation levels"): quick, self-healing single-cabinet fixes need a confirmation click; rare or stranding single-cabinet writes, every rule change and every admin action need a fresh authenticator code; any change to more than one cabinet needs the person's password again.
-- A successful step-up produces a token bound to that one action, its target and the exact parameters, valid for 2 minutes. It cannot be reused.
+- Confirmation is matched to risk. Most fixes are one click on one cabinet, and the platform already has a safety net, firewall
+  snapshots, write limits and a full audit trail:
+
+  | Level | When | What the person does |
+  |---|---|---|
+  | Sign-in | Everyone, every role | Password **and** authenticator code at sign-in. Every account, Tier 1 included, sets up an authenticator at first sign-in. |
+  | Click | Single-cabinet changes that are quick to undo or self-healing: firewall profile on/off, applying the client firewall policy, firewall rules, starting, stopping or restarting a service, a service's start type, flushing DNS, renewing the address lease, the time zone and a clock sync, power settings | A confirmation dialog that names the cabinet and the change. No code. |
+  | Code | Single-cabinet changes that are rare and can strand or alter a cabinet: static IP / DNS servers, installing a package, removing a driver or an update, restoring a firewall snapshot, ending a process, restarting the cabinet; every rule change and admin action | A fresh authenticator code, bound to the action, the target and the exact parameters. |
+  | Password | Any change to more than one cabinet at once (bulk) | The person's password again, bound to the action, the scope and the exact parameters. Wrong passwords count toward the account lock, like sign-in. |
+
+  Each operation's level is in the catalog (`confirm: "click" | "code"`), so the agent, server and console read it from one place. The
+  server enforces it.
+- A successful step-up produces a token bound to that one action, its target and `sha256` of the canonical JSON of the parameters the
+  person saw (keys sorted at every level, no spaces), valid for 2 minutes. It is single use: a token for one change cannot be used for
+  another change on the same cabinet.
 - **The operator command line.** Access to the server's shell is not authority. Every `platform-admin` command that changes something takes
   `--as <username>` and is authorised by one of two proofs that name that person. Either the session they signed in with
   (`platform-admin sign-in --as u --password <their password> [--code <6 digits>]`, kept in a file only that person can read, expanding on
@@ -98,7 +111,7 @@ The agent can change things on client machines, so the whole system is a potenti
 
 - Write pause: Admins can stop all writes fleet-wide or per client at once.
 - Per-user write limit on the server, default 20 per hour, and a separate per-cabinet write limit enforced by the agent itself.
-- One bulk write only: applying a client's own firewall policy to its cabinets that differ from it, with password confirmation, at most 200 cabinets at a time, within the write pause (milestone 9). Every other write targets one cabinet.
+- Bulk writes are a fixed set, each with its own engine, confirmation and limits ([05-server-spec.md](05-server-spec.md)): applying a client's own firewall policy to its cabinets that differ from it and the fleet jobs (password confirmation, at most 200 cabinets, within the write pause, counting as one write toward the person's hourly limit while each cabinet's own write limit still applies), staged rollouts of agent upgrades and library packages, and action runs. A restart is never sent in bulk. Every other write targets one cabinet.
 - Read-only install mode for clients who allow diagnostics only.
 - Safety net: network and firewall changes revert themselves if the cabinet loses contact with the server for 2 minutes.
 - Firewall profiles turned off come back on automatically after their time limit, which survives reboots.

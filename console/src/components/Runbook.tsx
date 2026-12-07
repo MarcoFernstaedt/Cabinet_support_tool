@@ -1,4 +1,4 @@
-// A runbook (docs/spec/12-milestones-8-to-12.md "Runbooks"): the steps to follow for an issue type or a finding, each with an optional read-only
+// A runbook (docs/spec/05-server-spec.md "The troubleshooting workflow"): the steps to follow for an issue type or a finding, each with an optional read-only
 // check to run and an optional one-click fix. The runbook gives no authority: checks and fixes go through the same commands, roles and
 // confirmations as anywhere else in the console.
 import { useState } from "react";

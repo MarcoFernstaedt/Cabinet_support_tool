@@ -6,7 +6,7 @@ using Cabinet.Agent.Core.Helpers;
 namespace Cabinet.Agent.Core.Monitoring;
 
 /// <summary>
-/// New crash dumps (docs/spec/13-roadmap.md phase 2, agent monitors). Each look is a crash.list read; every dump not yet sent is reported
+/// New crash dumps (docs/spec/04-agent-spec.md "Background monitors"). Each look is a crash.list read; every dump not yet sent is reported
 /// once, with the stop code and parameters its header gave, at most <see cref="MaxEventsPerLook"/> a look, oldest first: the rest wait for
 /// the next look, so none is lost. The first look after install leaves out dumps written before the last day, so an old Minidump folder
 /// does not arrive as a flood, while a crash just before the agent started is not lost.

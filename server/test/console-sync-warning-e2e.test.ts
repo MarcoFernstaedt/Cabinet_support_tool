@@ -1,4 +1,4 @@
-// The sync-cabinet warning in a real browser (docs/spec/13-roadmap.md module 37, the owner's decision): every change confirmed on a sync
+// The sync-cabinet warning in a real browser (docs/spec/05-server-spec.md "Fleet operations", the owner's decision): every change confirmed on a sync
 // cabinet's page names the satellites that depend on it; the same change on a satellite carries no such warning. Runs when the console is built.
 import test from "node:test";
 import assert from "node:assert/strict";

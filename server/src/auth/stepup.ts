@@ -1,6 +1,6 @@
 // Step-up: a fresh authenticator code (or, for a bulk change, the password) at the moment of an action produces a
 // token bound to that one action on that one target, and to the exact parameters when given, valid 2 minutes,
-// used once (docs/spec/02-security-model.md control 8, 12-milestones-8-to-12.md "Confirmation levels").
+// used once (docs/spec/02-security-model.md control 8).
 import { createHash, randomBytes } from "node:crypto";
 import type { Queryable } from "../db/db.js";
 import { Refused } from "../services/errors.js";

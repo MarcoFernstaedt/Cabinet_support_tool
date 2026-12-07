@@ -41,7 +41,7 @@ export async function issueCommand(pool: Pool, userId: string, cabinetId: string
   write?: WriteAuthority): Promise<Command> {
   if (!isOperationName(operation)) throw new Refused("unknown_operation", 400, "not a catalog operation");
   const entry = catalog.get(operation)!;
-  // Confirmation levels (docs/spec/12-milestones-8-to-12.md): a code-level write needs a step-up token bound to its
+  // Confirmation levels (docs/spec/02-security-model.md control 8): a code-level write needs a step-up token bound to its
   // parameters; a click-level write is confirmed in the console and takes no token; reads take none.
   if (needsCode(operation) && !write?.stepUpToken && !write?.viaCli && !write?.viaReplacement) throw new Refused("step_up_required", 403, "this change needs an authenticator code for these exact parameters");
   if (!needsCode(operation) && write?.stepUpToken) throw new Refused("invalid_request", 400, "this operation takes no step-up token");

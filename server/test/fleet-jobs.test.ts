@@ -1,4 +1,4 @@
-// Fleet operations (docs/spec/13-roadmap.md modules 21 and 45): choosing cabinets, preview, the password bound to the
+// Fleet operations (docs/spec/05-server-spec.md "Fleet operations"): choosing cabinets, preview, the password bound to the
 // exact selection, jobs with a fixed target list, per-cabinet results and verification, pauses mid-job, resuming after a
 // restart, cancelling, hostile bodies, and scale. The simulated fleet answers through the real server paths.
 import test from "node:test";

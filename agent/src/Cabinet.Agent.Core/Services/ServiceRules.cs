@@ -29,7 +29,7 @@ public sealed class ServiceControlException(long code, string message) : Excepti
 }
 
 /// <summary>
-/// The services the agent never touches (docs/spec/12-milestones-8-to-12.md): its own, which change only by a signed
+/// The services the agent never touches (docs/spec/04-agent-spec.md, service.control): its own, which change only by a signed
 /// upgrade, and remote-access services, which stay as an administrator at the cabinet left them. Compiled in, so the
 /// server cannot change it.
 /// </summary>

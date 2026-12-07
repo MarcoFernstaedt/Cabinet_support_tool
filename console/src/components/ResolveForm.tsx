@@ -1,4 +1,4 @@
-// Resolving an alert (docs/spec/12-milestones-8-to-12.md "Resolution notes"): what was wrong, and what fixed it, picked from the issue type's
+// Resolving an alert (docs/spec/05-server-spec.md "The troubleshooting workflow"): what was wrong, and what fixed it, picked from the issue type's
 // approved fixes or typed. The platform counts which fix resolved each issue type's alerts and shows "usually fixed by" first on the next
 // alert of that type; a typed fix can be kept as a known fix for every cabinet (an Admin approves it first unless the person may approve fixes).
 import { useState } from "react";

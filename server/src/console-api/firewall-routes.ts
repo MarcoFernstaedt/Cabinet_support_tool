@@ -1,4 +1,4 @@
-// The firewall policy (fleet, client and site levels) and the bulk apply (docs/spec/12-milestones-8-to-12.md, milestone 9). Every body and
+// The firewall policy (fleet, client and site levels) and the bulk apply (docs/spec/05-server-spec.md "Client firewall policy"). Every body and
 // query is checked against its contract; roles are checked here, never only in the console.
 import { boundTo } from "../auth/stepup.js";
 import type { FastifyInstance } from "fastify";

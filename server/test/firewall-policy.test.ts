@@ -1,5 +1,5 @@
 // Milestone 9 on the server: confirmation levels' parameter binding, the client firewall policy, drift alerts from
-// heartbeats, the one-click apply and the password-confirmed bulk apply (docs/spec/12-milestones-8-to-12.md).
+// heartbeats, the one-click apply and the password-confirmed bulk apply (docs/spec/05-server-spec.md "Client firewall policy").
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";

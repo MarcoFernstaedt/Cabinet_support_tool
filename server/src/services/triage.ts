@@ -1,4 +1,4 @@
-// The triage queue (docs/spec/12-milestones-8-to-12.md "Triage queue"): what needs attention first across the fleet, grouped by likely cause.
+// The triage queue (docs/spec/05-server-spec.md "The troubleshooting workflow"): what needs attention first across the fleet, grouped by likely cause.
 // The groups are the fleet's active alerts by issue type (the cause the platform already names) and its unrecognized errors by log, source
 // and event ID; each is ranked by a fixed, explained score, and says how many cabinets and sites it touches, whether it is new or rising, whether
 // it sits at one site (look at the site before the cabinets), which runbook applies and what usually fixed it. Live from the alerts table

@@ -192,7 +192,7 @@ export interface FirewallProfileSwitches {
 }
 
 /**
- * One program a cabinet may be asked to start, stop or restart (docs/spec/13-roadmap.md: process.end and app.restart with a per-client allowlist). An application, or a service with its key name. The path is the whole executable path: it is what the cabinet checks the running program against, exactly, before it acts on it.
+ * One program a cabinet may be asked to start, stop or restart (docs/spec/10-decided-questions.md "Approved applications"). An application, or a service with its key name. The path is the whole executable path: it is what the cabinet checks the running program against, exactly, before it acts on it.
  */
 export interface ApprovedAppEntry {
   /**
@@ -222,7 +222,7 @@ export interface ApprovedAppEntry {
 export type ApprovedAppEntries = ApprovedAppEntry[];
 
 /**
- * One watched service as the broker's watcher sees it (docs/spec/12-milestones-8-to-12.md).
+ * One watched service as the broker's watcher sees it (docs/spec/05-server-spec.md "Watched services").
  */
 export interface WatchedServiceStatus {
   /**
@@ -963,7 +963,7 @@ export interface AlertResolve {
 }
 
 /**
- * Asks one cabinet to start, stop or restart a service, or to end one process, by naming an entry of that cabinet's approved-applications list and an action (docs/spec/13-roadmap.md milestone 10). The service name, the program's path and the command line are never in the request: the server looks them up from the entry it was given, so what a caller names and what runs cannot drift apart. A process is named by the ID the cabinet itself reported last, which the server resolves to the program running under it and matches against the entry's own path before anything is issued; the ID is a pointer, never the thing that is checked. The step-up token is bound to this exact entry, this action and this cabinet: the canonical hash of everything below except the token itself.
+ * Asks one cabinet to start, stop or restart a service, or to end one process, by naming an entry of that cabinet's approved-applications list and an action (docs/spec/10-decided-questions.md "Approved programs"). The service name, the program's path and the command line are never in the request: the server looks them up from the entry it was given, so what a caller names and what runs cannot drift apart. A process is named by the ID the cabinet itself reported last, which the server resolves to the program running under it and matches against the entry's own path before anything is issued; the ID is a pointer, never the thing that is checked. The step-up token is bound to this exact entry, this action and this cabinet: the canonical hash of everything below except the token itself.
  */
 export interface AppControl {
   /**
@@ -1087,7 +1087,7 @@ export interface ApproveEnrollment {
 }
 
 /**
- * The applications and services a cabinet may be asked to control (docs/spec/13-roadmap.md: process.end and app.restart with a per-client allowlist). One entry pins the exact program: the executable path is written by an owner and never by a Tier 1 or Tier 2 account, by the console's write path or by the agent. A server administrator sets the list for the fleet, a client, a site or a cabinet through the device-settings route, with step-up and an audit entry. entries null removes that level's list so the level above applies; an empty list means control nothing at this level.
+ * The applications and services a cabinet may be asked to control (docs/spec/10-decided-questions.md "Approved applications"). One entry pins the exact program: the executable path is written by an owner and never by a Tier 1 or Tier 2 account, by the console's write path or by the agent. A server administrator sets the list for the fleet, a client, a site or a cabinet through the device-settings route, with step-up and an audit entry. entries null removes that level's list so the level above applies; an empty list means control nothing at this level.
  */
 export interface ApprovedApps {
   /**
@@ -1515,7 +1515,7 @@ export interface CommandRequest {
 }
 
 /**
- * Confirms a change to more than one cabinet with the person's password again (docs/spec/12-milestones-8-to-12.md). The token is bound to the action, the scope and the exact parameters.
+ * Confirms a change to more than one cabinet with the person's password again (docs/spec/02-security-model.md control 8). The token is bound to the action, the scope and the exact parameters.
  */
 export interface ConfirmPassword {
   password: string;
@@ -1817,7 +1817,7 @@ export interface FleetImport {
 }
 
 /**
- * Starts a fleet operation (docs/spec/13-roadmap.md modules 21 and 45): one fixed operation on up to 200 chosen cabinets, as a job with a fixed target list, run in batches, each cabinet's result and verification recorded. The parameters come from the server: each cabinet's site's zone for time.setZone, its client's policy for firewall.applyPolicy. Confirmed with the password: the token (action fleet.job, target jobId) is bound to {operation, cabinetIds, batchSize, planDigest}. For network.setDns and network.setIp the server takes each cabinet's change from its latest network diagnosis (at most 30 minutes old); a cabinet without a current finding is skipped.
+ * Starts a fleet operation (docs/spec/05-server-spec.md "Fleet operations"): one fixed operation on up to 200 chosen cabinets, as a job with a fixed target list, run in batches, each cabinet's result and verification recorded. The parameters come from the server: each cabinet's site's zone for time.setZone, its client's policy for firewall.applyPolicy. Confirmed with the password: the token (action fleet.job, target jobId) is bound to {operation, cabinetIds, batchSize, planDigest}. For network.setDns and network.setIp the server takes each cabinet's change from its latest network diagnosis (at most 30 minutes old); a cabinet without a current finding is skipped.
  */
 export interface FleetJob {
   /**
@@ -2222,7 +2222,7 @@ export interface ReadingSearch {
 }
 
 /**
- * Adds a signed agent release to the update store (docs/spec/07-upgrade-channel.md step 3): the manifest exactly as the pipeline signed it, and its detached signature. The server checks the signature against the release keys it knows of; the package zip follows in a second request and must match the manifest's hash and size. None of this is the protection: each agent checks everything again against its own compiled-in key. A release is one version for one Windows architecture (docs/spec/18-built-designs.md §1): the architecture is declared here, and the package's own programs are read to make sure it really is that one, because it cannot live in the signed manifest - that schema is closed and every already-installed agent validates it.
+ * Adds a signed agent release to the update store (docs/spec/07-upgrade-channel.md step 3): the manifest exactly as the pipeline signed it, and its detached signature. The server checks the signature against the release keys it knows of; the package zip follows in a second request and must match the manifest's hash and size. None of this is the protection: each agent checks everything again against its own compiled-in key. A release is one version for one Windows architecture (docs/spec/01-architecture.md "The second Windows architecture (32-bit)"): the architecture is declared here, and the package's own programs are read to make sure it really is that one, because it cannot live in the signed manifest - that schema is closed and every already-installed agent validates it.
  */
 export interface ReleaseCreate {
   /**
@@ -2241,7 +2241,7 @@ export interface ReleaseCreate {
 }
 
 /**
- * Starts a staged rollout of one release (docs/spec/07-upgrade-channel.md "Staged rollout"). Batch 1 is the canaries named here. Without a target the rollout is for the whole fleet; with one it is for a client, a site or chosen cabinets, and every canary must be one of them (plan item 2.11, decision-log D161). Without batches, batch 2 is the in-office cabinets, batch 3 about 5 percent of the rest and batch 4 everyone else; with batches, each one after the canaries is a number of cabinets or a share of those left after the canaries, in-office cabinets first, sync cabinets never after their satellites, and whatever remains is a last batch. A batch must reach successRatePercent before the next starts; failures above failureLimitPercent of a batch pause the rollout on their own. A release is one version for one Windows architecture (docs/spec/18-built-designs.md §1), so the version alone does not name one: the architecture does, and only cabinets built for it are ever targets - the others could not run the package at all.
+ * Starts a staged rollout of one release (docs/spec/07-upgrade-channel.md "Staged rollout"). Batch 1 is the canaries named here. Without a target the rollout is for the whole fleet; with one it is for a client, a site or chosen cabinets, and every canary must be one of them (plan item 2.11, decision-log D161). Without batches, batch 2 is the in-office cabinets, batch 3 about 5 percent of the rest and batch 4 everyone else; with batches, each one after the canaries is a number of cabinets or a share of those left after the canaries, in-office cabinets first, sync cabinets never after their satellites, and whatever remains is a last batch. A batch must reach successRatePercent before the next starts; failures above failureLimitPercent of a batch pause the rollout on their own. A release is one version for one Windows architecture (docs/spec/01-architecture.md "The second Windows architecture (32-bit)"), so the version alone does not name one: the architecture does, and only cabinets built for it are ever targets - the others could not run the package at all.
  */
 export interface RolloutStart {
   /**
@@ -2786,7 +2786,7 @@ export interface StepUpOnly {
 }
 
 /**
- * Asks for a step-up token for one action on one target, with a fresh authenticator code, optionally bound to the exact parameters (docs/spec/12-milestones-8-to-12.md confirmation levels).
+ * Asks for a step-up token for one action on one target, with a fresh authenticator code, optionally bound to the exact parameters (docs/spec/02-security-model.md control 8).
  */
 export interface StepUpRequest {
   /**
@@ -3047,7 +3047,7 @@ export interface WritePause {
 }
 
 /**
- * One diagnostic module (docs/spec/18-built-designs.md §2, item 1): a declaration of what a check applies to, which catalog reads and events it uses, the ordered checks it runs, the evidence it keeps, the causes it can name, the catalog operations that may repair each one and how each repair is verified, what it cannot tell, and when it hands over to a person. It is data, never code: a check is a catalog read or a named rule written and tested on the server, and a repair is only a catalog write with its own role and confirmation. Nothing here can run a program, a script or a command line. The server checks again, beyond this schema, that every operation named is in the catalog and of the right kind, that every read's parameters pass that operation's own schema, and that every reference inside the module resolves (server/src/diagnose/module.ts).
+ * One diagnostic module (docs/spec/01-architecture.md "The diagnostic engine foundation", item 1): a declaration of what a check applies to, which catalog reads and events it uses, the ordered checks it runs, the evidence it keeps, the causes it can name, the catalog operations that may repair each one and how each repair is verified, what it cannot tell, and when it hands over to a person. It is data, never code: a check is a catalog read or a named rule written and tested on the server, and a repair is only a catalog write with its own role and confirmation. Nothing here can run a program, a script or a command line. The server checks again, beyond this schema, that every operation named is in the catalog and of the right kind, that every read's parameters pass that operation's own schema, and that every reference inside the module resolves (server/src/diagnose/module.ts).
  */
 export interface DiagnosticModule {
   /**
@@ -3500,7 +3500,7 @@ export interface DiagnosticModule {
 }
 
 /**
- * The capability registry (docs/spec/18-built-designs.md §2, item 3): one entry per diagnostic module, built or planned, saying what it can do (detect, diagnose, repair, verify), which version is registered, what it depends on, what runs after it, and the engine phase it belongs to. It sits above the operation catalog: an entry never names an operation, it names a module, and the module names catalog operations. Supported hardware is the module's own applicability, so it is written once. The server checks, beyond this schema, that every built entry has its module at that version, that what an entry claims the module can actually do (a repair only with every repair verified), that every reference resolves, that dependencies have no cycle, and that every module the server has is registered (server/src/diagnose/registry.ts).
+ * The capability registry (docs/spec/01-architecture.md "The diagnostic engine foundation", item 3): one entry per diagnostic module, built or planned, saying what it can do (detect, diagnose, repair, verify), which version is registered, what it depends on, what runs after it, and the engine phase it belongs to. It sits above the operation catalog: an entry never names an operation, it names a module, and the module names catalog operations. Supported hardware is the module's own applicability, so it is written once. The server checks, beyond this schema, that every built entry has its module at that version, that what an entry claims the module can actually do (a repair only with every repair verified), that every reference resolves, that dependencies have no cycle, and that every module the server has is registered (server/src/diagnose/registry.ts).
  */
 export interface CapabilityRegistry {
   /**
@@ -3524,7 +3524,7 @@ export interface CapabilityRegistry {
      */
     moduleVersion?: number;
     /**
-     * The engine phase that builds it (docs/spec/18-built-designs.md §2 maps these onto the roadmap's phases).
+     * The engine phase that builds it (docs/spec/01-architecture.md "The diagnostic engine foundation" maps these onto the roadmap's phases).
      */
     phase: number;
     title: string;
@@ -3939,7 +3939,7 @@ export interface HeartbeatResponse {
     version: string;
   };
   /**
-   * The services this cabinet must keep running: the cabinet's own list, else its site's, else its client's, else the fleet's (docs/spec/12-milestones-8-to-12.md). Empty when none is set.
+   * The services this cabinet must keep running: the cabinet's own list, else its site's, else its client's, else the fleet's (docs/spec/05-server-spec.md "Watched services"). Empty when none is set.
    */
   watchedServices?: {
     names: WatchedServiceNames;
@@ -5685,7 +5685,7 @@ export interface TimeStatusOutput {
 
 export interface TimeSetZoneParams {
   /**
-   * A Windows time zone the platform may set (docs/spec/13-roadmap.md module 21): the United States zones, with Arizona (US Mountain Standard Time, no daylight saving) separate from Mountain.
+   * A Windows time zone the platform may set (docs/spec/05-server-spec.md "Time zone and clock"): the United States zones, with Arizona (US Mountain Standard Time, no daylight saving) separate from Mountain.
    */
   timeZoneId:
     | "Eastern Standard Time"

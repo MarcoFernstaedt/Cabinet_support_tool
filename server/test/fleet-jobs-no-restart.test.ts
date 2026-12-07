@@ -1,4 +1,4 @@
-// No bulk restarts (docs/spec/09-open-decisions.md "No bulk restarts", the owner's decision, 2026-10-29, for security): a restart is
+// No bulk restarts (docs/spec/10-decided-questions.md "No bulk restarts", the owner's decision, 2026-10-29, for security): a restart is
 // sent to one cabinet at a time from its own page, never as a fleet job. Neither the server's list nor the contract may carry it.
 import test from "node:test";
 import assert from "node:assert/strict";

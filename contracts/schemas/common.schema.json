@@ -707,7 +707,7 @@
       "pattern": "^app:[^\\\\/:*?\"<>|]{1,59}$"
     },
     "approvedAppEntry": {
-      "description": "One program a cabinet may be asked to start, stop or restart (docs/spec/13-roadmap.md: process.end and app.restart with a per-client allowlist). An application, or a service with its key name. The path is the whole executable path: it is what the cabinet checks the running program against, exactly, before it acts on it.",
+      "description": "One program a cabinet may be asked to start, stop or restart (docs/spec/10-decided-questions.md \"Approved applications\"). An application, or a service with its key name. The path is the whole executable path: it is what the cabinet checks the running program against, exactly, before it acts on it.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -795,7 +795,7 @@
       ]
     },
     "watchedServiceStatus": {
-      "description": "One watched service as the broker's watcher sees it (docs/spec/12-milestones-8-to-12.md).",
+      "description": "One watched service as the broker's watcher sees it (docs/spec/05-server-spec.md \"Watched services\").",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -881,7 +881,7 @@
       ]
     },
     "timeZoneId": {
-      "description": "A Windows time zone the platform may set (docs/spec/13-roadmap.md module 21): the United States zones, with Arizona (US Mountain Standard Time, no daylight saving) separate from Mountain.",
+      "description": "A Windows time zone the platform may set (docs/spec/05-server-spec.md \"Time zone and clock\"): the United States zones, with Arizona (US Mountain Standard Time, no daylight saving) separate from Mountain.",
       "type": "string",
       "enum": [
         "Eastern Standard Time",

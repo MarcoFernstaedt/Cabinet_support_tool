@@ -1,4 +1,4 @@
-// The control request for the approved-applications list (docs/spec/13-roadmap.md milestone 10): a Tier 2 asks a cabinet to
+// The control request for the approved-applications list (docs/spec/10-decided-questions.md "Approved programs"): a Tier 2 asks a cabinet to
 // start, stop or restart a service, or to end a process, by naming one approved entry and an action.
 //
 // The cabinet is the route's own id and the target is looked up from the entry (and, for an end, from the process the cabinet

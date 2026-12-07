@@ -1,4 +1,4 @@
-// Runbooks (docs/spec/12-milestones-8-to-12.md "Runbooks"): the steps a support person follows for an issue type or a diagnosis finding, each with
+// Runbooks (docs/spec/05-server-spec.md "The troubleshooting workflow"): the steps a support person follows for an issue type or a diagnosis finding, each with
 // an optional read-only check and an optional one-click fix. A runbook gives no authority: a check is run through the same command path as any
 // read, a fix through the same path as any write (the person's role, the write pause, the cabinet's read-only mode and the confirmation level
 // all apply), and the server accepts only catalog reads and click-confirmed writes in a runbook at all. Tier 2 proposes, an Admin approves with

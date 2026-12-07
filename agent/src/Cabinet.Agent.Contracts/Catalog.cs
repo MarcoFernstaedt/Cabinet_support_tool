@@ -4,7 +4,7 @@ public enum OperationKind { Read, Write }
 
 public enum RateClass { Read, Write, NetworkTest, NetworkTrace }
 
-/// <summary>How a person confirms an operation (docs/spec/12-milestones-8-to-12.md): none for reads, a click, or an authenticator code.</summary>
+/// <summary>How a person confirms an operation (docs/spec/02-security-model.md control 8): none for reads, a click, or an authenticator code.</summary>
 public enum Confirm { None, Click, Code }
 
 /// <summary>One entry in the compiled-in operation catalog.</summary>

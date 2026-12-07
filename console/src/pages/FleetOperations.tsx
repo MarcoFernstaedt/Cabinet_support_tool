@@ -1,4 +1,4 @@
-// Fleet operations (docs/spec/13-roadmap.md modules 21 and 45): choose cabinets by client, site, problem or by hand,
+// Fleet operations (docs/spec/05-server-spec.md "Fleet operations"): choose cabinets by client, site, problem or by hand,
 // preview what one fixed operation would do on each (and what it would skip, and why), confirm with the password, then
 // follow the job: each cabinet's result and whether its next report verified the change. The selection survives moving
 // around the console in this tab. A bulk change covers the cabinets of one site: choose the site, then tick the cabinets in it

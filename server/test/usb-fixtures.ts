@@ -1,6 +1,6 @@
 // Fixtures for the USB policy and rule tests: contract-valid shapes, one fixed clock, no database and no cabinet.
 //
-// Every value here is the shape docs/spec/18-built-designs.md §5 describes, so a test can change
+// Every value here is the shape docs/spec/01-architecture.md "USB device watch" describes, so a test can change
 // one field and leave the rest as a real report would carry it.
 import type { UsbPolicy, UsbPolicyLevel, UsbScopeLevel } from "../src/services/usb-policy.js";
 import type { UsbDeviceReport, UsbIssueTypeInfo, UsbReportDevice, UsbWatchInput } from "../src/services/usb-rules.js";

@@ -201,7 +201,7 @@ export async function listUsers(db: Queryable, includeDeleted = false) {
   }));
 }
 
-/** Changes to accounts are serialized by this name (it was a PostgreSQL advisory lock). */
+/** Changes to accounts are serialized by this name. */
 const ACCOUNTS_LOCK = "cabinet-diagnostics.accounts";
 
 /** The one username rule: the admin console's form pattern, the table's check, and this all say the same thing. */
