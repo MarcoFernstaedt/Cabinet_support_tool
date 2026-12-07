@@ -10,10 +10,11 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 **Decision.** Plan PR 1. The agent (network service) adds each fixed drive's letter, size and free bytes to the heartbeat's
 `health.volumes` about once an hour, up to 8 drives. The server keeps the latest reading per drive in `cabinet_volumes` (migration
-0056), replaced whole by each report, and an hourly check (`checkDiskSpace` in `server/src/services/disk-space.ts`, on the hourly
+0056), replaced whole by each report inside the heartbeat's own transaction, and an hourly check (`checkDiskSpace` in `server/src/services/disk-space.ts`, on the hourly
 lease in `maintenance.ts`) raises one "Low disk space" alert per drive: a warning below 10% *and* below 10 GB, major below 5% *or*
-below 2 GB. An Admin sets the thresholds for the fleet, with client, site and cabinet exceptions (settings keys, resolved cabinet,
-site, client, fleet, default, as enforcement modes are). The alert closes on its own when the drive is clear. The free-space forecast
+below 2 GB. An Admin sets the thresholds for the fleet on Device defaults, with client, site and cabinet exceptions (settings keys,
+resolved cabinet, site, client, fleet, default, as enforcement modes are). The alert closes on its own only when a fresh reading shows
+the drive clear. The free-space forecast
 (`disk-forecast.ts`, and `trends.ts`, which only it used) is removed, and the first check closes its open alerts, audited like any automatic close.
 
 **Why.** The owner asked for an alert on every drive, not only C:, with thresholds and no trend (2026-12-07). The approved plan
@@ -27,23 +28,44 @@ drive from warning at 10% with 100 GB free, and the "or" for major still catches
 - *Keeping a history per drive.* Rejected: thresholds need only the latest reading, and the owner asked for no trend.
 - *Raising from the heartbeat itself.* Rejected: an hourly set-based pass costs a few reads for the whole fleet and keeps alert writes
   off the heartbeat path.
+- *Writing the drives after the heartbeat's transaction.* Rejected in review: a report the contract allows but the table's key does
+  not (one letter twice) failed after the uptime had committed, and two heartbeats replacing the set at once could interleave. The
+  repeated letter is now refused before anything is written, and the replace runs under the heartbeat's lock on the cabinet row.
+- *Closing an alert when its drive is missing from the report.* Rejected in review: a drive whose read failed, or that the 8-drive
+  cap pushed out, would be called fine at the worst moment. Its alert stays open until a fresh reading lists the drive clear.
+- *Exception editors in the console now.* Deferred: the fleet thresholds have an editor on Admin, Device defaults; the client, site
+  and cabinet exceptions are set through the API until the settings table (plan PRs 29 and 30) shows every inherited setting in one
+  place, rather than adding one more single-purpose editor at each level.
 
 **Costs and limits.**
 - Up to 8 rows per cabinet, about 64,000 for 8,000 cabinets, each cabinet's set replaced once an hour: about 2 replaces a second across the fleet.
-- An agent before this change is judged on its system drive by the percent thresholds alone, from its latest load sample, until it
-  updates. Its alert closes when the updated agent first sends drives.
+- A cabinet with no fresh drive reading but a fresh load sample is judged on its system drive by the percent thresholds alone: an
+  agent before this change, or one whose drive read keeps failing. That percent alert closes when its percent is clear, or once
+  the cabinet sends drives again.
+- A drive the agent stops reporting keeps its alert open; it closes on a fresh reading that lists it clear, or by hand.
 - A reading older than 3 hours is not judged and its alert is left open; the offline alert covers a silent cabinet. Demo cabinets
   are not judged.
+- The percent is compared in whole numbers (`free * 100 < percent * size`, as bigint), so a drive exactly at a threshold is never
+  read as below it.
 - An alert keeps the title it was raised with; the current free space is on the cabinet.
 
 **Proven.**
-- `server/test/disk-space-sql.test.ts` (3 tests): a forecast alert left open is closed and audited; a heartbeat's drives replace the stored set; one alert per low drive, none repeated
-  on an unchanged hour; a warning escalates to major; a recovered drive closes its own alert and leaves the other; a warning needs
-  both thresholds; an older agent's percent alert, closed once it sends drives; stale and demo cabinets left alone; thresholds
+- `server/test/disk-space-sql.test.ts` (4 tests): a forecast alert left open is closed and audited; a heartbeat's drives replace the stored set; one alert per low drive, none repeated
+  on an unchanged hour; a warning escalates to major; a recovered drive closes its own alert and leaves the other; a drive missing
+  from the report keeps its alert until a reading lists it clear; a warning needs both thresholds; an older agent's percent alert,
+  closed once it sends drives; a cabinet whose drive reading went stale judged by its percent with the drive's alert left open; stale
+  and demo cabinets left alone; a heartbeat naming a drive twice refused with nothing written (no uptime, no sample, no drives), and
+  twelve racing heartbeats leaving one whole set; thresholds
   resolved cabinet to fleet, removal restoring the level above, every change audited; refused bodies (major above warning, fractions,
   out of range, text, extra fields, arrays), a malformed scope id, an unknown client and a stored value gone bad; the threshold
-  edges without a database.
-- `agent/tests/Cabinet.Agent.Core.Tests/VolumeReportTests.cs` (7 tests): only ready fixed lettered drives, in order, at most 8, a
+  edges without a database, including 29 GB free of 100 GB against a 29% major threshold (not major), bigint byte counts as SQL
+  Server returns them, and fractional or malformed counts.
+- `server/test/console-device-settings-e2e.test.ts`, in a real browser: the fleet thresholds shown as the built-in default, a major
+  percent above the warning one cannot be saved, a good set saved and shown as set here, then restored to the default; both audited.
+- `server/test/storage-health-retired.test.ts` (3 tests, kept from the removed `disk-forecast.test.ts`): the pre-D152 drive health
+  heartbeat and event still accepted and ignored, the retired reads refused with the drive tables gone, and no CI workflow issuing one.
+- `agent/tests/Cabinet.Agent.Core.Tests/VolumeReportTests.cs` (7 tests): only ready fixed lettered drives (and the machine's own
+  drives are filtered to fixed before any is asked whether it is ready, so an empty optical drive or a slow share is never queried), in order, at most 8, a
   letter once, free never above size; sent again an hour after the server accepted them and not before; a clock set back or a failed
   read handled.
 - Contract examples under `contracts/examples/envelopes/heartbeat/` and `contracts/examples/console/disk-thresholds/`, valid and

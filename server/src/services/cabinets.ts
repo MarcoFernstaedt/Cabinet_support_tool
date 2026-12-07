@@ -1,6 +1,6 @@
 // Who is connecting, and what they report about themselves.
 import { bootFromHeartbeat } from "./crashes.js";
-import { recordVolumes } from "./disk-space.js";
+import { volumeRows } from "./disk-space.js";
 import type { Heartbeat } from "../contracts.js";
 import { audit, HOT_PATH_TIMEOUT_MS, notify, transaction, type Pool, type Queryable } from "../db/db.js";
 import { AGENT_RENEW_DAYS, issueAgentCertificate } from "../pki/issuing.js";
@@ -72,6 +72,9 @@ export interface HeartbeatOutcome {
  * Returns whether the cabinet had been silent past the offline threshold (or never heard from), so offline alerts are only looked at then.
  */
 export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heartbeat): Promise<HeartbeatOutcome> {
+  // The drives' free space, sent about once an hour, replaces the previous reading inside the same transaction (disk-space.ts). A
+  // report the contract allows but the table cannot hold (one letter twice) is refused here, before anything is written.
+  const volumes = h.health?.volumes ? volumeRows(h.health.volumes) : null;
   // The firewall profiles and time zone are kept only when reported (an older agent sends none); a change is compared with
   // the policy or the site's zone. The time alerts are checked again when the zone changed or the clock is, or was, off.
   // prev_at is when the previous uptime was reported (uptime_at), not the last contact: polls move last_heartbeat_at too.
@@ -98,6 +101,12 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
          IF CAST($10 AS int) IS NOT NULL
            INSERT INTO health_samples (cabinet_id, [at], cpu_percent, memory_used_percent, disk_free_percent)
            SELECT $1, SYSUTCDATETIME(), $10, $11, $12 WHERE NOT EXISTS (SELECT 1 FROM health_samples WITH (UPDLOCK, HOLDLOCK) WHERE cabinet_id = $1 AND [at] > DATEADD(minute, -15, SYSUTCDATETIME()));
+         IF CAST($16 AS nvarchar(max)) IS NOT NULL
+         BEGIN
+           DELETE FROM cabinet_volumes WHERE cabinet_id = $1;
+           INSERT INTO cabinet_volumes (cabinet_id, drive, size_bytes, free_bytes)
+             SELECT $1, j.drive, j.size, j.free FROM OPENJSON($16) WITH (drive nchar(2) '$.drive', size bigint '$.size', free bigint '$.free') j;
+         END
        END
        COMMIT TRANSACTION;
      END TRY
@@ -131,11 +140,9 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
     [cabinetId, h.agentVersion, h.uptimeSeconds, h.readOnlyMode, h.clockSkewSeconds ?? null, OFFLINE_AFTER_MS / 1000,
      h.firewallProfiles ? JSON.stringify(h.firewallProfiles) : null, h.timeZoneId ?? null, CLOCK_TOLERANCE_SECONDS,
      h.health?.cpuPercent ?? null, h.health?.memoryUsedPercent ?? null, h.health?.diskFreePercent ?? null, ISSUE.offline,
-     h.architecture ?? null, h.unsignedUpgrades === true ? 1 : 0], { timeoutMs: HOT_PATH_TIMEOUT_MS })).rows[0];
+     h.architecture ?? null, h.unsignedUpgrades === true ? 1 : 0, volumes], { timeoutMs: HOT_PATH_TIMEOUT_MS })).rows[0];
   // A boot when the uptime went back; a reboot loop is judged from the boots (crashes.ts).
   // An agent before D152 still sends its drives' SMART report here once a day; the contract accepts it and it is not kept.
-  // The drives' free space, sent about once an hour, replaces the previous reading (disk-space.ts).
-  if (r && h.health?.volumes) await recordVolumes(db, cabinetId, h.health.volumes);
   if (r) await bootFromHeartbeat(db, cabinetId, h.uptimeSeconds, { uptimeSeconds: r.prev_uptime === null ? null : Number(r.prev_uptime), at: r.prev_at });
   const scannerUsed = !(r?.scanner_used === false || r?.scanner_used === 0);
   const scanner = r ? effectiveScanner({ cabinet: parseJson<string[]>(r.ks), site: parseJson<string[]>(r.ss), client: parseJson<string[]>(r.cs), fleet: parseJson<string[]>(r.fs) }).effective : null;

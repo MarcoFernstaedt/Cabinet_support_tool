@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 import { recordHeartbeat } from "../src/services/cabinets.js";
-import { cabinetDiskThresholds, checkDiskSpace, checkThresholds, DEFAULT_DISK_THRESHOLDS, driveLevel, percentLevel, recordVolumes,
+import { cabinetDiskThresholds, checkDiskSpace, checkThresholds, DEFAULT_DISK_THRESHOLDS, driveLevel, percentLevel,
   setDiskThresholds } from "../src/services/disk-space.js";
 import { ISSUE } from "../src/services/rules.js";
 import { Refused } from "../src/services/errors.js";
@@ -13,7 +13,7 @@ import { Refused } from "../src/services/errors.js";
 const GIB = 1024 ** 3;
 const admin = randomUUID();
 const client = randomUUID(), site = randomUUID();
-const cab = { a: randomUUID(), b: randomUUID(), old: randomUUID(), stale: randomUUID(), demo: randomUUID() };
+const cab = { a: randomUUID(), b: randomUUID(), old: randomUUID(), stale: randomUUID(), demo: randomUUID(), quiet: randomUUID() };
 
 let db: TestDatabase;
 const rows = async <T>(sql: string, p: unknown[] = []) => (await db.app.query<T>(sql, p)).rows;
@@ -22,6 +22,10 @@ const openAlerts = (cabinetId: string) => rows<{ signature: string; severity: st
   [cabinetId, ISSUE.diskSpace]);
 type Volume = { drive: string; sizeBytes: number; freeBytes: number };
 const drive = (letter: string, sizeGb: number, freeGb: number): Volume => ({ drive: `${letter}:`, sizeBytes: sizeGb * GIB, freeBytes: freeGb * GIB });
+/** Places a reading straight in the table, aged by the given hours. */
+const placeReading = async (cabinetId: string, v: Volume, hoursAgo = 0) => db.app.query(
+  "INSERT INTO cabinet_volumes (cabinet_id, drive, size_bytes, free_bytes, read_at) VALUES ($1, $2, $3, $4, DATEADD(minute, -$5, SYSUTCDATETIME()))",
+  [cabinetId, v.drive, v.sizeBytes, v.freeBytes, hoursAgo * 60]);
 
 test.before(async () => { db = await createTestDatabase(); });
 test.after(async () => { await db?.drop(); });
@@ -85,19 +89,53 @@ test("each low drive raises its own alert, escalates, and closes when clear", as
   await checkDiskSpace(db.app);
   assert.deepEqual(await openAlerts(cab.old), []);
 
+  // A drive the agent stops reporting keeps its alert open: only a fresh reading showing it clear closes it.
+  await beat(cab.a, [drive("D", 500, 300)]);
+  r = await checkDiskSpace(db.app);
+  assert.equal(r.closed, 0);
+  assert.deepEqual((await openAlerts(cab.a)).map(a => a.signature), [`disk_low|${cab.a}|C:`]);
+  await beat(cab.a, [drive("C", 100, 50), drive("D", 500, 300)]);
+  await checkDiskSpace(db.app);
+  assert.deepEqual(await openAlerts(cab.a), []);
+
   // A reading older than three hours is not judged, and an open alert on it is left alone: the offline alert covers a silent cabinet.
-  await recordVolumes(db.app, cab.stale, [drive("C", 100, 1)]);
+  await placeReading(cab.stale, drive("C", 100, 1));
   await checkDiskSpace(db.app);
   assert.equal((await openAlerts(cab.stale)).length, 1);
   await db.app.query("DELETE FROM cabinet_volumes WHERE cabinet_id = $1", [cab.stale]);
-  await db.app.query("INSERT INTO cabinet_volumes (cabinet_id, drive, size_bytes, free_bytes, read_at) VALUES ($1, 'C:', $2, $2, DATEADD(hour, -4, SYSUTCDATETIME()))", [cab.stale, 100 * GIB]);
+  await placeReading(cab.stale, drive("C", 100, 100), 4);
   await checkDiskSpace(db.app);
   assert.equal((await openAlerts(cab.stale)).length, 1);
 
+  // An online cabinet whose drive reading went stale is judged by its load samples' system drive percent, and its drive's alert stays
+  // open since no fresh reading shows the drive clear.
+  await db.app.query("INSERT INTO health_samples (cabinet_id, [at], cpu_percent, memory_used_percent, disk_free_percent) VALUES ($1, DATEADD(minute, -5, SYSUTCDATETIME()), 5, 40, 3)", [cab.stale]);
+  await checkDiskSpace(db.app);
+  assert.deepEqual((await openAlerts(cab.stale)).map(a => [a.signature, a.severity]),
+    [[`disk_low|${cab.stale}|C:`, "major"], [`disk_low|${cab.stale}|system`, "major"]]);
+
   // A demo cabinet is never judged.
-  await recordVolumes(db.app, cab.demo, [drive("C", 100, 1)]);
+  await placeReading(cab.demo, drive("C", 100, 1));
   await checkDiskSpace(db.app);
   assert.deepEqual(await openAlerts(cab.demo), []);
+});
+
+test("a heartbeat naming one drive twice is refused whole, before anything is written", async () => {
+  const before = (await rows<{ uptime: number | null; seen: Date | null }>(
+    "SELECT uptime_seconds AS uptime, last_heartbeat_at AS seen FROM cabinets WHERE id = $1", [cab.quiet]))[0]!;
+  await assert.rejects(recordHeartbeat(db.app, cab.quiet, { agentVersion: "0.5.0", uptimeSeconds: 999, readOnlyMode: false,
+    health: { cpuPercent: 5, memoryUsedPercent: 40, diskFreePercent: 50, volumes: [drive("C", 100, 50), drive("C", 100, 1)] } }),
+    (e: unknown) => e instanceof Refused && e.code === "invalid_request");
+  assert.deepEqual((await rows("SELECT uptime_seconds AS uptime, last_heartbeat_at AS seen FROM cabinets WHERE id = $1", [cab.quiet]))[0], before);
+  assert.deepEqual(await rows("SELECT drive FROM cabinet_volumes WHERE cabinet_id = $1", [cab.quiet]), []);
+  assert.deepEqual(await rows("SELECT 1 AS x FROM health_samples WHERE cabinet_id = $1", [cab.quiet]), []);
+
+  // Heartbeats racing each other each replace the reading whole: the table ends with one complete set, never a mix or a key clash.
+  const sets: Volume[][] = [[drive("C", 100, 50), drive("D", 200, 100)], [drive("C", 100, 40)], [drive("E", 64, 32), drive("F", 64, 16), drive("C", 100, 30)]];
+  await Promise.all(Array.from({ length: 12 }, (_, i) => recordHeartbeat(db.app, cab.quiet,
+    { agentVersion: "0.5.0", uptimeSeconds: 100 + i, readOnlyMode: false, health: { cpuPercent: 5, memoryUsedPercent: 40, diskFreePercent: 50, volumes: sets[i % 3] as [Volume, ...Volume[]] } })));
+  const stored = (await rows<{ drive: string }>("SELECT drive FROM cabinet_volumes WHERE cabinet_id = $1 ORDER BY drive", [cab.quiet])).map(r => r.drive);
+  assert.ok(sets.some(s => JSON.stringify(s.map(v => v.drive).sort()) === JSON.stringify(stored)), `a mixed set was stored: ${stored.join(",")}`);
 });
 
 test("thresholds resolve from the cabinet up to the fleet, and only whole, ordered values are stored", async () => {
@@ -149,15 +187,23 @@ test("thresholds resolve from the cabinet up to the fleet, and only whole, order
 test("how low a drive is, at the edges", () => {
   const t = DEFAULT_DISK_THRESHOLDS;
   assert.equal(driveLevel(t, 100 * GIB, 50 * GIB), null);
-  assert.equal(driveLevel(t, 100 * GIB, 9.9 * GIB), "minor");          // under 10% and under 10 GB
+  assert.equal(driveLevel(t, 100 * GIB, Math.floor(9.9 * GIB)), "minor"); // under 10% and under 10 GB
   assert.equal(driveLevel(t, 100 * GIB, 10 * GIB), null);              // exactly 10% is not below it
-  assert.equal(driveLevel(t, 100 * GIB, 4.9 * GIB), "major");          // under 5%
-  assert.equal(driveLevel(t, 20 * GIB, 1.9 * GIB), "major");           // under 2 GB, even at 9.5%
+  assert.equal(driveLevel(t, 100 * GIB, Math.floor(4.9 * GIB)), "major"); // under 5%
+  assert.equal(driveLevel(t, 20 * GIB, Math.floor(1.9 * GIB)), "major");  // under 2 GB, even at 9.5%
   assert.equal(driveLevel(t, 1024 * GIB, 30 * GIB), "major");          // under 5% of a large drive
   assert.equal(driveLevel(t, 0, 0), null);
   assert.equal(driveLevel(t, 100 * GIB, -1), null);
   assert.equal(driveLevel(t, Number.NaN, 0), null);
   assert.equal(driveLevel(t, 100 * GIB, 200 * GIB), null);             // more free than size reads as full free
+  // Exactly at a percent threshold is not below it, where floating point would read 29 of 100 as 28.999...%.
+  const at29 = { warnPercent: 30, warnFreeGb: 1024, majorPercent: 29, majorFreeGb: 0 };
+  assert.equal(driveLevel(at29, 100 * GIB, 29 * GIB), "minor");
+  assert.equal(driveLevel(at29, 100 * GIB, 29 * GIB - 1), "major");
+  assert.equal(driveLevel(t, String(2n ** 62n), String(2n ** 62n / 100n * 4n)), "major");  // bigint byte counts as SQL Server returns them
+  assert.equal(driveLevel(t, 100 * GIB, 1.5), null);                  // not a whole byte count
+  assert.equal(driveLevel(t, "100", "-1"), null);
+  assert.equal(driveLevel(t, "1e12", "0"), null);
   assert.equal(percentLevel(t, 9), "minor");
   assert.equal(percentLevel(t, 4), "major");
   assert.equal(percentLevel(t, 10), null);

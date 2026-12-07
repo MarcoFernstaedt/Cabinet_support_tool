@@ -45,13 +45,17 @@ public sealed class VolumeReport(Func<IEnumerable<VolumeReport.Reading>> read, T
         .Take(Max)
         .ToList();
 
-    /// <summary>The drives this machine has, as the file system lists them; one that fails to answer is left out.</summary>
+    /// <summary>
+    /// The fixed drives this machine has, as the file system lists them. Other drives are skipped before they are asked anything, so an
+    /// empty optical drive or a slow network share is never queried; a fixed drive that fails to answer is left out.
+    /// </summary>
     public static IEnumerable<Reading> System()
     {
         foreach (DriveInfo d in DriveInfo.GetDrives())
         {
+            if (d.DriveType != DriveType.Fixed) continue;
             Reading? r;
-            try { r = new Reading(d.Name, d.DriveType, d.IsReady, d.IsReady ? d.TotalSize : 0, d.IsReady ? d.TotalFreeSpace : 0); }
+            try { r = new Reading(d.Name, DriveType.Fixed, d.IsReady, d.IsReady ? d.TotalSize : 0, d.IsReady ? d.TotalFreeSpace : 0); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { r = null; }
             if (r is { } reading) yield return reading;
         }

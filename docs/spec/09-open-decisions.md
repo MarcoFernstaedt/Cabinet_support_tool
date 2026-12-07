@@ -1350,14 +1350,16 @@ in its load samples. Asked, the owner chose (2026-12-07) to have the agent repor
 - **The agent sends each fixed drive's size and free bytes** in the heartbeat's `health.volumes`, about once an hour: up to 8 drives,
   each a letter and two whole numbers. It is a plain Windows read that needs no rights and is not an operation; nothing new runs on
   the cabinet's behalf.
-- **The server keeps the latest reading per drive** (`cabinet_volumes`), replaced whole by each report, with no history.
-- **Thresholds:** a warning below 10% *and* below 10 GB, major below 5% *or* below 2 GB. An Admin sets them for the fleet, with client,
-  site and cabinet exceptions, in whole numbers; a major threshold above its warning one is refused.
-- **One alert per drive**, checked hourly; a warning that turns major is raised again as major, and the alert closes on its own once
-  the drive is clear. A reading older than 3 hours is not judged (the offline alert covers a silent cabinet). Demo cabinets are not
+- **The server keeps the latest reading per drive** (`cabinet_volumes`), replaced whole by each report in the heartbeat's own
+  transaction, with no history. A report naming one drive twice is refused before anything is written.
+- **Thresholds:** a warning below 10% *and* below 10 GB, major below 5% *or* below 2 GB. An Admin sets them for the fleet (Admin, Device defaults),
+  with client, site and cabinet exceptions (through the API until the settings table, plan PRs 29 and 30), in whole numbers; a major
+  threshold above its warning one is refused.
+- **One alert per drive**, checked hourly; a warning that turns major is raised again as major, and the alert closes on its own only when a
+  fresh reading lists the drive clear; a drive no longer reported keeps its alert. A reading older than 3 hours is not judged (the offline alert covers a silent cabinet). Demo cabinets are not
   judged. The alert observes and links the "Low disk space" runbook; nothing is cleaned up on a cabinet.
-- **An agent from before this change** is judged by the percent thresholds alone on its system drive, from its latest load sample,
-  until it sends drives.
+- **A cabinet with no fresh drive reading** (an agent from before this change, or one whose drive read stopped) is judged by the
+  percent thresholds alone on its system drive, from its latest load sample, until it sends drives.
 - **The free-space forecast is gone** (owner's decision with the plan: threshold alerts only, no trend), and the first check closes its
   open alerts.
 

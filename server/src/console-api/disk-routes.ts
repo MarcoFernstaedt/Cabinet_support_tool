@@ -1,9 +1,9 @@
-// The low disk space thresholds (plan-to-completion PR 1). A cabinet's thresholds and where they come from can be read by any signed-in
-// role; setting them at the fleet, a client, a site or a cabinet is Admin only and audited. The body is checked against
+// The low disk space thresholds (plan-to-completion PR 1). The fleet's thresholds, and a cabinet's with where they come from, can be read
+// by any signed-in role; setting them at the fleet, a client, a site or a cabinet is Admin only and audited. The body is checked against
 // contracts/schemas/console/disk-thresholds.schema.json, and the service refuses a major threshold above its warning one.
 import type { FastifyInstance } from "fastify";
 import { consoleBodies } from "../contracts.js";
-import { cabinetDiskThresholds, setDiskThresholds } from "../services/disk-space.js";
+import { cabinetDiskThresholds, fleetDiskThresholds, setDiskThresholds } from "../services/disk-space.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
@@ -21,6 +21,11 @@ export async function diskRoutes(app: FastifyInstance, o: ConsoleApiOptions & { 
       return { ok: true };
     });
   }
+
+  app.get("/api/admin/disk-thresholds", async request => {
+    await o.guards.role(request, "tier1");
+    return fleetDiskThresholds(o.pool);
+  });
 
   app.put("/api/admin/disk-thresholds", async request => {
     const u = await o.guards.role(request, "admin");
