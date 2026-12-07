@@ -32,8 +32,10 @@ public sealed class EnforcementWatcher(
         journal.SetHeld(held.Revision);
         if (held.Revision is not { } revision) return; // nothing is held
 
-        // A read-only cabinet rejects every write (docs/spec/04-agent-spec.md), so nothing is put back there; the revision held is still
-        // reported, and the drift is still observed and alerted on the server. The hold resumes the moment read-only is turned off.
+        // A read-only cabinet rejects every write (docs/spec/04-agent-spec.md), so nothing is put back there and nothing is recorded: the
+        // broker returns before it compares anything, so no correction is journalled and no repeated-correction alert can be raised. The
+        // revision held is still acknowledged, and the hold resumes the moment read-only is turned off. The console still shows what the
+        // cabinet reports of its own state where it already does (its firewall profiles, and the services and power reads).
         bool readOnlyNow;
         try { readOnlyNow = readOnly(); }
         catch (Exception e) { log($"Enforcement: read-only could not be read ({e.GetType().Name}); nothing enforced this time."); return; }

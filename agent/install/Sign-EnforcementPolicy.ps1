@@ -36,10 +36,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-# Windows PowerShell 5.1 has neither ImportFromPem, [Convert]::ToHexString nor -Encoding utf8NoBOM. Signing happens on an Admin's
-# computer, never on a cabinet, so 5.1 on the cabinets is not affected.
-if ($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion.Major -lt 7) {
-    throw "Run this script with PowerShell 7 or later: Windows PowerShell 5.1 cannot sign. Install it with 'winget install --id Microsoft.PowerShell', then run this again in pwsh."
+# Windows PowerShell 5.1 has neither ImportFromPem, [Convert]::ToHexString nor -Encoding utf8NoBOM, and PowerShell 7.0 runs on
+# .NET Core 3.1, which has neither [Convert]::ToHexString nor [SHA256]::HashData (both arrive in .NET 5): a 7.0 Admin would fail at
+# the line that builds keyId. So 7.1 or later is required. Signing happens on an Admin's computer, never on a cabinet, so the
+# PowerShell on the cabinets is not affected.
+if ($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion -lt [version]'7.1') {
+    throw "Run this script with PowerShell 7.1 or later (this is $($PSVersionTable.PSVersion)). Install it with 'winget install --id Microsoft.PowerShell', then run this again in pwsh."
 }
 if (@($AwsKmsKeyId, $AzureKeyId, $KeyFile | Where-Object { $_ }).Count -ne 1) { throw 'Name exactly one key: -KeyFile, -AwsKmsKeyId or -AzureKeyId.' }
 
@@ -57,9 +59,18 @@ if ($policies.Count -eq 0) { Write-Host 'Nothing to sign: the batch is empty (no
 #    enforces before a single one is made. The server already stamped these bytes against the real JSON Schema, but the signing
 #    computer is offline and holds no contracts folder, so the document's shape is re-checked here from the contract's own rules
 #    (agent/.../enforcement-policy.schema.json): a required field, an unknown category, a bad mode, an out-of-shape desired value or
-#    an over-long list stops the whole run. Cabinets with identical settings share a revision (it is the hash of exactly those
-#    settings), so the display groups by revision -- one full rendering per distinct policy, however many cabinets share it.
+#    an over-long list stops the whole run. The display groups by the SHA-256 of the lines it renders, not by the revision string the
+#    server wrote into the document: two documents can carry the same claimed revision yet different settings (the revision is stamped
+#    by the server, and this offline tool must trust nothing it did not derive from the bytes itself), so grouping by the server's
+#    string could hide the second one's settings under the first's rendering and sign it unseen. Keying on the rendered lines means
+#    every distinct set of enforced settings is shown at least once, while cabinets whose settings are genuinely identical still
+#    collapse to one rendering however many share them.
 $categories = 'services.watched', 'services.disabled', 'firewall.policy', 'usb.suspendOff'
+function Get-Sha256Hex([string] $text) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($text))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
 function ConvertTo-PolicyLines($doc, [string] $cabinetId) {
     foreach ($f in 'product', 'cabinetId', 'role', 'syncCabinet', 'revision', 'issuedAt', 'items', 'conflicts') {
         if (-not $doc.PSObject.Properties[$f]) { throw "Cabinet ${cabinetId}: the document has no '$f'." }
@@ -115,7 +126,7 @@ function ConvertTo-PolicyLines($doc, [string] $cabinetId) {
     return $lines
 }
 
-$byRevision = [ordered]@{}
+$bySettings = [ordered]@{}
 foreach ($p in $policies) {
     foreach ($f in 'cabinetId', 'revision', 'document') { if (-not $p.PSObject.Properties[$f]) { throw "$BatchFile has a policy with no $f." } }
     $docBytes = try { [Convert]::FromBase64String($p.document) } catch { throw "Cabinet $($p.cabinetId): its document is not base64." }
@@ -125,21 +136,26 @@ foreach ($p in $policies) {
     if ("$($doc.cabinetId)" -ne "$($p.cabinetId)") { throw "Cabinet $($p.cabinetId): its document is for another cabinet ($($doc.cabinetId))." }
     if ("$($doc.revision)" -ne "$($p.revision)") { throw "Cabinet $($p.cabinetId): its document's revision does not match the batch." }
     $lines = ConvertTo-PolicyLines $doc "$($p.cabinetId)"
-    $rev = "$($p.revision)"
-    if (-not $byRevision.Contains($rev)) { $byRevision[$rev] = [ordered]@{ count = 0; example = "$($p.cabinetId)"; lines = $lines } }
-    $byRevision[$rev].count++
+    # Key on the rendered settings, never on the server's revision string: a document whose settings differ is a distinct group and is
+    # shown, even if it claims a revision another document already carried.
+    $key = Get-Sha256Hex ($lines -join "`n")
+    if (-not $bySettings.Contains($key)) { $bySettings[$key] = [ordered]@{ count = 0; example = "$($p.cabinetId)"; lines = $lines; revisions = [Collections.Generic.SortedSet[string]]::new() } }
+    $bySettings[$key].count++
+    [void] $bySettings[$key].revisions.Add("$($p.revision)")
 }
-$revisions = @($byRevision.Keys)
+$groups = @($bySettings.Keys)
 Write-Host ''
-Write-Host "Enforcement policies to sign: $($policies.Count) cabinet$(if ($policies.Count -ne 1) { 's' }), $($revisions.Count) distinct policy revision$(if ($revisions.Count -ne 1) { 's' })."
-$shownRev = 0
-foreach ($rev in $revisions) {
-    if ($shownRev -ge 25) { Write-Host ''; Write-Host "  ... and $($revisions.Count - 25) more distinct revisions (all validated)."; break }
-    $g = $byRevision[$rev]
+Write-Host "Enforcement policies to sign: $($policies.Count) cabinet$(if ($policies.Count -ne 1) { 's' }), $($groups.Count) distinct set$(if ($groups.Count -ne 1) { 's' }) of enforced settings."
+$shown = 0
+foreach ($key in $groups) {
+    if ($shown -ge 25) { Write-Host ''; Write-Host "  ... and $($groups.Count - 25) more distinct settings (all validated)."; break }
+    $g = $bySettings[$key]
+    $revs = @($g.revisions)
+    $revLabel = if ($revs.Count -eq 1) { $revs[0].Substring(0, [Math]::Min(16, $revs[0].Length)) } else { "$($revs.Count) stamped revisions" }
     Write-Host ''
-    Write-Host ("  revision {0}  --  {1} cabinet{2} (e.g. {3})" -f $rev.Substring(0, 16), $g.count, $(if ($g.count -ne 1) { 's' }), $g.example)
+    Write-Host ("  settings {0}  (revision {1})  --  {2} cabinet{3} (e.g. {4})" -f $key.Substring(0, 16), $revLabel, $g.count, $(if ($g.count -ne 1) { 's' }), $g.example)
     foreach ($l in $g.lines) { Write-Host "      $l" }
-    $shownRev++
+    $shown++
 }
 Write-Host ''
 if (-not $Yes) {
