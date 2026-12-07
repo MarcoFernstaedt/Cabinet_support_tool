@@ -6,6 +6,7 @@
 import { ISSUE } from "./rules.js";
 import { upsertAlert } from "./alerts.js";
 import type { Queryable } from "../db/db.js";
+import { checkRetentionCutoff, inBatches, RETENTION_BATCH, type BatchOptions } from "../db/batches.js";
 import type { Event } from "../contracts.js";
 
 /** The categories a correction can name, matching the enforcement engine's enforceable standards. */
@@ -16,7 +17,9 @@ const CATEGORY_TITLE: Record<string, string> = {
   "usb.suspendOff": "USB selective suspend",
 };
 
-/** This many corrections of one category... */
+/**
+ * This many corrections of one category... The agent reports at most one correction per category an hour (EnforcementJournal.ReportEvery),
+ * so this is five separate hours with drift, not five put-backs in a burst. */
 export const REPEATED_CORRECTION_COUNT = 5;
 /** ...within this many hours raises the repeated-correction alert. */
 export const REPEATED_CORRECTION_WINDOW_HOURS = 24;
@@ -49,4 +52,13 @@ export async function cabinetCorrections(db: Queryable, cabinetId: string): Prom
        WHERE cabinet_id = $1 AND at >= DATEADD(hour, -${REPEATED_CORRECTION_WINDOW_HOURS}, SYSUTCDATETIME())
        GROUP BY category ORDER BY category`, [cabinetId])).rows;
   return rows.map(r => ({ category: r.category, count: Number(r.n), lastAt: typeof r.last_at === "string" ? r.last_at : r.last_at.toISOString() }));
+}
+
+/** Corrections are kept this many days. Only the alert window is ever read; each correction's history stays in the events table. */
+export const CORRECTIONS_KEPT_DAYS = 7;
+
+/** Removes corrections from before `cutoff`, in batches, each batch audited (the nightly retention run, maintenance.ts). */
+export async function pruneOldEnforcementCorrections(db: Queryable, cutoff: Date, o: BatchOptions = RETENTION_BATCH): Promise<number> {
+  checkRetentionCutoff(cutoff);
+  return inBatches(db, "DELETE TOP ($1) FROM enforcement_corrections WHERE at < $2", [cutoff], o, { table: "enforcement_corrections", cutoff });
 }

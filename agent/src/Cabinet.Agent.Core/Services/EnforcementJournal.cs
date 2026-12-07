@@ -54,15 +54,28 @@ public sealed class EnforcementJournal(StateFile<EnforcementJournal.Log> store)
         }
     }
 
-    /// <summary>Broker: records one correction, oldest entries dropping off beyond <see cref="Keep"/>.</summary>
-    public void Append(string category, string revision, DateTimeOffset at)
+    /// <summary>
+    /// At most one correction per category is recorded in this long. The broker still puts a drifted standard back on every check; this
+    /// only bounds what is reported, because something fighting the policy (a group policy, another tool) would otherwise turn a check
+    /// every 30 seconds into thousands of events a day per cabinet against the server's 10 GB SQL Server Express ceiling. An hour still
+    /// raises the server's repeated-correction alert within five hours of a steady fight.
+    /// </summary>
+    public static readonly TimeSpan ReportEvery = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Broker: records one correction, oldest entries dropping off beyond <see cref="Keep"/>; nothing is recorded when the same category
+    /// was recorded less than <see cref="ReportEvery"/> before (or after, if the clock went back by less than that). Returns whether it was recorded.
+    /// </summary>
+    public bool Append(string category, string revision, DateTimeOffset at)
     {
         lock (_gate)
         {
             Log log = store.Load();
+            if (log.Items.Any(i => i.Category == category && (at - i.At).Duration() < ReportEvery)) return false;
             log.Items.Add(new Entry { Seq = log.Next++, Category = category, Revision = revision, At = at });
             if (log.Items.Count > Keep) log.Items.RemoveRange(0, log.Items.Count - Keep);
             store.Save(log);
+            return true;
         }
     }
 

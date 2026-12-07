@@ -26,7 +26,11 @@ closed, so a new field only goes to an agent that parses it). The agent (bumped 
 - `EnforcementJournal` — the revision held and the corrections made, written by the broker and read by the network service (the same
   one-way file channel as the firewall journal, since the broker never opens a socket). The network service **acknowledges the held
   revision in the heartbeat** (so the console sees a cabinet lagging a newly signed policy) and turns each correction into an
-  `enforcement` event; the server records it and raises the repeated-correction alert (≥5 of one category in 24h).
+  `enforcement` event; the server records it and raises the repeated-correction alert (≥5 of one category in 24h). The broker puts a
+  drifted standard back on every 30-second check, but the journal records **at most one correction per category an hour**, so something
+  fighting the policy (a group policy, another tool) costs at most 96 rows a day per cabinet instead of thousands against the SQL Server
+  Express ceiling; the alert then means five separate hours with drift. The server keeps `enforcement_corrections` for 7 days (only the
+  24-hour alert window is read; each correction's history stays in events) and the nightly retention run prunes it in audited batches.
 
 **Why.** The owner chose genuine agent-side put-back (D184) and asked to test the agent on a real Windows machine. Admin-signing (not
 server-signing) keeps the agent's two-process, deny-by-default guarantee: a compromised server cannot mint privileged auto-actions

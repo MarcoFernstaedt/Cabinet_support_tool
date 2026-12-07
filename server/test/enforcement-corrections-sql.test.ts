@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 import { storeEvents } from "../src/services/events.js";
-import { cabinetCorrections, REPEATED_CORRECTION_COUNT } from "../src/services/enforcement-corrections.js";
+import { cabinetCorrections, CORRECTIONS_KEPT_DAYS, pruneOldEnforcementCorrections, REPEATED_CORRECTION_COUNT } from "../src/services/enforcement-corrections.js";
 import { recordHeartbeat } from "../src/services/cabinets.js";
 import { ISSUE } from "../src/services/rules.js";
 import type { Event } from "../src/contracts.js";
@@ -64,4 +64,14 @@ test("broker corrections are recorded and a category that keeps drifting raises 
   await db.app.query("INSERT INTO enforcement_policies (cabinet_id, revision) VALUES ($1, $2)", [id.cabinet, rev]);
   await recordHeartbeat(db.app, id.cabinet, { agentVersion: "0.4.0", uptimeSeconds: 100, readOnlyMode: false, enforcement: { revision: rev } });
   assert.equal(await count("SELECT COUNT(*) AS n FROM enforcement_policies WHERE cabinet_id = $1 AND acked_revision = $2", [id.cabinet, rev]), 1);
+
+  // Retention: corrections older than the kept days go, in audited batches; the recent ones (the alert's window) stay.
+  const recent = await count("SELECT COUNT(*) AS n FROM enforcement_corrections WHERE cabinet_id = $1", [id.cabinet]);
+  await db.app.query("INSERT INTO enforcement_corrections (cabinet_id, category, revision, at) VALUES ($1, 'usb.suspendOff', $2, DATEADD(day, -$3, SYSUTCDATETIME()))",
+    [id.cabinet, rev, CORRECTIONS_KEPT_DAYS + 1]);
+  const cutoff = new Date(Date.now() - CORRECTIONS_KEPT_DAYS * 86_400_000);
+  assert.equal(await pruneOldEnforcementCorrections(db.app, cutoff, { batch: 1, pauseMs: 0, timeoutMs: 30_000 }), 1);
+  assert.equal(await count("SELECT COUNT(*) AS n FROM enforcement_corrections WHERE cabinet_id = $1", [id.cabinet]), recent, "only the old one was removed");
+  assert.equal(await count("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'retention.batch' AND details LIKE '%enforcement_corrections%'", []), 1, "the batch was audited");
+  await assert.rejects(() => pruneOldEnforcementCorrections(db.app, new Date(Number.NaN)), "an unusable cut-off removes nothing");
 });

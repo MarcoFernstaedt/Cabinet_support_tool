@@ -408,6 +408,45 @@ public class EnforcementTests
         Assert.Empty(journal.Since(2));
     }
 
+    [Fact]
+    public void Something_fighting_the_policy_is_put_back_every_check_but_reported_once_an_hour_per_category()
+    {
+        var firewall = new FakeFirewall(); // every profile starts enabled; the policy wants them off
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var watcher = Watcher(new FakeServices(), firewall, new FakeUsb(),
+            new HeldPolicy { Revision = Rev, Firewall = new FirewallProfileSwitches { Domain = false, Private = false, Public = false } }, journal, clock);
+
+        // A group policy turns the firewall back on before every check for 59 minutes: each check puts it back, one correction is reported.
+        for (int i = 0; i < 119; i++)
+        {
+            foreach (var k in firewall.Profiles.Keys.ToList()) firewall.Profiles[k] = firewall.Profiles[k] with { Enabled = true };
+            watcher.Tick();
+            Assert.All(firewall.Profiles.Values, p => Assert.False(p.Enabled));
+            clock.Advance(EnforcementWatcher.CheckEvery);
+        }
+        Assert.Single(journal.Since(-1));
+
+        // An hour after the first, the next put-back is reported again.
+        clock.Advance(TimeSpan.FromMinutes(1));
+        foreach (var k in firewall.Profiles.Keys.ToList()) firewall.Profiles[k] = firewall.Profiles[k] with { Enabled = true };
+        watcher.Tick();
+        Assert.Equal(2, journal.Since(-1).Count);
+    }
+
+    [Fact]
+    public void The_journal_reports_each_category_on_its_own_and_survives_the_clock_going_back()
+    {
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        Assert.True(journal.Append("firewall.policy", Rev, Fixtures.Start));
+        Assert.True(journal.Append("usb.suspendOff", Rev, Fixtures.Start));                       // another category is not held back
+        Assert.False(journal.Append("firewall.policy", Rev, Fixtures.Start.AddMinutes(59)));
+        Assert.False(journal.Append("firewall.policy", Rev, Fixtures.Start.AddMinutes(-30)));      // a small step back is still inside the hour
+        Assert.True(journal.Append("firewall.policy", Rev, Fixtures.Start.AddDays(-1)));          // a clock set a day back is not stuck for a day
+        Assert.True(journal.Append("firewall.policy", Rev, Fixtures.Start.AddHours(1)));
+        Assert.Equal(4, journal.Since(-1).Count);
+    }
+
     // ---- The network service turning corrections into events ---------------------------------------------------------
 
     [Fact]
