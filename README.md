@@ -49,6 +49,7 @@ flowchart LR
 | You want | Read |
 |---|---|
 | What the platform does, component by component | [docs/spec](docs/spec/00-README.md), starting with the [architecture](docs/spec/01-architecture.md) and the [security model](docs/spec/02-security-model.md) |
+| Every operation, contract, server setting and console route, with who may use it | the [reference](docs/reference/operations.md), written from the code: [operations](docs/reference/operations.md), [contracts](docs/reference/contracts.md), [server configuration](docs/reference/server-configuration.md), [console permissions](docs/reference/console-permissions.md) |
 | Why something is the way it is | the [decision log](docs/platform/decision-log.md), newest first, with an index at the top |
 | What is left to build | the [plan to completion](docs/platform/plan-to-completion.md) |
 | Questions waiting on the owner | [open decisions](docs/spec/09-open-decisions.md); answered ones are in [decided questions](docs/spec/10-decided-questions.md) |

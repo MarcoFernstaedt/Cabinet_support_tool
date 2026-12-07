@@ -45,6 +45,9 @@ jobs:
       - name: Console builds (strict TypeScript)
         working-directory: console
         run: npm ci --ignore-scripts && npm run build && npm test && npm audit --audit-level=low && npm audit signatures
+      - name: Reference generated from the code (operations, contracts, server configuration, console permissions)
+        working-directory: server
+        run: npm ci --ignore-scripts && npm run build && node dist/src/reference.js --check
       - name: Server (database, audit chain, both APIs, a real agent end to end, and the console in a real browser)
         working-directory: server
         # The suite took 18.6 and 20.1 minutes here on 2026-11-01 (jobs 124747977897, 124747966648); two earlier runs were cancelled at 15.
