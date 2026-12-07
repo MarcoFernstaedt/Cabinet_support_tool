@@ -8,7 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ## D186. The plan to completion is re-ordered after five adversarial passes: 96 PRs, with hardening, notifications and a pilot track first (2026-12-07)
 
-**Decision.** `plan-to-completion.md` gets a new "Order": PR 0 (this revision) and 95 numbered PRs, each one feature. The owner's
+**Decision.** `plan-to-completion.md` gets a new "Order": PR 0 (this revision) and 96 numbered PRs, each one feature. The owner's
 asks and the hardening come first (disk thresholds per drive, a drawer-link-lost alert, a replacement inheriting the old name,
 transactions that fail fast, retiring the unused storage-health read path, no silent server failures, alert notifications by
 webhook, and the flaky tests). Then documentation (written from the code, with C4 diagrams in Mermaid and generated reference),

@@ -647,7 +647,7 @@ enforced). The committed per-cabinet `enforcement-policy` schema stands; PR 5 bu
   firewall journal). The agent build compiles the whole solution and runs its Core and Contracts tests; the firewall and USB runtime
   behaviour is proven on windows-latest CI and the owner's Windows testing.
 
-**Still deferred:** the handover hold (PR 5b) and capture-on-deploy (PR 8), as scoped above.
+**Still deferred:** the handover hold (PR 5b) and capture-on-deploy (PR 8), as scoped above. In the order approved on 2026-12-07 (docs/platform/plan-to-completion.md) they are PRs 45 and 46.
 
 **PR 5 review (2026-12-06, owner).** Four refinements from the owner's review of the PR, confirmed and built:
 - **Read-only cabinets are never put back, and the broker records nothing there.** On a cabinet the client runs read-only, `EnforcementWatcher` returns before it compares anything: no put-back, no journalled correction and so no repeated-correction alert. It still acknowledges the held revision, and the hold resumes the moment read-only is turned off. What the console shows for such a cabinet is the state the cabinet already reports of itself (its firewall profiles, and the services and power reads). A read-only cabinet does not *report* drift either: decided by the owner on 2026-12-07, since an enforced standard alerts only when enforcement fails (corrected 2026-12-07 after the owner's review: an earlier wording said it recorded drift, which it never did).

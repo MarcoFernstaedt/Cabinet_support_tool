@@ -8,7 +8,7 @@ order is under "Order"; sections 0 to 13 keep the detail for each area.
 Status on 2026-12-07: built since D167 are capability reporting, grants, approvals, the batch engine, actions on one cabinet, Windows
 applicability, USB power, kept-disabled services and the enforcement engine on both sides (D184, D185; #386 merged as `f50addc8`),
 along with fixes and the owner's asks (code split, faster tests, PC name, drawer IP, no-IP alert, driver install, scope fixes).
-96 PRs remain, one feature each.
+97 PRs remain, one feature each.
 
 ## 0. Capability reporting and the preflight (built, D167)
 
@@ -746,7 +746,7 @@ and the staged rollout with canaries, at a release point after section S (the dr
 path) and after each section that changes the agent (5, 7, 9 and 12). A release is built with `new-agent-release.py` and approved by
 the owner; it is not a PR. The data-protection rules land **with** section 6, never after it.
 
-**Count.** 96 PRs remain after #386: this revision (PR 0) and 95 numbered PRs. The D167 estimate of about 70 was low, because
+**Count.** 97 PRs remain after #386: this revision (PR 0) and 96 numbered PRs. The D167 estimate of about 70 was low, because
 breaking each section into one-feature PRs shows more of them, and the documentation, scale, pilot, user experience and notification
 work below was added on 2026-12-07.
 
@@ -820,7 +820,7 @@ and which diffs as text, so no new dependency. From here on, every PR updates th
 ### S. Scale and operations (8)
 15. **SQL Server 2025** (the owner's decision): the image, CI, the compatibility level, a migration check, and the size guard reading
     the new limit. It starts by confirming the 50 GB limit on Microsoft's own page; if that fails, the platform stays on 2022 and the
-    retention budget (PR 81) is held to 10 GB instead.
+    retention budget (PR 82) is held to 10 GB instead.
 16. **Resumable downloads with server download slots**, so a fleet rollout never starves the heartbeats. A cabinet refused a slot is
     told when to come back, and the rollout view shows it as waiting, not failed.
 17. **A shed request backs off only its own loop** on the agent, so load shedding never stops the heartbeat (#297).
@@ -864,7 +864,10 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
     Apply and Revert through fixed operations, with a read-back to check.
 31. **Pickers** for services, USB devices and time zones, populated from what the fleet reports.
 32. **Command bar with preview** on site, client and selected cabinets: set the time zone, apply the firewall policy, send a package.
-    Runs on the batch engine with per-cabinet progress. Run an action (PR 44) and Sync time (PR 54) join the bar when they land.
+    Today a bulk change covers one site (`one_site_only` in `fleet-jobs.ts`); this PR moves the bar's changes onto the batch engine's
+    rollout targets, which already take a site, a client or chosen cabinets, so a client is one choice. A change still stops at one
+    client (decision 1 of 2026-11-30); the fleet is offered for reads only. Per-cabinet progress. Run an action (PR 44) and Sync time
+    (PR 55) join the bar when they land.
 33. **Fleet and site tables:** multi-select, saved filters, a free-space column with a "low disk" filter (built once, on the new
     table, rather than on the old one first), and the site tree (each sync cabinet and its satellites: link state, drawer link, sync
     address, time drift, kept services, pending updates).
@@ -891,92 +894,97 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
 43. A satellite waits for its sync cabinet to be back **with its kept services running**.
 
 ### 2. Actions (1)
-44. Run an action on a site, client or the fleet through the batch engine, and from the command bar. Change actions stop at a client.
+44. Run an action on a site, client or the fleet as a new kind on the batch engine, whose rollout targets already take a client and
+    the fleet, and from the command bar. Change actions stop at a client; the fleet runs read actions only.
 
-### 5. Configure (6)
-45. **Role change without a gap (PR 5b).** Every signing batch signs each cabinet's policy for both roles, so the agent already holds
+### 5. Configure (7)
+45. **Role change without a gap (PR 5b of the enforcement track).** Every signing batch signs each cabinet's policy for both roles, so the agent already holds
     the sync and the satellite configuration. A role change, or a handover, switches the agent to the other signed one at once, with
     no extra step for anyone. Two safeguards: the agent still never disables SQL on a cabinet it knows is acting as a sync cabinet,
     and the switch waits for both agents to acknowledge the handover. A replacement cabinet inherits its predecessor's configuration
     (as it does today) and is included in the next signing batch.
-46. Role settings from the sync and satellite baselines. The firewall stays **off fleet-wide** (the owner's decision); a client or
+46. **Capture-on-deploy (PR 8 of the enforcement track).** When enforcement first reaches a cabinet already in service, its network,
+    DNS and IP setup is captured as that cabinet's baseline, and a later change raises an alert that offers to revert it, edit the
+    configuration, or leave it for the client's team. Network stays observe-only: nothing is ever changed automatically.
+47. Role settings from the sync and satellite baselines. The firewall stays **off fleet-wide** (the owner's decision); a client or
     site turns it on as an exception. Wherever it is on, the sync cabinet gets its SQL-port allow rule from the site's subnet
     automatically, so turning the firewall on can never cut the satellites off.
-47. Services picked from the cabinet's own list, kept running or kept disabled per scope, with start, stop and restart on the row.
-48. Exceptions with a reason, an optional end date and an audit entry, shown on every view they affect.
-49. IPv6 off (new agent operation plus server): recorded, needs a restart, sync cabinet first.
-50. Per-device USB "allow the computer to turn off this device" (new agent operation plus server).
+48. Services picked from the cabinet's own list, kept running or kept disabled per scope, with start, stop and restart on the row.
+49. Exceptions with a reason, an optional end date and an audit entry, shown on every view they affect.
+50. IPv6 off (new agent operation plus server): recorded, needs a restart, sync cabinet first.
+51. Per-device USB "allow the computer to turn off this device" (new agent operation plus server).
 
 ### 7. Handover, restarts, time, updates (6)
-51. Sync handover on the server: a durable in-progress state, a resumable last step, no half-switched site.
-52. The handover's status page and console flow.
-53. Ordered restarts: sync cabinet first, satellites only once it is back.
-54. Site time: a time-source agent operation (`w32tm` by full path, fixed arguments) and "Sync time" on the command bars.
-55. Windows Update install through the Windows Update Agent (agent operation).
-56. Windows updates on the server: approved per client, rings per site, sync first, in the window, downloads staggered.
+52. Sync handover on the server: a durable in-progress state, a resumable last step, no half-switched site.
+53. The handover's status page and console flow.
+54. Ordered restarts: sync cabinet first, satellites only once it is back.
+55. Site time: a time-source agent operation (`w32tm` by full path, fixed arguments) and "Sync time" on the command bars.
+56. Windows Update install through the Windows Update Agent (agent operation).
+57. Windows updates on the server: approved per client, rings per site, sync first, in the window, downloads staggered.
 
 ### 6. SQL (6)
-57. The documents first: the ten files whose wording SQL changes, and the data-protection rules (classification, no-store, redaction,
+58. The documents first: the ten files whose wording SQL changes, and the data-protection rules (classification, no-store, redaction,
     synthetic fixtures).
-58. Named, typed, parameterised queries, signed by a second Admin.
-59. Agent execution under a database-enforced read-only principal, with row and time limits, and results never stored.
-60. The principal's lifecycle: provision, verify the grants after install (fails closed until verified), replace, revoke.
-61. The run flow: scope rechecked per cabinet and before rows return, the decision table, and the off switch.
-62. SQL runs on a site or client through the batch engine.
+59. Named, typed, parameterised queries, signed by a second Admin.
+60. Agent execution under a database-enforced read-only principal, with row and time limits, and results never stored.
+61. The principal's lifecycle: provision, verify the grants after install (fails closed until verified), replace, revoke.
+62. The run flow: scope rechecked per cabinet and before rows return, the decision table, and the off switch.
+63. SQL runs on a site or client through the batch engine.
 
 ### 8. Change watch (3)
-63. Every change a cabinet receives is recorded with its date.
-64. The significance test and the "After <change>: <signal>" fleet issue, which pauses the job.
-65. The single-canary stop rule and the minimum observation window before the next batch.
+64. Every change a cabinet receives is recorded with its date.
+65. The significance test and the "After <change>: <signal>" fleet issue, which pauses the job.
+66. The single-canary stop rule and the minimum observation window before the next batch.
 
 ### 9. Software library (4)
-66. Standalone Windows updates (.msu, `wusa.exe` by full path).
-67. The destination list: signed with the offline key, versioned, scoped and replay-proof.
-68. File packages on the agent, with containment checked against the object actually opened (UNC, `\\?\`, reparse points, 8.3 names,
+67. Standalone Windows updates (.msu, `wusa.exe` by full path).
+68. The destination list: signed with the offline key, versioned, scoped and replay-proof.
+69. File packages on the agent, with containment checked against the object actually opened (UNC, `\\?\`, reparse points, 8.3 names,
     races). The hostile-path tests run on Windows CI.
-69. File package signing rules: data files only, a fail-closed scan bound to the published digest.
+70. File package signing rules: data files only, a fail-closed scan bound to the published digest.
 
 ### 10. Remaining fleet work (8)
-70. Update compliance.
-71. Site readiness (unknown is never ready).
-72. Incident correlation: the shared drivers and updates.
-73. Reporting: the daily health snapshot, exception reports, the vanished-device alert.
-74. Restart the agent on request.
-75. #288: test the enrollment chain check.
-76. #56: read grants need re-approval after reactivation.
-77. #41: retire cabinet-to-cabinet ping. The one-off firewall page becomes a read-only view of each cabinet's profiles; every firewall
+71. Update compliance.
+72. Site readiness (unknown is never ready).
+73. Incident correlation: the shared drivers and updates.
+74. Reporting: the daily health snapshot, exception reports, the vanished-device alert.
+75. Restart the agent on request.
+76. #288: test the enrollment chain check.
+77. #56: read grants need re-approval after reactivation.
+78. #41: retire cabinet-to-cabinet ping. The one-off firewall page becomes a read-only view of each cabinet's profiles; every firewall
     change, a client's or site's "on" exception included, goes through the settings table and the signed policy.
 
 ### 11. Cleanup (5)
-78. The comment rule, with a test that stops new ones; safety reasons move into the spec first.
-79. Stop committing generated files, behind a generation step in CI.
-80. Remove dead exports and stale doc text, and split the largest files.
-81. **Retention and size budget for every growing table.** Command rows are pruned after 365 days (a setting); the audit log keeps the
+79. The comment rule, with a test that stops new ones; safety reasons move into the spec first.
+80. Stop committing generated files, behind a generation step in CI.
+81. Remove dead exports and stale doc text, and split the largest files.
+82. **Retention and size budget for every growing table.** Command rows are pruned after 365 days (a setting); the audit log keeps the
     record. The pass found `commands` rows, `sign_ins`, `security_alerts`, `rollouts`, `case_notes`, `enrollment_requests` and the
     replacement re-apply tables growing with no pruning rule (see question 4).
-82. Unused columns, last, table by table.
+83. Unused columns, last, table by table.
 
 ### 12. Agent work (9)
-83. TPM-held agent keys (TPM 2.0, software key otherwise).
-84. Re-enrollment with Admin approval on replacement, for a cabinet whose key is held in its TPM.
-85. Process signer and parent.
-86. Boot configuration and the recovery environment.
-87. Windows Error Reporting crash mining.
-88. SFC and DISM repair.
-89. Connectivity checks (lookup, TCP, TLS, latency and loss, path MTU, gateway, each satellite's reach to its sync cabinet's SQL
+84. TPM-held agent keys (TPM 2.0, software key otherwise).
+85. Re-enrollment with Admin approval on replacement, for a cabinet whose key is held in its TPM.
+86. Process signer and parent.
+87. Boot configuration and the recovery environment.
+88. Windows Error Reporting crash mining.
+89. SFC and DISM repair.
+90. Connectivity checks (lookup, TCP, TLS, latency and loss, path MTU, gateway, each satellite's reach to its sync cabinet's SQL
     port).
-90. AMT detection.
-91. On-demand ETW: named providers, 5 minutes, 20 MB, encrypted, deleted after 7 days, Admin with step-up, every download audited.
+91. AMT detection.
+92. On-demand ETW: named providers, 5 minutes, 20 MB, encrypted, deleted after 7 days, Admin with step-up, every download audited.
 
 ### 13. Into the field (3)
-92. Bulk enrollment approval by site import.
-93. The capacity re-run at 10,000 cabinets, with the new features and the load generator on a separate machine, against stated
-    thresholds and the data budget for SQL Server 2025 Express.
-94. Recorded restore drill, incident rehearsal and the hardware write-safety proof. Needs the owner's sync and satellite pair and a
+93. Bulk enrollment approval by site import.
+94. The capacity re-run at 10,000 cabinets, with the new features and the load generator on a separate machine, against stated
+    thresholds and the data budget for the SQL Server Express version deployed (2025 at 50 GB, or 2022 at 10 GB
+    if PR 15 stays on 2022).
+95. Recorded restore drill, incident rehearsal and the hardware write-safety proof. Needs the owner's sync and satellite pair and a
     canary site.
 
 ### Dev branch, remote access (1, plus upkeep)
-95. The development publish path (plan 5.1): the real four projects with the SSH transport, signed with the publisher CA, packaged by
+96. The development publish path (plan 5.1): the real four projects with the SSH transport, signed with the publisher CA, packaged by
     `new-agent-release.py`, put in the store, with an automated end-to-end test of the tunnel lifecycle.
 
     Keeping the branch level with `main` (plan 5.2) is one merge after each run of merges, not a PR. The branch is never merged to main.
@@ -988,14 +996,15 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
 2. **Role change:** each signing batch signs a cabinet's policy for both roles, so a role change or handover switches at once, with
    no extra step (PR 45). A replacement cabinet inherits its predecessor's name and configuration (PR 3).
 3. **Disk:** threshold alerts only, no per-drive trend (PR 1). The unused storage-health read path is retired (PR 5).
-4. **Retention:** command rows are pruned after 365 days; the audit log keeps the record (PR 81).
+4. **Retention:** command rows are pruned after 365 days; the audit log keeps the record (PR 82).
 5. **Database:** move to SQL Server 2025 Express (PR 15), once its 50 GB limit is confirmed on Microsoft's own page.
-6. **Recovery point:** the FULL recovery model with log backups every 15 minutes, provided the 10,000-cabinet baseline shows no
-   measurable effect on heartbeat and command latency; a longer interval otherwise (PR 21, after the baseline in PR 20).
+6. **Recovery point:** the FULL recovery model with log backups every 15 minutes, provided the baseline's steady and restart
+   scenarios, run again at 10,000 cabinets with log backups on, show no measurable effect on heartbeat and command latency; a longer
+   interval otherwise (PR 21, after the baseline in PR 20).
 7. **Screenshots** are generated by script from synthetic demo data and committed. Every test is automated and explained in the
    testing guide, not in code comments (PRs 14 and 38).
 8. **Firewall:** off fleet-wide by default. A client or site turns it on as an exception, and wherever it is on, the sync cabinet's
-   SQL-port allow rule from the site's subnet is added automatically (PR 46).
+   SQL-port allow rule from the site's subnet is added automatically (PR 47).
 9. **Console:** every flow (configuring firewalls, renaming a cabinet, applying time across a site) is built as a professional
    technical management console with minimal copy (section U).
 10. **Demo data** is current and realistic: a normal day, not a disaster at rest, including a drawer that has lost its link (PR 13).
@@ -1014,8 +1023,8 @@ it is fixed:
 
 | Finding | Where |
 |---|---|
-| The last 10,000-cabinet run missed its own thresholds: command delivery p95 of 60 to 170 s against a 3 s target, and shedding that continued after the ramp. The other scenarios ran at 10,000 too, but on a shared 4-core machine with the load generator on it, not on the small-server profile. Failover passed there; the other four missed their latency targets (performance.md, "10,000-cabinet scenario suite"). | PRs 18 and 20 |
-| SQL Server 2022 Express caps a database at 10 GB, against a recorded first-year estimate of 9.2 GB at 10,000 cabinets. | PRs 15 and 81 |
+| The steady run at 10,000 cabinets in October (performance.md, "SQL Server, Protocol 1.1") missed its own thresholds: command delivery p95 of 60 to 90 s on fiber, 80 to 120 s on DSL and 90 to 170 s on 4G, against 3 s on fiber and DSL and 10 s on 4G, and shedding that continued after the ramp. The other scenarios ran at 10,000 too, but on a shared 4-core machine with the load generator on it, not on the small-server profile. Failover passed there; the other four missed their latency targets (performance.md, "10,000-cabinet scenario suite"). | PRs 18 and 20 |
+| SQL Server 2022 Express caps a database at 10 GB, against a recorded first-year estimate of 9.2 GB at 10,000 cabinets. | PRs 15 and 82 |
 | Package and agent downloads have no resume and no limit on how many run at once, so a fleet rollout can starve heartbeats. | PR 16 |
 | A shed request pauses every loop on the agent, the heartbeat included (#297). | PR 17 |
 | One nightly backup in the SIMPLE recovery model allows up to a day of lost data. | PR 21 |
@@ -1025,7 +1034,7 @@ it is fixed:
 | A lost drawer link raises no alert. | PR 2 |
 | A transaction that runs two queries at once hangs instead of failing (the #386 CI hang). | PR 4 |
 | Flaky tests (the welcome tour among them) turn unrelated PRs red. | PRs 8 and 9 |
-| Several tables grow with no retention rule (`commands`, `sign_ins`, `security_alerts`, `rollouts`, `case_notes`, `enrollment_requests`, the replacement re-apply tables). | PR 81 |
+| Several tables grow with no retention rule (`commands`, `sign_ins`, `security_alerts`, `rollouts`, `case_notes`, `enrollment_requests`, the replacement re-apply tables). | PR 82 |
 | The documentation mixes current fact with history, has no diagrams or screenshots, and code comments cite it hundreds of times. | PRs 10 to 12, 14, 22 and 38 |
 | The demo is a disaster at rest: 78 open major alerts, blue screens on 62 of 121 cabinets, dates and versions fixed in the past. | PR 13 |
 | Console work can end without a clear answer, a batch has no retry for the failed cabinets, and work that finishes off-page is lost from view. | PR 28 |
