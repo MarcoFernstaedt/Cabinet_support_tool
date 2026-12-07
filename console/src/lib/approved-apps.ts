@@ -3,7 +3,7 @@ export interface AppEntry { key: string; kind: "application" | "service"; name: 
 export interface StoredApp { key: string; kind: "application" | "service"; name: string; root: string; file: string; serviceName: string | null }
 export interface AppList { version: number; entries: StoredApp[]; setAt: string; signed?: { document: string; signature: { keyId: string } } | null }
 
-const PATH = /^(?!.*\\\.{1,2}(\\|$))[A-Za-z]:\\[^\u0000-\u001f\u007f<>:"/|?*]+\.[Ee][Xx][Ee]$/;
+const PATH = /^(?![\s\S]*\\\.{1,2}(\\|$))[A-Za-z]:\\[^\u0000-\u001f\u007f<>:"/|?*]+\.[Ee][Xx][Ee]$/;
 const SERVICE = /^[A-Za-z0-9_.$-](?:[A-Za-z0-9_.$ -]{0,78}[A-Za-z0-9_.$-])?$/;
 const MAX = 32;
 

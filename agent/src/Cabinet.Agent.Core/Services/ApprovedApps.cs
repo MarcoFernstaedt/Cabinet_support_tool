@@ -25,7 +25,7 @@ public sealed class ApprovedApps
     private static readonly Regex KeyPattern = new("^app:[^\\\\/:*?\"<>|]{1,59}\\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
 
     /// <summary>The contract's windowsProgramPath: an absolute local path to a program file, no arguments.</summary>
-    private static readonly Regex ProgramPattern = new(@"^(?!.*\\\.{1,2}(\\|\z))[A-Za-z]:\\[^\u0000-\u001f\u007f<>:""/|?*]+\.[Ee][Xx][Ee]\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
+    private static readonly Regex ProgramPattern = new(@"^(?![\s\S]*\\\.{1,2}(\\|\z))[A-Za-z]:\\[^\u0000-\u001f\u007f<>:""/|?*]+\.[Ee][Xx][Ee]\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);
 
     /// <summary>The contract's shortText: one line, no control characters.</summary>
     private static readonly Regex TextPattern = new("^[^\u0000-\u001f\u007f]*\\z", RegexOptions.CultureInvariant, ServiceRules.MatchTimeout);

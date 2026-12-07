@@ -116,7 +116,7 @@ public class ApprovedAppsTests
     }
 
     [Fact]
-    public void A_name_path_or_service_ending_in_a_line_feed_or_a_path_climbing_from_the_root_is_dropped()
+    public void A_field_ending_in_a_line_feed_or_a_path_with_a_dot_step_anywhere_is_dropped()
     {
         ApprovedAppEntry[] entries =
         [
@@ -125,6 +125,8 @@ public class ApprovedAppsTests
             ApprovedLists.Entry(serviceName: "BioScanSvc\n"),
             ApprovedLists.Entry(path: @"C:\..\Windows\System32\cmd.exe"),
             ApprovedLists.Entry(path: @"C:\.\tool.exe"),
+            ApprovedLists.Entry(path: "C:\\a\u2028\\..\\Windows\\System32\\cmd.exe"),
+            ApprovedLists.Entry(key: "app:" + new string('k', 59) + "\n"),
         ];
         Assert.Empty(new ApprovedApps(entries).Entries);
         Assert.Single(new ApprovedApps([ApprovedLists.Entry(path: @"C:\Tools\v1..2\..tool.exe")]).Entries);
