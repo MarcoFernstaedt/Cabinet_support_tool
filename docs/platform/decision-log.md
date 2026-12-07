@@ -6,6 +6,43 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D197. The plan-cache tests survive another test's database work, the lock test waits for its holder, and the claim race waits for the claim (2026-12-07)
+
+**Decision.** Plan PR 9. Each fix makes a test wait for what it depends on, or survive what another test file does at the same time:
+- *The database transition.* `alert-list-plan`, `same-error-elsewhere` and `crash-incident-index` read SQL Server's plan cache, which
+  belongs to the instance, not to their database. Another file restoring, changing or dropping a database at the same time can empty
+  it, or leave the database "in transition" (error 952) while a statement runs. A new test helper, `server/test/plan-cache.ts`, runs a
+  statement again after half a second while its database is in transition (at most ten times), and runs the statements under test
+  again when their plans are gone before they could be read (at most five times).
+- *The scale lock floor.* The `lock()` test slept 200 ms and assumed the other transaction then held the lock. On a slow runner it
+  did not yet, so the second attempt could take the lock at once. The test now waits until the holder has the lock.
+- *The alerts claim race* (`console-alerts-e2e`). Three consoles click Claim at once; the test gave each click 3 s and each page 5 s to
+  open the cabinet, and counted the pages that did. Under load the winner's page could take longer, and none counted as opened. The
+  test now reads who claimed the alert from the database (up to 30 s), waits up to 30 s for that console to open the cabinet, and
+  then checks that the other two did not.
+- *Two Admins signing at once* (`actions`). One failure (2026-12-07), not reproduced in 40 rounds here; the newest version was left
+  waiting. The failure message now says what each signing returned, so the next one can be read.
+
+**Why.** The plan's goal for this PR is ten green runs in a row. The transition error failed `alert-list-plan` in CI on 2026-12-07
+("Database ... is in transition. Try the statement later."). The welcome tour, also listed for this PR, was fixed in PR 8 (D196).
+
+**Considered.**
+- *Running the plan-cache tests alone, or one file at a time.* Rejected: it doubles the suite's time to protect three tests.
+- *Capturing the actual plan instead of reading the cache* (`SET STATISTICS XML`). Rejected for now: it needs the second result set,
+  which the database wrapper does not return.
+- *A deadlock between the two signers.* Considered and ruled out: each signer locks its own row and then the series, and superseding
+  seeks the signed-only index, so neither waits on the other's row.
+
+**Costs.** None when the cache is left alone; one more run of the statement when it is not.
+
+**Proven.**
+- *The plan cache*, measured here: with the cache emptied once (`DBCC FREEPROCCACHE`) between the statement and the read, the old
+  `same-error-elsewhere` failed ("a cached plan for ...") and the new one passed.
+- *The lock and the claim race*, worked out from the order of events; neither failed here.
+- The changed files pass: `same-error-elsewhere`, `crash-incident-index`, `alert-list-plan`, `scale`, `actions`.
+
+---
+
 ## D196. Five tests that failed on timing, not on what they check, now wait for the event they depend on (2026-12-07)
 
 **Decision.** Plan PR 8. Each fix makes a test wait for what it depends on instead of a count or a fixed time:
