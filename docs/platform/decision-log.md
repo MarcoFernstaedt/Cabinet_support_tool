@@ -47,6 +47,49 @@ and an unknown argument record nothing.
 
 ---
 
+## D193. The storage-health reads leave the agent and the contracts; older agents' reports are still accepted (2026-12-07)
+
+**Decision.** Plan PR 5, finishing D152 (which removed drive health from the server and left the agent for later). `storage.health` and
+`disk.smart` leave the operation catalog, their operation contracts and examples, the command and broker contracts, and the agent: the
+two broker reads, the SMART decoder, the NVMe health-log reader, the daily drive check and its `smart_warning`, and the heartbeat's drive
+report. The server's own refusal list (`RETIRED_OPERATIONS`) goes with them, since a name in no catalog is already refused as unknown;
+the demo's outputs for the two reads go too.
+
+Three things stay, because agents in the field still send them:
+- the heartbeat's `health.drives` and the `smart_warning` event kind, both accepted and kept nowhere (as since D152);
+- the two names in a capability report, through a separate `retiredOperationName` list in `common.schema.json`. A capability report's
+  `operations` items point at the operation-name enum, so removing the names there alone would refuse every heartbeat from an agent
+  that reports capabilities and still has the reads;
+- the activity report's labels for the two reads, which name commands already in the history.
+
+**Why.** The plan orders the dead code removed. D152 kept the contract entries until no older agent remained; this keeps that promise
+narrower: the names leave everything a command can use, and stay only where an older agent's report is read.
+
+**Considered.**
+- *Keeping both names in the operation-name enum.* Rejected: every command, runbook, action and console request would go on
+  accepting them, with only the server's list refusing them.
+- *Loosening capability reports to any string.* Rejected: the report is checked against the catalog so a hostile name is refused; the
+  two retired names are the only exception it needs.
+- *Removing the `disk_failing` demo scenario.* Not done: since D152 it raises its drive alert from Windows' own System-log disk errors,
+  which the platform keeps.
+
+**Costs.** A cabinet that upgrades keeps its old `drive-health.json` state file, which nothing reads. An agent before this change still
+reads SMART once a day and sends it; the server ignores it, as since D152.
+
+**Proven.**
+- `server/test/storage-health-retired.test.ts` (4 tests): an older agent's drive report and `smart_warning` are accepted and nothing is
+  kept or alerted on; neither name is a catalog operation and issuing either is refused as unknown; no CI workflow issues them; a
+  heartbeat from an agent that lists both in its capability report is accepted and its report is kept and used, while a report naming
+  any other unknown operation is refused.
+- Contract examples: `heartbeat/valid/capabilities-with-retired-reads.json` (the existing
+  `heartbeat/invalid/capabilities-unknown-operation.json` still refuses any other name), and `command/invalid` and
+  `command-request/invalid` for each retired name. The heartbeat example that still carries `drives` stays
+  valid for the schema and is left out of the agent's C# round trip, since this agent has no such field.
+- Agent: the solution builds with no warnings; the drive-check, SMART-decoder and storage-health tests are removed with their code,
+  and the broker tests that used `disk.smart` as a sample read use another.
+
+---
+
 ## D192. A transaction refuses a second statement while one is running, at once, with a named error (2026-12-07)
 
 **Decision.** Plan PR 4. `Tx.query` (`server/src/db/db.ts`) keeps the statement in flight. One sent while another runs is rejected

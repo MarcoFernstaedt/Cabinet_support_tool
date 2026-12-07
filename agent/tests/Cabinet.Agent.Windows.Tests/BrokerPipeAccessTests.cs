@@ -23,7 +23,7 @@ public sealed class BrokerPipeAccessTests
     private static readonly SecurityIdentifier Me = WindowsIdentity.GetCurrent().User!;
 
     private static BrokerRequestHandler Handler() => new(new OperationRegistry()
-        .Register<EmptyParams, DiskSmartOutput>(Catalog.DiskSmart, (_, _) => Task.FromResult(new DiskSmartOutput { Drives = [] })));
+        .Register<EmptyParams, EventlogChannelsOutput>(Catalog.EventlogChannels, (_, _) => Task.FromResult(new EventlogChannelsOutput { Channels = [] })));
 
     private static (CancellationTokenSource Stop, Task Serving, string Name, List<string> Log) Start(SecurityIdentifier aclSid, SecurityIdentifier callerSid)
     {
@@ -66,8 +66,8 @@ public sealed class BrokerPipeAccessTests
             await Task.Delay(300);
             var client = new BrokerClient(t => BrokerPipeClient.ConnectAsync(server.Name, t));
             Assert.True(await client.PingAsync(CancellationToken.None));
-            var output = await client.RunAsync(Catalog.DiskSmart, System.Text.Json.JsonSerializer.SerializeToElement(new { }), CancellationToken.None);
-            Assert.Equal(0, output.GetProperty("drives").GetArrayLength());
+            var output = await client.RunAsync(Catalog.EventlogChannels, System.Text.Json.JsonSerializer.SerializeToElement(new { }), CancellationToken.None);
+            Assert.Equal(0, output.GetProperty("channels").GetArrayLength());
         }
         finally { server.Stop.Cancel(); }
     }

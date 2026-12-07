@@ -27,7 +27,7 @@ It follows every rule in [02-security-model.md](02-security-model.md) and [CLAUD
 7. **Single-use redemption.** The challenge is marked redeemed and the credential ID added to the redeemed list in the service's protected state file before the session opens (write, flush, then open). A redeemed challenge or credential is refused for ever after, including after reconnection.
 8. **The session.** One bounded session: Level 1 and 2 up to 60 minutes, Level 3 up to 30, measured on the monotonic clock. It ends at its time, when the customer or technician ends it, when the agent restarts, or when the cabinet reconnects to the server. A new session needs a new challenge.
 9. **Levels.** Each level is a fixed list of catalog operations compiled into the agent:
-   - Level 1, read-only: `system.info`, `network.config`, `network.test`, `firewall.state`, `services.list`, `devices.list`, `drivers.list`, `disk.smart`, `time.status`, `peripheral.status`, and `eventlog.query` on the System and networking logs.
+   - Level 1, read-only: `system.info`, `network.config`, `network.test`, `firewall.state`, `services.list`, `devices.list`, `drivers.list`, `time.status`, `peripheral.status`, and `eventlog.query` on the System and networking logs.
    - Level 2, advanced: Level 1 plus `eventlog.get`, all allowed logs, and the local evidence export.
    - Level 3, remediation: Level 2 plus `service.control` (watched services only), `firewall.applyPolicy`, `time.setZone` (the site's cached zone only) and `time.sync`. Renewing a DHCP lease and restarting an approved application need new catalog operations first (decision in 09).
    Level 3 is never implied by Level 1 or 2; it needs a Tier 2 technician.

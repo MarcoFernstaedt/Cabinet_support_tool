@@ -91,7 +91,7 @@
           }
         },
         "drives": {
-          "description": "Each physical drive's own health report, sent once after the agent's daily drive check (not with every heartbeat), so the server can keep a history and see a drive getting worse before it fails. The same fields as the disk.smart read.",
+          "description": "Each physical drive's own health report, sent once a day by agents before plan PR 5 (decision-log D152, D193). Accepted so their heartbeats are not refused; the server keeps none of it, and current agents never send it.",
           "type": "array",
           "maxItems": 32,
           "items": {
