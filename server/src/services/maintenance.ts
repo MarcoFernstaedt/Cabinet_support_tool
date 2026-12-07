@@ -23,6 +23,7 @@ import { pruneClosedActionRuns } from "./action-runs.js";
 import { CORRECTIONS_KEPT_DAYS, pruneOldEnforcementCorrections } from "./enforcement-corrections.js";
 import { checkDiskSpace } from "./disk-space.js";
 import { dropRolledUpHealthSamples } from "./cabinets.js";
+import { runJobSteps } from "./job-runs.js";
 
 /** On a check a person asks for, stop after this many entries: the whole log is the weekly, off-peak check's job. */
 export const ON_DEMAND_CHAIN_ENTRIES = 50_000;
@@ -233,11 +234,12 @@ export function scheduleDailyJobs(pool: Pool, log: (message: string) => void, op
   const run = async () => {
     if (!(await allowed("daily").catch(() => false))) return;
     const mode = chainCheckMode(new Date());
-    await verifyChainAndAlert(pool, mode === "full" ? "weekly" : "daily", mode)
-      .then(c => { if (!c.ok) log(`Audit chain broken at entry ${c.firstBadSeq}.`); }, () => log("Audit chain check failed to run."));
-    await runRetention(pool).catch(() => { opsMeter.count("retention", "failed"); log("Retention failed to run."); });
-    await closeStaleSecurityAlerts(pool).then(n => { if (n > 0) log(`Closed ${n} security alert(s) not seen again for 14 days.`); },
-      () => log("Closing stale security alerts failed to run."));
+    // A broken chain is an alert of its own (audit_chain); only a check that could not run is a failed step.
+    await runJobSteps(pool, "daily", [
+      ["audit chain check", () => verifyChainAndAlert(pool, mode === "full" ? "weekly" : "daily", mode).then(c => { if (!c.ok) log(`Audit chain broken at entry ${c.firstBadSeq}.`); })],
+      ["retention", () => runRetention(pool).catch(e => { opsMeter.count("retention", "failed"); throw e; })],
+      ["closing stale security alerts", () => closeStaleSecurityAlerts(pool).then(n => { if (n > 0) log(`Closed ${n} security alert(s) not seen again for 14 days.`); })],
+    ], log);
   };
   const plan = () => {
     const delay = Math.max(1_000, nextRunAt(at).getTime() - Date.now());
@@ -248,8 +250,7 @@ export function scheduleDailyJobs(pool: Pool, log: (message: string) => void, op
   const hourly = setInterval(() => {
     void allowed("hourly").catch(() => false).then(async ok => {
       if (!ok) return;
-      await pruneNotifications(pool).catch(() => log("Pruning notifications failed to run."));
-      await checkDiskSpace(pool).catch(() => log("The disk space check failed to run."));
+      await runJobSteps(pool, "hourly", [["notification pruning", () => pruneNotifications(pool)], ["cabinet disk space check", () => checkDiskSpace(pool)]], log);
     });
   }, 3_600_000);
   hourly.unref();

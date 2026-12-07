@@ -6,6 +6,47 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D194. Each scheduled job and each nightly backup records how it ended, and System health alerts on a late job or a missing off-server copy (2026-12-07)
+
+**Decision.** Plan PR 6. Each scheduled job (the minute job, replacement re-apply, operations checks, the hourly and nightly jobs, error
+trends) writes its last success, or its last failure with the steps that failed, to `job_runs` (`server/src/services/job-runs.ts`). A
+step that fails no longer stops the steps after it in the nightly and hourly jobs. `deploy/backup.sh` writes one `backup_runs` row per
+run: succeeded or the step that failed, and whether its copy reached `BACKUP_TARGET` (`copied`, `not_set`, `not_made`). The operations
+checks, every 10 minutes, raise:
+- `ops_job`, one open alert per job, once a job is three intervals past the run it was due for, counted from its last success or from
+  when the evaluating process started, whichever is later. The title names the job, when it last finished, and the steps that failed.
+- `ops_backup_copy`, one alert, when the last recorded run failed (naming its step), when no run has been recorded for 36 hours, or on
+  a production install (`NODE_ENV=production`) when the last run had no `BACKUP_TARGET`.
+Both close on their own. System health and `platform-admin status` show each job and the last backup run.
+
+**Why.** Two failures were written only to a log: a copy to `BACKUP_TARGET` could fail while the local backup succeeded (System health
+showed only the local backup, from msdb), and a stopped job showed nowhere. The minute job raises offline alerts and expires commands;
+when it stops, the fleet looks quiet rather than broken.
+
+**Considered.**
+- *The server reading the backup log or a status file.* Rejected: the server container does not mount the host's log, and the backup
+  script already talks to the database through sqlcmd inside the SQL Server container. The statement is one argument, built only from
+  the script's own fixed words, and never passes through a shell.
+- *Alerting when backup.sh has never recorded a run.* Rejected: an install that backs up with its own tooling (09-open-decisions, the
+  database edition and backups) would alert forever. The msdb age check (`ops_backup`) still covers a server with no backup at all.
+- *Lateness from the last success alone.* Rejected for the alert: after a restart every job would be late until its first run. The
+  summary and the status command use the last success alone, because the process reading them did not start the jobs.
+
+**Costs.** One small write per job run (every 15 seconds for re-apply, every minute for the minute job). A failover between server
+instances can raise a short `ops_job` alert for re-apply: its lease (45 seconds) plus one interval reaches four intervals. It closes
+at the next check. The operations checks cannot report themselves late; System health shows them as late.
+
+**Proven.** `server/test/silent-failures.test.ts`: a run records success or the failing steps (a quoted, SQL-like step is stored as
+text and cut to 200 characters); later steps run after a failure; lateness starts exactly three intervals past due and waits for a
+process that just started; the late minute and re-apply jobs raise one alert each, naming the failed steps, and both close once the
+jobs run; a failed run, an unset target in production only, and a 40-hour-old run each raise `ops_backup_copy`, and a good copy
+clears it; the database refuses a run that does not add up, and the application's account can only read `backup_runs` and cannot
+delete `job_runs`; System health and the status command show the jobs and the last run. backup.sh runs against a stand-in for
+`docker`: an unsupported edition and a missing key each record a failed run whose statement the database accepts, and `--print-plan`
+and an unknown argument record nothing.
+
+---
+
 ## D192. A transaction refuses a second statement while one is running, at once, with a named error (2026-12-07)
 
 **Decision.** Plan PR 4. `Tx.query` (`server/src/db/db.ts`) keeps the statement in flight. One sent while another runs is rejected

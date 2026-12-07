@@ -9,7 +9,9 @@ The platform counts its own health so the host admin can see trouble coming, wit
 | Requests answered, requests turned away (503 and 429), other server errors (5xx) by route pattern and status, the class of unexpected errors (type name and SQL Server or driver code), agent certificate refusals by reason, retention run results | table `ops_counters` (hour, kind, code, count) | counted in memory by each server process, written in one batched statement a minute |
 | Database connection wait (95th percentile of a second-by-second sample, highest of the hour), event-loop delay (95th percentile, highest of the hour) | `ops_counters`, kinds starting `g_` | same |
 | Database size against the edition limit, log size, free disk on the volumes holding the database, age of the last full or differential backup, certificate authority expiry, next cabinet certificate to expire, when the audit chain was last verified, when retention last ran, online and offline cabinets | read live from SQL Server's catalog views, `msdb.dbo.backupset` and the platform tables when the page is opened or a check runs | nothing is stored |
-| Open operations alerts | `security_alerts` (kinds `ops_database`, `ops_disk`, `ops_backup`, `ops_errors`, `ops_shed`, `ops_migration`, `ops_ca`) | one open alert per kind |
+| When each scheduled job last finished, and the steps that failed in its last failed run | table `job_runs` (one row per job) | written by the job at the end of each run |
+| How each nightly backup ended: succeeded or the step that failed, and whether the copy reached `BACKUP_TARGET` | table `backup_runs` | written by `deploy/backup.sh`; it deletes its own rows after 90 days |
+| Open operations alerts | `security_alerts` (kinds `ops_database`, `ops_disk`, `ops_backup`, `ops_backup_copy`, `ops_job`, `ops_errors`, `ops_shed`, `ops_migration`, `ops_ca`) | one open alert per kind, and per job for `ops_job` |
 | Agent faults | `agent_status` events from the cabinet's agent: `check` and `code` fields only (`loop_restart` with the loop name and exception type, `renewal_failed` with `http_<status>` or `unreachable`, plus the existing event-queue losses and upgrade status) | at most once an hour per code; shown on the cabinet page with the other agent status events |
 
 Counter rows carry no message text, no identifier (no cabinet, user, address or URL: routes are patterns such as `/agent/v1/events`) and no payload. A code is cut to 80 characters of letters, digits and `_ . : / -`; the meter refuses kinds it does not know and holds at most 300 different codes between writes.
@@ -33,6 +35,8 @@ Admins only: the **System health** page (Admin -> System health, `GET /api/admin
 | `ops_database` | database data files reach 70% (and then 85%) of the edition limit (SQL Server Express: 10 GB; no alert on editions without a limit). One alert; its title shows the level. | on its own, under 70% |
 | `ops_disk` | free space on a volume holding the database is under 10% or 5 GB | on its own |
 | `ops_backup` | the last full or differential backup is older than 36 hours, or none is recorded | on its own |
+| `ops_backup_copy` | the last run `deploy/backup.sh` recorded failed (the title names the step), no run has been recorded for 36 hours, or, on a production install, the last run had no `BACKUP_TARGET`. Nothing until backup.sh has recorded a run. | on its own |
+| `ops_job` | a scheduled job is three intervals past the run it was due for (the minute job, replacement re-apply, operations checks, the hourly and nightly jobs, error trends); one alert per job, naming the steps that failed | on its own, when the job finishes again |
 | `ops_ca` | the certificate authority expires within 60 days | on its own |
 | `ops_errors` | 20 or more server errors and at least 2% of requests over 5 minutes | an Admin closes it |
 | `ops_shed` | more than 5% of requests turned away in each of 10 minutes (each minute with at least 20 requests) | an Admin closes it |

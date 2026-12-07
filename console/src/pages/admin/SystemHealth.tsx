@@ -9,7 +9,9 @@ interface Health {
   generatedAt: string;
   database: { edition: string | null; limitBytes: number | null; dataBytes: number; logBytes: number; percent: number | null; warnAtPercent: number; criticalAtPercent: number };
   disk: { readable: boolean; volumes: { mount: string; totalBytes: number; freeBytes: number; freePercent: number }[] };
-  backup: { readable: boolean; ageHours: number | null; maxHours: number };
+  backup: { readable: boolean; ageHours: number | null; maxHours: number;
+    lastRun: { finishedAt: string; outcome: "succeeded" | "failed"; failedStep: string | null; offBox: "copied" | "not_set" | "not_made" } | null; lastCopiedAt: string | null };
+  jobs: { name: string; label: string; everyMs: number; lastSuccessAt: string | null; lastFailureAt: string | null; failedStep: string | null; lateMinutes: number | null }[];
   certificates: { ca: { notAfter: string; daysLeft: number } | null; nextCabinetCertificateNotAfter: string | null };
   auditChain: { lastVerifiedAt: string | null; lastRun: { at: string; ok: boolean; mode: string | null } | null };
   retention: { lastRunAt: string | null };
@@ -40,7 +42,7 @@ export function SystemHealth() {
             <li key={a.id}><Badge tone="crit">{a.kind.replace(/^ops_/, "").replace(/_/g, " ")}</Badge> <strong>{a.title}</strong>
               <div className="small">{a.occurrences > 1 ? `${a.occurrences} times, ` : ""}since {fullTime(a.firstSeen)}</div></li>))}
           </ul>)}
-        <p className="small">Close alerts on the Security alerts page; size, disk, backup and certificate-authority alerts clear on their own when the condition is gone.</p>
+        <p className="small">Close alerts on the Security alerts page; size, disk, backup, scheduled job and certificate-authority alerts clear on their own when the condition is gone.</p>
       </section>
 
       <section className="panel" aria-labelledby="h-state">
@@ -49,12 +51,28 @@ export function SystemHealth() {
           ["Database", <>{size(d.dataBytes)} data, {size(d.logBytes)} log {d.limitBytes ? <><Badge tone={dbTone}>{d.percent}% of the {size(d.limitBytes)} limit</Badge> ({d.edition})</> : <>(no size limit for {d.edition ?? "this edition"})</>}</>],
           ["Free disk", h.disk.readable ? (h.disk.volumes.length ? h.disk.volumes.map(v => `${v.mount} ${size(v.freeBytes)} free of ${size(v.totalBytes)} (${v.freePercent}%)`).join("; ") : "no volumes reported") : "unknown"],
           ["Last backup", !h.backup.readable ? "unknown (the database account cannot read the backup history)" : h.backup.ageHours === null ? <Badge tone="crit">none recorded</Badge> : <><Badge tone={h.backup.ageHours > h.backup.maxHours ? "crit" : "ok"}>{h.backup.ageHours} hours ago</Badge> (alert after {h.backup.maxHours})</>],
+          ["Last backup run", !h.backup.lastRun ? "none recorded by deploy/backup.sh" : h.backup.lastRun.outcome === "failed"
+            ? <><Badge tone="crit">failed</Badge> {fullTime(h.backup.lastRun.finishedAt)}, while {h.backup.lastRun.failedStep}</>
+            : <>{fullTime(h.backup.lastRun.finishedAt)} {h.backup.lastRun.offBox === "copied" ? <Badge tone="ok">copied off the server</Badge> : <Badge tone="warn">not copied off the server: BACKUP_TARGET is not set</Badge>}</>],
+          ["Last off-server copy", fullTime(h.backup.lastCopiedAt)],
           ["Certificate authority", h.certificates.ca ? `expires ${fullTime(h.certificates.ca.notAfter)} (${h.certificates.ca.daysLeft} days)` : "unknown"],
           ["Next cabinet certificate to expire", h.certificates.nextCabinetCertificateNotAfter ? fullTime(h.certificates.nextCabinetCertificateNotAfter) : "none"],
           ["Audit chain last verified", <>{fullTime(h.auditChain.lastVerifiedAt)}{h.auditChain.lastRun && !h.auditChain.lastRun.ok && <> <Badge tone="crit">the last check found a break</Badge></>}</>],
           ["Retention last ran", fullTime(h.retention.lastRunAt)],
           ["Cabinets", `${h.cabinets.online} online, ${h.cabinets.offline} offline`],
         ]} />
+      </section>
+
+      <section className="panel" aria-labelledby="h-jobs">
+        <h2 id="h-jobs">Scheduled jobs</h2>
+        <table>
+          <caption className="small">A job is late once it is three intervals past the run it was due for.</caption>
+          <thead><tr><th scope="col">Job</th><th scope="col">Last finished</th><th scope="col">Last failure</th></tr></thead>
+          <tbody>{h.jobs.map(j => (
+            <tr key={j.name}><td>{j.label}{j.lateMinutes !== null && <> <Badge tone="crit">late</Badge></>}</td><td>{fullTime(j.lastSuccessAt)}</td>
+              <td>{j.failedStep ? <>{fullTime(j.lastFailureAt)}: {j.failedStep}</> : "none since the last success"}</td></tr>))}
+          </tbody>
+        </table>
       </section>
 
       <section className="panel" aria-labelledby="h-counters">

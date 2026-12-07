@@ -7,6 +7,7 @@ import { transaction, type Pool, type Queryable } from "../db/db.js";
 import { OFFLINE_AFTER_MS } from "./cabinets.js";
 import { autoResolveSecurityAlert, raiseSecurityAlert } from "./security.js";
 import { isGauge } from "./ops-meter.js";
+import { backupRunFacts, jobFacts, recordJobRun } from "./job-runs.js";
 
 const GIB = 1024 ** 3;
 const DAY = 86_400_000;
@@ -72,9 +73,9 @@ export function certificateExpiry(pem: string | undefined, now = Date.now()): { 
 
 export interface CounterRow { kind: string; code: string; last24h: number; last7d: number }
 
-export const OPS_ALERT_KINDS = ["ops_database", "ops_disk", "ops_backup", "ops_errors", "ops_shed", "ops_migration", "ops_ca", "audit_chain", "certificate"] as const;
+export const OPS_ALERT_KINDS = ["ops_database", "ops_disk", "ops_backup", "ops_backup_copy", "ops_job", "ops_errors", "ops_shed", "ops_migration", "ops_ca", "audit_chain", "certificate"] as const;
 
-export interface HealthOptions { caCertificatePem?: string | undefined; limitBytes?: number | null | undefined; now?: Date }
+export interface HealthOptions { caCertificatePem?: string | undefined; limitBytes?: number | null | undefined; now?: Date; jobsStartedAt?: number }
 
 export async function healthSummary(db: Queryable, o: HealthOptions = {}) {
   const now = o.now ?? new Date();
@@ -100,12 +101,18 @@ export async function healthSummary(db: Queryable, o: HealthOptions = {}) {
     `SELECT TOP (50) id, kind, title, occurrences, first_seen, last_seen FROM security_alerts
       WHERE state = 'open' AND kind IN (SELECT value FROM OPENJSON($1)) ORDER BY last_seen DESC`, [JSON.stringify(OPS_ALERT_KINDS)])).rows;
   const ca = certificateExpiry(o.caCertificatePem);
+  // Judged from the last success alone: the reader (the status command, a console process) did not start the jobs.
+  const jobs = await jobFacts(db, now.getTime(), o.jobsStartedAt ?? 0);
+  const backupRuns = await backupRunFacts(db, now.getTime());
   return {
     generatedAt: now.toISOString(),
     database: { edition: database.edition, limitBytes: database.limitBytes, dataBytes: database.dataBytes, logBytes: database.logBytes, percent: database.percent,
       warnAtPercent: DATABASE_WARN_PERCENT, criticalAtPercent: DATABASE_CRITICAL_PERCENT },
     disk: volumes === null ? { readable: false, volumes: [] } : { readable: true, volumes },
-    backup: { readable: backup.readable, ageHours: backup.ageMinutes === null ? null : Math.round((backup.ageMinutes / 60) * 10) / 10, maxHours: BACKUP_MAX_HOURS },
+    backup: { readable: backup.readable, ageHours: backup.ageMinutes === null ? null : Math.round((backup.ageMinutes / 60) * 10) / 10, maxHours: BACKUP_MAX_HOURS,
+      lastRun: backupRuns.last && { finishedAt: backupRuns.last.finishedAt, outcome: backupRuns.last.outcome, failedStep: backupRuns.last.failedStep, offBox: backupRuns.last.offBox },
+      lastCopiedAt: backupRuns.lastCopiedAt },
+    jobs: jobs.map(j => ({ name: j.name, label: j.label, everyMs: j.everyMs, lastSuccessAt: j.lastSuccessAt, lastFailureAt: j.lastFailureAt, failedStep: j.failedStep, lateMinutes: j.lateMinutes })),
     certificates: { ca, nextCabinetCertificateNotAfter: nextCabinetCert ? nextCabinetCert.toISOString() : null },
     auditChain: { lastVerifiedAt: verifyOk ? verifyOk.at.toISOString() : null, lastRun: verify ? { at: verify.at.toISOString(), ok: verify.outcome === "succeeded", mode: verify.details?.mode ?? null } : null },
     retention: { lastRunAt: retention ? retention.at.toISOString() : null },
@@ -118,16 +125,26 @@ export type HealthSummary = Awaited<ReturnType<typeof healthSummary>>;
 
 // ---- The checks that raise alerts ------------------------------------------------------------------------------------------------
 
-export interface CheckOptions { now?: number; caCertificatePem?: string | undefined; limitBytes?: number | null | undefined; thresholds?: { diskMinFreePercent?: number; diskMinFreeBytes?: number; backupMaxHours?: number } }
-
-type StateKind = "ops_database" | "ops_disk" | "ops_backup" | "ops_ca";
-
-/** Raises (or refreshes) the one open alert of a kind, or clears it when the condition is gone. */
-async function settle(pool: Pool, kind: StateKind, problem: { title: string; detail: Record<string, unknown> } | null): Promise<void> {
-  if (problem) { await transaction(pool, c => raiseSecurityAlert(c, { kind, signature: kind, title: problem.title, detail: problem.detail })); return; }
-  // Resolving is security.ts's (D88).
-  await transaction(pool, c => autoResolveSecurityAlert(c, kind, { actorId: "ops-check", details: { kind } }));
+export interface CheckOptions {
+  now?: number; caCertificatePem?: string | undefined; limitBytes?: number | null | undefined;
+  thresholds?: { diskMinFreePercent?: number; diskMinFreeBytes?: number; backupMaxHours?: number };
+  /** A production install (NODE_ENV=production): backups that never leave the server are an alert there. */
+  production?: boolean;
+  /** When this process started its jobs (job-runs.ts); for tests. */
+  jobsStartedAt?: number;
 }
+
+type StateKind = "ops_database" | "ops_disk" | "ops_backup" | "ops_backup_copy" | "ops_job" | "ops_ca";
+
+/** Raises (or refreshes) the one open alert of a signature, or clears it when the condition is gone. */
+async function settle(pool: Pool, kind: StateKind, problem: { title: string; detail: Record<string, unknown> } | null, signature: string = kind): Promise<void> {
+  if (problem) { await transaction(pool, c => raiseSecurityAlert(c, { kind, signature, title: problem.title, detail: problem.detail })); return; }
+  // Resolving is security.ts's (D88).
+  await transaction(pool, c => autoResolveSecurityAlert(c, signature, { actorId: "ops-check", details: { kind } }));
+}
+
+const every = (ms: number): string => ms < 60_000 ? `${ms / 1000} seconds` : ms === 60_000 ? "minute" : ms < 3_600_000 ? `${ms / 60_000} minutes` : ms === 3_600_000 ? "hour" : ms < DAY ? `${ms / 3_600_000} hours` : "day";
+const ago = (minutes: number): string => minutes < 120 ? `${minutes} minutes` : minutes < 2 * 1440 ? `${Math.round(minutes / 60)} hours` : `${Math.round(minutes / 1440)} days`;
 
 const gb = (b: number): string => (b / GIB).toFixed(1);
 
@@ -163,6 +180,30 @@ export async function runOpsChecks(pool: Pool, o: CheckOptions = {}): Promise<St
       : `The last backup of the platform database finished ${Math.round(backup.ageMinutes / 60)} hours ago (limit ${maxHours})`, detail: { ageMinutes: backup.ageMinutes, maxHours } });
   } else await settle(pool, "ops_backup", null);
 
+  // The off-server copy, from what backup.sh recorded. Nothing is judged until it has recorded a run: backups taken another way are
+  // the msdb check's alone.
+  const runs = await backupRunFacts(pool, o.now);
+  const last = runs.last;
+  const copy = !last ? null
+    : last.outcome === "failed" ? { title: `The backup at ${last.finishedAt} failed while ${last.failedStep}`, detail: { finishedAt: last.finishedAt, failedStep: last.failedStep } }
+    : last.ageMinutes > maxHours * 60 ? { title: `No backup has run for ${ago(last.ageMinutes)} (limit ${maxHours} hours); the last off-server copy was ${runs.lastCopiedAt ?? "never"}`,
+      detail: { finishedAt: last.finishedAt, ageMinutes: last.ageMinutes, lastCopiedAt: runs.lastCopiedAt, maxHours } }
+    : last.offBox === "not_set" && o.production ? { title: "Backups never leave this server: BACKUP_TARGET is not set for deploy/backup.sh", detail: { finishedAt: last.finishedAt, offBox: last.offBox } }
+    : null;
+  if (copy) alarms.push("ops_backup_copy");
+  await settle(pool, "ops_backup_copy", copy);
+
+  let late = false;
+  for (const job of await jobFacts(pool, o.now, o.jobsStartedAt)) {
+    const since = job.lastSuccessAt ? `last finished ${ago(Math.round(((o.now ?? Date.now()) - Date.parse(job.lastSuccessAt)) / 60_000))} ago` : "has not finished since the server started";
+    const problem = job.lateMinutes === null ? null : {
+      title: `The ${job.label} ${since} (it runs every ${every(job.everyMs)})` + (job.failedStep ? `; the last run failed at: ${job.failedStep}` : ""),
+      detail: { job: job.name, everyMs: job.everyMs, lastSuccessAt: job.lastSuccessAt, lastFailureAt: job.lastFailureAt, failedStep: job.failedStep, lateMinutes: job.lateMinutes } };
+    if (problem) late = true;
+    await settle(pool, "ops_job", problem, `ops_job:${job.name}`);
+  }
+  if (late) alarms.push("ops_job");
+
   const ca = certificateExpiry(o.caCertificatePem, o.now);
   if (ca && ca.daysLeft <= CA_WARNING_DAYS) {
     alarms.push("ops_ca");
@@ -174,7 +215,14 @@ export async function runOpsChecks(pool: Pool, o: CheckOptions = {}): Promise<St
 /** Runs the checks soon after start and then every 10 minutes; a failed run is logged and tried again. */
 export function scheduleOpsChecks(pool: Pool, log: (message: string) => void, o: CheckOptions = {}, everyMs = 600_000, runIf: () => Promise<boolean> = async () => true): () => void {
   // With more than one server instance, only the holder of the job's lease runs it (F21.R1, job-lease.ts).
-  const run = () => { void runIf().catch(() => false).then(ok => ok ? runOpsChecks(pool, o) : []).catch(() => log("Operations checks failed to run.")); };
+  const run = () => {
+    void runIf().catch(() => false).then(async ok => {
+      if (!ok) return;
+      const failed = await runOpsChecks(pool, o).then(() => false, () => true);
+      if (failed) log("Operations checks failed to run.");
+      await recordJobRun(pool, "ops-checks", failed ? ["operations checks"] : []).catch(() => log("Recording the ops-checks job's run failed."));
+    });
+  };
   const first = setTimeout(run, 30_000);
   const timer = setInterval(run, everyMs);
   first.unref(); timer.unref();
@@ -191,10 +239,15 @@ export function formatHealth(h: HealthSummary): string[] {
   out.push(`Database      ${size(d.dataBytes)} data, ${size(d.logBytes)} log` + (d.limitBytes ? `; ${d.percent}% of the ${size(d.limitBytes)} limit (${d.edition ?? "unknown edition"}; alerts at ${d.warnAtPercent}% and ${d.criticalAtPercent}%)` : `; no size limit for ${d.edition ?? "this edition"}`));
   out.push(h.disk.readable ? `Disk          ${h.disk.volumes.map(v => `${v.mount} ${size(v.freeBytes)} free of ${size(v.totalBytes)} (${v.freePercent}%)`).join("; ") || "no volumes reported"}` : "Disk          unknown (the database account may not read volume statistics)");
   out.push(!h.backup.readable ? "Backup        unknown (msdb is not readable by the database account)" : h.backup.ageHours === null ? "Backup        none recorded" : `Backup        last finished ${h.backup.ageHours} hours ago (alert after ${h.backup.maxHours})`);
+  const r = h.backup.lastRun;
+  out.push(r === null ? "Backup runs   deploy/backup.sh has recorded none"
+    : `Backup runs   last ${r.finishedAt}: ${r.outcome === "failed" ? `FAILED while ${r.failedStep}` : r.offBox === "copied" ? "succeeded, copied off the server" : "succeeded, NOT copied off the server (BACKUP_TARGET is not set)"}; last off-server copy ${h.backup.lastCopiedAt ?? "never"}`);
   out.push(`Certificates  CA ${h.certificates.ca ? `expires ${h.certificates.ca.notAfter} (${h.certificates.ca.daysLeft} days)` : "unknown"}; next cabinet certificate ${h.certificates.nextCabinetCertificateNotAfter ?? "none"}`);
   out.push(`Audit chain   last verified ${h.auditChain.lastVerifiedAt ?? "never"}${h.auditChain.lastRun && !h.auditChain.lastRun.ok ? "; THE LAST CHECK FOUND A BREAK" : ""}`);
   out.push(`Retention     last run ${h.retention.lastRunAt ?? "never"}`);
   out.push(`Cabinets      ${h.cabinets.online} online, ${h.cabinets.offline} offline`);
+  out.push("", "Jobs (last finished; LATE once three intervals past due)");
+  for (const j of h.jobs) out.push(`  ${j.name.padEnd(14)} ${(j.lastSuccessAt ?? "never").padEnd(26)}${j.lateMinutes !== null ? `LATE ${j.lateMinutes} minutes` : ""}${j.failedStep ? `; last failed at: ${j.failedStep}` : ""}`.trimEnd());
   out.push("", "Counters (last 24 hours / last 7 days; the g_ rows are highest values in milliseconds)");
   if (h.counters.length === 0) out.push("  none yet");
   for (const c of h.counters) out.push(`  ${c.kind.padEnd(20)} ${c.code.padEnd(48)} ${String(c.last24h).padStart(10)} ${String(c.last7d).padStart(10)}`);
