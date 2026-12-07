@@ -6,6 +6,27 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D188. The agent's input patterns get a 1 s match limit instead of 50 ms (2026-12-07)
+
+**Decision.** The four regular expressions the agent checks input with (the service name in `ServiceRules`, and the approved list's
+key, name and program path in `ApprovedApps`) share one match limit, `ServiceRules.MatchTimeout`, of 1 second instead of 50 ms each.
+
+**Why.** On the Windows CI runner the service name check threw `RegexMatchTimeoutException` on the ten-character name `BioScanSvc`
+(agent-windows at `49018c3e`, on a docs-only pull request). Every pattern is anchored and runs on a bounded input (the name pattern
+stops at 80 characters, the approved list checks the name and path lengths first), so none can backtrack badly; the 50 ms limit was
+spent by the runner pausing the thread, not by the match. The limit stays as a backstop against a pathological input.
+
+**Considered.** *Non-backtracking matching.* Rejected for now: the program path pattern uses a lookahead, which that engine does not
+support, and the limit alone removes the failure.
+
+**Costs.** A pattern that did run away would hold its thread for up to 1 s instead of 50 ms before it is refused. None of these four
+can, on the inputs they are given.
+
+**Proven.** `agent/tests/Cabinet.Agent.Core.Tests`: a megabyte-long service name is refused, and an approved list entry with a
+megabyte-long key, name, path or service name is dropped, each without reaching the limit. The full Core suite passes (987, 1 skipped).
+
+---
+
 ## D186. The plan to completion is re-ordered after five adversarial passes: 96 PRs, with hardening, notifications and a pilot track first (2026-12-07)
 
 **Decision.** `plan-to-completion.md` gets a new "Order": PR 0 (this revision) and 96 numbered PRs, each one feature. The owner's

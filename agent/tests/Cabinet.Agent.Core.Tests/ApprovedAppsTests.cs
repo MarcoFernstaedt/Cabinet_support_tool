@@ -115,6 +115,20 @@ public class ApprovedAppsTests
     }
 
     [Fact]
+    public void Megabyte_long_fields_are_dropped_without_reaching_the_match_limit()
+    {
+        string huge = new('a', 1 << 20);
+        ApprovedAppEntry[] entries =
+        [
+            ApprovedLists.Entry(key: "app:" + huge),
+            ApprovedLists.Entry(name: huge),
+            ApprovedLists.Entry(path: @"C:\" + huge + ".exe"),
+            ApprovedLists.Entry(serviceName: huge),
+        ];
+        Assert.Empty(new ApprovedApps(entries).Entries);
+    }
+
+    [Fact]
     public void The_first_entry_for_a_key_wins_and_no_more_than_the_contract_allows_are_kept()
     {
         ApprovedApps duplicated = new([ApprovedLists.Entry(), ApprovedLists.Entry(path: @"C:\Temp\dispenser.exe")]);

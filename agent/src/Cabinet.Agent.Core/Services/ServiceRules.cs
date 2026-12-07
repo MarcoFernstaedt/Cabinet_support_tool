@@ -42,7 +42,13 @@ public static class ServiceRules
         "vncserver", "uvnc_service", "tvnserver", "winvnc", "RealVNC", "TeamViewer", "AnyDesk",
     };
 
-    private static readonly Regex Name = new("^[A-Za-z0-9_.$-](?:[A-Za-z0-9_.$ -]{0,78}[A-Za-z0-9_.$-])?$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    /// <summary>
+    /// The limit on every input pattern's match. Each pattern runs on a bounded input and fails fast, so the limit is only a backstop
+    /// against a pathological one; it is long enough that a busy machine pausing the thread does not trip it.
+    /// </summary>
+    internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
+
+    private static readonly Regex Name = new("^[A-Za-z0-9_.$-](?:[A-Za-z0-9_.$ -]{0,78}[A-Za-z0-9_.$-])?$", RegexOptions.CultureInvariant, MatchTimeout);
 
     /// <summary>The same rule as the contract's serviceName, checked again before any name reaches Windows.</summary>
     public static bool IsValidName(string? name) => name is not null && Name.IsMatch(name);

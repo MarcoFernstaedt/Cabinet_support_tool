@@ -83,6 +83,10 @@ public class ServiceRuleTests
     public void Service_names_over_80_characters_are_refused() => Assert.False(ServiceRules.IsValidName(new string('a', 81)));
 
     [Fact]
+    public void A_megabyte_long_service_name_is_refused_without_reaching_the_match_limit() =>
+        Assert.False(ServiceRules.IsValidName(new string('a', 1 << 20)));
+
+    [Fact]
     public void The_agent_never_touches_its_own_or_remote_access_services()
     {
         var fake = new FakeServices();
