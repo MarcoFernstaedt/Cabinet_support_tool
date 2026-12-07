@@ -1,7 +1,7 @@
 // Recording the broker's corrections and the enforcement-failed alert, on a real SQL Server (docs/spec/09-open-decisions.md
 // "Enforcement engine (§5.4)"). Every kind-enforcement event is recorded; corrections that held never raise an alert, however many; a
-// failure raises one per category, folds, and closes when that category is corrected again; and the acked revision from a heartbeat is
-// stored so the console can see a lag.
+// failure raises one per category, folds, and closes when that category is corrected again (never by a correction older than the
+// failure); and the acked revision from a heartbeat is stored so the console can see a lag.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -62,6 +62,13 @@ test("only a put-back that fails raises an alert, and it closes when the standar
   assert.equal(grouped["firewall.policy"]?.failed, 2);
   assert.equal(grouped["services.disabled"]?.failed, 1);
   assert.equal(grouped["usb.suspendOff"]?.failed, 0);
+
+  // A correction that happened before the open failure (an event arriving late) leaves the alert open; a newer one closes it.
+  const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+  await storeEvents(db.app, id.cabinet, { events: [{ ...correction("services.disabled"), occurredAt: tenMinutesAgo }] });
+  assert.equal(await openAlerts(), 1, "an older correction never closes a newer failure");
+  await storeEvents(db.app, id.cabinet, { events: [correction("services.disabled")] });
+  assert.equal(await openAlerts(), 0);
 
   // A correction whose category is not a known standard is not recorded (a guard; the contract requires a known one).
   await storeEvents(db.app, id.cabinet, { events: [correction("network.something")] });

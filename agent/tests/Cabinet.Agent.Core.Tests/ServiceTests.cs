@@ -38,11 +38,15 @@ public sealed class FakeServices : IServicePlatform
 
     /// <summary>Like a group policy that sets the start type back: the call succeeds, the start type does not change.</summary>
     public bool IgnoreStartType;
+    /// <summary>The same for named services only.</summary>
+    public HashSet<string> StartTypeIgnored { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Like a service that hangs on its way down: a stop leaves it StopPending.</summary>
+    public bool StopHangs;
 
     public void SetStartType(string name, ServiceStartType startType)
     {
         Calls.Add($"starttype {name} {startType}");
-        if (IgnoreStartType) return;
+        if (IgnoreStartType || StartTypeIgnored.Contains(name)) return;
         Services[name] = Services[name] with { Start = startType };
     }
 
@@ -56,7 +60,7 @@ public sealed class FakeServices : IServicePlatform
     public void Stop(string name)
     {
         Calls.Add("stop " + name);
-        Services[name] = Services[name] with { State = ServiceState.Stopped };
+        Services[name] = Services[name] with { State = StopHangs ? ServiceState.StopPending : ServiceState.Stopped };
     }
 }
 

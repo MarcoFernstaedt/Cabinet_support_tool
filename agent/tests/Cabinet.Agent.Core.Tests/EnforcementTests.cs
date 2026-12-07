@@ -17,7 +17,9 @@ public sealed class FakeUsb : IUsbSuspend
     public bool? SuspendOff() => Current;
     /// <summary>Like a power policy that wins: the call succeeds, the setting reads back unchanged.</summary>
     public bool IgnoreSet;
-    public void SetSuspendOff(bool off) { Sets.Add(off); if (!IgnoreSet) Current = off; }
+    /// <summary>Like a power source that stops answering: the call succeeds, then the setting cannot be read.</summary>
+    public bool UnreadableAfterSet;
+    public void SetSuspendOff(bool off) { Sets.Add(off); if (UnreadableAfterSet) Current = null; else if (!IgnoreSet) Current = off; }
 }
 
 /// <summary>Signs enforcement policies with a throwaway list-signing key, the way the Admin ceremony does.</summary>
@@ -500,6 +502,152 @@ public class EnforcementTests
         var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
         Watcher(new FakeServices(), new FakeFirewall(), usb, new HeldPolicy { Revision = Rev, UsbSuspendOff = true }, journal, new ManualClock(Fixtures.Start)).Tick();
         Assert.True(Assert.Single(journal.Since(-1)).Failed);
+    }
+
+    [Fact]
+    public void A_change_of_outcome_is_recorded_at_once_whatever_was_recorded_earlier_in_the_hour()
+    {
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        DateTimeOffset t = Fixtures.Start;
+        Assert.True(journal.Append("firewall.policy", Rev, t));                              // corrected
+        Assert.True(journal.Append("firewall.policy", Rev, t.AddMinutes(5), failed: true));  // failed: the alert opens
+        Assert.True(journal.Append("firewall.policy", Rev, t.AddMinutes(10)));               // held again: the alert must close
+        Assert.True(journal.Append("firewall.policy", Rev, t.AddMinutes(15), failed: true)); // and open again
+        Assert.False(journal.Append("firewall.policy", Rev, t.AddMinutes(20), failed: true)); // the same outcome waits out the hour
+        Assert.Equal([false, true, false, true], journal.Since(-1).Select(c => c.Failed));
+        Assert.True(journal.LastFailed("firewall.policy"));
+        Assert.False(journal.LastFailed("usb.suspendOff"));
+    }
+
+    [Fact]
+    public void A_correction_after_a_failure_inside_the_hour_reaches_the_server()
+    {
+        var firewall = new FakeFirewall();
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var watcher = Watcher(new FakeServices(), firewall, new FakeUsb(),
+            new HeldPolicy { Revision = Rev, Firewall = new FirewallProfileSwitches { Domain = false, Private = false, Public = false } }, journal, clock);
+
+        watcher.Tick();                                   // 10:00 drifted, put back, held
+        clock.Advance(TimeSpan.FromMinutes(5));
+        foreach (var k in firewall.Profiles.Keys.ToList()) firewall.Profiles[k] = firewall.Profiles[k] with { Enabled = true };
+        firewall.ProfileIgnored = true;
+        watcher.Tick();                                   // 10:05 turned back on and the put-back does not hold
+        clock.Advance(TimeSpan.FromMinutes(5));
+        firewall.ProfileIgnored = false;
+        watcher.Tick();                                   // 10:10 the put-back holds again
+        Assert.Equal([false, true, false], journal.Since(-1).Select(c => c.Failed));
+    }
+
+    [Fact]
+    public void A_standard_found_held_after_a_failure_is_reported_as_corrected_however_it_came_back()
+    {
+        var firewall = new FakeFirewall { ProfileIgnored = true };
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var watcher = Watcher(new FakeServices(), firewall, new FakeUsb(),
+            new HeldPolicy { Revision = Rev, Firewall = new FirewallProfileSwitches { Domain = false, Private = false, Public = false } }, journal, clock);
+
+        watcher.Tick();
+        Assert.True(Assert.Single(journal.Since(-1)).Failed);
+        // Someone else turns the profiles off: nothing is put back, but the standard holds and the failure must not stay open.
+        foreach (var k in firewall.Profiles.Keys.ToList()) firewall.Profiles[k] = firewall.Profiles[k] with { Enabled = false };
+        clock.Advance(EnforcementWatcher.CheckEvery);
+        watcher.Tick();
+        Assert.Equal([true, false], journal.Since(-1).Select(c => c.Failed));
+        clock.Advance(EnforcementWatcher.CheckEvery);
+        watcher.Tick();                                   // held and already reported: nothing more
+        Assert.Equal(2, journal.Since(-1).Count);
+    }
+
+    [Fact]
+    public void One_kept_disabled_service_put_back_never_hides_another_that_failed_in_the_same_check()
+    {
+        var services = new FakeServices();
+        services.Services["Spooler"] = (ServiceState.Running, ServiceStartType.Automatic);
+        services.StartTypeIgnored.Add("BioScanSvc");
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var watcher = Watcher(services, new FakeFirewall(), new FakeUsb(),
+            new HeldPolicy { Revision = Rev, KeepDisabled = ["BioScanSvc", "Spooler"] }, journal, clock);
+
+        watcher.Tick();
+        Assert.Equal(ServiceStartType.Disabled, services.Services["Spooler"].Start);
+        Assert.True(Assert.Single(journal.Since(-1)).Failed);  // one outcome for the category, and it is the failure
+
+        services.StartTypeIgnored.Clear();
+        clock.Advance(EnforcementWatcher.CheckEvery);
+        watcher.Tick();
+        Assert.Equal([true, false], journal.Since(-1).Select(c => c.Failed));
+    }
+
+    [Fact]
+    public void A_stop_that_hangs_is_looked_at_again_and_counts_as_not_held_after_the_grace()
+    {
+        var services = new FakeServices { StopHangs = true };
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var watcher = Watcher(services, new FakeFirewall(), new FakeUsb(),
+            new HeldPolicy { Revision = Rev, KeepDisabled = ["BioScanSvc"] }, journal, clock);
+
+        watcher.Tick();
+        Assert.Equal(ServiceState.StopPending, services.Services["BioScanSvc"].State);
+        Assert.Empty(journal.Since(-1));                  // not yet known: not claimed as held, not yet a failure
+        clock.Advance(TimeSpan.FromMinutes(1));
+        watcher.Tick();
+        Assert.Empty(journal.Since(-1));
+        clock.Advance(EnforcementWatcher.StopGrace);
+        watcher.Tick();
+        Assert.True(Assert.Single(journal.Since(-1)).Failed);
+
+        // The stop finally completes: the put-back held.
+        services.Services["BioScanSvc"] = services.Services["BioScanSvc"] with { State = ServiceState.Stopped };
+        clock.Advance(EnforcementWatcher.CheckEvery);
+        watcher.Tick();
+        Assert.Equal([true, false], journal.Since(-1).Select(c => c.Failed));
+    }
+
+    [Fact]
+    public void A_stop_that_finishes_on_a_later_check_is_reported_as_corrected()
+    {
+        var services = new FakeServices { StopHangs = true };
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var watcher = Watcher(services, new FakeFirewall(), new FakeUsb(),
+            new HeldPolicy { Revision = Rev, KeepDisabled = ["BioScanSvc"] }, journal, clock);
+
+        watcher.Tick();
+        services.Services["BioScanSvc"] = services.Services["BioScanSvc"] with { State = ServiceState.Stopped };
+        clock.Advance(EnforcementWatcher.CheckEvery);
+        watcher.Tick();
+        Assert.False(Assert.Single(journal.Since(-1)).Failed);
+    }
+
+    [Fact]
+    public void A_failure_under_a_standard_the_new_policy_no_longer_holds_is_closed()
+    {
+        var firewall = new FakeFirewall { ProfileIgnored = true };
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        var clock = new ManualClock(Fixtures.Start);
+        var held = new HeldPolicy { Revision = Rev, Firewall = new FirewallProfileSwitches { Domain = false, Private = false, Public = false } };
+        var watcher = new EnforcementWatcher(new FakeServices(), firewall, new FakeUsb(), () => held, journal, () => false, clock, _ => { });
+
+        watcher.Tick();
+        Assert.True(Assert.Single(journal.Since(-1)).Failed);
+        held = new HeldPolicy { Revision = Rev }; // the firewall is no longer enforced
+        clock.Advance(EnforcementWatcher.CheckEvery);
+        watcher.Tick();
+        Assert.Equal([true, false], journal.Since(-1).Select(c => c.Failed));
+    }
+
+    [Fact]
+    public void Usb_suspend_that_cannot_be_read_after_the_write_is_never_reported_as_held()
+    {
+        var usb = new FakeUsb { Current = false, UnreadableAfterSet = true };
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
+        Watcher(new FakeServices(), new FakeFirewall(), usb, new HeldPolicy { Revision = Rev, UsbSuspendOff = true }, journal, new ManualClock(Fixtures.Start)).Tick();
+        Assert.Equal([true], usb.Sets);
+        Assert.Empty(journal.Since(-1));
     }
 
     // ---- The network service turning corrections into events ---------------------------------------------------------

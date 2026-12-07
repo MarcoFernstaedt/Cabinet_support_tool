@@ -57,28 +57,37 @@ public sealed class EnforcementJournal(StateFile<EnforcementJournal.Log> store)
     }
 
     /// <summary>
-    /// At most one correction, and one failure, per category is recorded in this long. The broker still puts a drifted standard back on every check; this
-    /// only bounds what is reported, because something fighting the policy (a group policy, another tool) would otherwise turn a check
-    /// every 30 seconds into thousands of events a day per cabinet against the server's 10 GB SQL Server Express ceiling. An hour still
-    /// reports a standard that cannot be held within the hour, and every hour after while it still fails.
+    /// A category's outcome is recorded again within this long only when it changed. The broker still puts a drifted standard back on every
+    /// check; this only bounds what is reported, because something fighting the policy (a group policy, another tool) would otherwise turn
+    /// a check every 30 seconds into thousands of events a day per cabinet. A steady fight costs one entry an hour per category, and every
+    /// change between corrected and failed is recorded at once, so the server's alert always follows the latest outcome.
     /// </summary>
     public static readonly TimeSpan ReportEvery = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// Broker: records one correction or failure, oldest entries dropping off beyond <see cref="Keep"/>; nothing is recorded when the same
-    /// category with the same outcome was recorded less than <see cref="ReportEvery"/> before (or after, if the clock went back by less than that). Returns whether it was recorded.
+    /// Broker: records one correction or failure, oldest entries dropping off beyond <see cref="Keep"/>. Nothing is recorded when the
+    /// category's latest entry has the same outcome and is less than <see cref="ReportEvery"/> old (or newer, if the clock went back by
+    /// less than that). Returns whether it was recorded.
     /// </summary>
     public bool Append(string category, string revision, DateTimeOffset at, bool failed = false)
     {
         lock (_gate)
         {
             Log log = store.Load();
-            if (log.Items.Any(i => i.Category == category && i.Failed == failed && (at - i.At).Duration() < ReportEvery)) return false;
+            Entry? latest = log.Items.Where(i => i.Category == category).MaxBy(i => i.Seq);
+            if (latest is not null && latest.Failed == failed && (at - latest.At).Duration() < ReportEvery) return false;
             log.Items.Add(new Entry { Seq = log.Next++, Category = category, Revision = revision, At = at, Failed = failed });
             if (log.Items.Count > Keep) log.Items.RemoveRange(0, log.Items.Count - Keep);
             store.Save(log);
             return true;
         }
+    }
+
+    /// <summary>Broker: whether the category's latest recorded outcome is a failure, so a standard found held again closes its alert.</summary>
+    public bool LastFailed(string category)
+    {
+        lock (_gate)
+            return store.Load().Items.Where(i => i.Category == category).MaxBy(i => i.Seq)?.Failed ?? false;
     }
 
     /// <summary>Network service: the corrections with a sequence number greater than <paramref name="afterSeq"/>, oldest first.</summary>

@@ -24,7 +24,7 @@ const failedSignature = (cabinetId: string, category: string) => `enforcement_fa
 
 /**
  * Records one broker correction or failure. A failure raises (or folds into) the enforcement-failed alert for its category; a correction
- * closes that alert if it is open. Runs in the caller's transaction (events.ts storeEvents). A category that is not a known enforceable
+ * closes that alert if it is open, unless a failure newer than it is recorded. Runs in the caller's transaction (events.ts storeEvents). A category that is not a known enforceable
  * standard is ignored (the event contract requires one, so this is only a guard); an outcome other than failed counts as corrected,
  * which is what an absent outcome means.
  */
@@ -33,14 +33,21 @@ export async function recordEnforcementCorrection(c: Queryable, cabinetId: strin
   if (typeof category !== "string" || !(category in CATEGORY_TITLE)) return;
   const revision = typeof e.detail?.fields?.revision === "string" ? e.detail.fields.revision : null;
   const failed = e.detail?.fields?.outcome === "failed";
-  const at = new Date(e.occurredAt);
+  const occurred = new Date(e.occurredAt);
+  const at = (Number.isNaN(occurred.getTime()) ? new Date() : occurred).toISOString();
   await c.query("INSERT INTO enforcement_corrections (cabinet_id, category, revision, outcome, event_id, at) VALUES ($1, $2, $3, $4, $5, $6)",
-    [cabinetId, category, revision, failed ? "failed" : "corrected", e.eventId, (Number.isNaN(at.getTime()) ? new Date() : at).toISOString()]);
-  if (failed)
+    [cabinetId, category, revision, failed ? "failed" : "corrected", e.eventId, at]);
+  if (failed) {
     await upsertAlert(c, { cabinetId, issueTypeId: ISSUE.enforcementFailed, severity: "major",
       signature: failedSignature(cabinetId, category), title: `${CATEGORY_TITLE[category]} could not be held`,
       seenAt: new Date(), ruleId: null, eventId: e.eventId });
-  else
+    return;
+  }
+  // A correction older than a recorded failure (an event that arrives late) never closes the alert that failure opened. Both times
+  // are the cabinet's own clock, so they compare.
+  const newerFailure = (await c.query("SELECT TOP 1 1 AS x FROM enforcement_corrections WHERE cabinet_id = $1 AND category = $2 AND outcome = 'failed' AND at > $3",
+    [cabinetId, category, at])).rows.length > 0;
+  if (!newerFailure)
     await closeSignatureAlert(c, "enforcement", cabinetId, failedSignature(cabinetId, category), "The agent put the standard back and it held.");
 }
 

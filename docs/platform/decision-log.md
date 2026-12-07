@@ -28,11 +28,15 @@ closed, so a new field only goes to an agent that parses it). The agent (bumped 
   revision in the heartbeat** (so the console sees a cabinet lagging a newly signed policy) and turns each correction into an
   `enforcement` event. Each put-back is read back, and the event says whether it held (`corrected`) or not (`failed`: Windows refused
   it, or it still reads back wrong, as when a group policy wins). **Only a failure raises an alert** (owner's decision, 2026-12-07: a
-  setting the agent keeps putting back is the hold working); the alert is major and closes when the category is next corrected. 0055
-  replaces the repeated-correction alert 0054 added, closing any open under the old meaning, and leaves 0054 unchanged. The broker
-  puts a drifted standard back on every 30-second check, but the journal records **at most one correction and one failure per category
-  an hour**, so something fighting the policy costs at most a few hundred rows a day per cabinet instead of thousands against the SQL
-  Server Express ceiling. The server keeps `enforcement_corrections` for 7 days (only the last day is read; each one's history stays
+  setting the agent keeps putting back is the hold working); the alert is major and closes when the category is next corrected, never
+  by a correction older than the failure that opened it. 0055 replaces the repeated-correction alert 0054 added, closing any open under
+  the old meaning, and leaves 0054 unchanged. Each check decides **one outcome per category**, the worst of its standards (one
+  kept-disabled service failing is never hidden by another put back). A standard found held while its last record is a failure is
+  recorded as corrected, however it came back. A state that cannot be told yet (a stop still pending, USB suspend unreadable after the
+  write) records nothing, so nothing claims a standard is held that was not read as held; a stop pending past 2 minutes is a failure.
+  The broker puts a drifted standard back on every 30-second check, but the journal repeats **the same outcome for a category at most
+  once an hour**, while a change between corrected and failed is recorded at once, so the alert always follows the latest outcome and a
+  steady fight costs one row an hour per category. The server keeps `enforcement_corrections` for 7 days (only the last day is read; each one's history stays
   in events) and the nightly retention run prunes it in audited batches. Read-only cabinets stay silent: nothing is put back or
   reported there.
 

@@ -44,50 +44,75 @@ public sealed class EnforcementWatcher(
         if (readOnlyNow) return;
 
         DateTimeOffset now = clock.GetUtcNow();
-        foreach (string name in held.KeepDisabled)
-            Correct("services.disabled", revision, now, () => EnsureDisabled(name), name);
-        if (held.Firewall is { } want)
-            Correct("firewall.policy", revision, now, () => EnsureFirewall(want), null);
-        if (held.UsbSuspendOff is { } off)
-            Correct("usb.suspendOff", revision, now, () => EnsureUsb(off), null);
+        // A category the policy no longer holds has nothing out of policy, so a failure recorded under an earlier revision closes.
+        Record("services.disabled", revision, now, Worst(held.KeepDisabled.Select(name => Run("services.disabled", name, () => EnsureDisabled(name, now)))));
+        Record("firewall.policy", revision, now, held.Firewall is { } want ? Run("firewall.policy", null, () => EnsureFirewall(want)) : Outcome.Held);
+        Record("usb.suspendOff", revision, now, held.UsbSuspendOff is { } off ? Run("usb.suspendOff", null, () => EnsureUsb(off)) : Outcome.Held);
     }
 
-    /// <summary>What one category's put-back did: nothing had drifted, it was put back and reads back right, or it could not be.</summary>
-    private enum Outcome { Nothing, Corrected, Failed }
-
     /// <summary>
-    /// Runs one category's put-back and records what happened: a correction when it changed something that reads back right, a failure
-    /// when Windows refused it or it still reads back wrong (a group policy that wins, for example). One category failing never stops the rest.
+    /// What one standard's check found, worst last: it was already as the policy says; it was put back and reads back right; it cannot be
+    /// told yet (unreadable, or a stop still finishing); or it could not be put back.
     /// </summary>
-    private void Correct(string category, string revision, DateTimeOffset now, Func<Outcome> act, string? detail)
+    private enum Outcome { Held, Corrected, Unknown, Failed }
+
+    /// <summary>A category's outcome from its standards' (one per kept-disabled service): the worst of them, so one service still out of policy is never hidden by another put back.</summary>
+    private static Outcome Worst(IEnumerable<Outcome> outcomes) => outcomes.Aggregate(Outcome.Held, (a, o) => o > a ? o : a);
+
+    /// <summary>How long a stop may stay pending before the service counts as not held.</summary>
+    public static readonly TimeSpan StopGrace = TimeSpan.FromMinutes(2);
+
+    /// <summary>Services whose stop was still pending, and since when; only <see cref="Tick"/> touches it, and ticks never overlap.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _stopPending = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Runs one standard's put-back. Windows refusing it, or any other error, is a failure; one standard failing never stops the rest.</summary>
+    private Outcome Run(string category, string? detail, Func<Outcome> act)
     {
-        Outcome outcome;
+        string what = detail is null ? category : $"{category} ({detail})";
         try
         {
-            outcome = act();
-            if (outcome == Outcome.Failed)
-                log($"Enforcement {category}{(detail is null ? "" : $" ({detail})")}: put back, but it still reads back wrong; will try again.");
+            Outcome outcome = act();
+            if (outcome == Outcome.Failed) log($"Enforcement {what}: put back, but it still reads back wrong; will try again.");
+            return outcome;
         }
         catch (ServiceControlException e)
         {
-            log($"Enforcement {category}{(detail is null ? "" : $" ({detail})")}: Windows refused the change (error {e.Code}); will try again.");
-            outcome = Outcome.Failed;
+            log($"Enforcement {what}: Windows refused the change (error {e.Code}); will try again.");
+            return Outcome.Failed;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            log($"Enforcement {category}: {e.GetType().Name}: {OperationRunner.Truncate(e.Message)}");
-            outcome = Outcome.Failed;
+            log($"Enforcement {what}: {e.GetType().Name}: {OperationRunner.Truncate(e.Message)}");
+            return Outcome.Failed;
         }
-        if (outcome != Outcome.Nothing) journal.Append(category, revision, now, failed: outcome == Outcome.Failed);
     }
 
-    /// <summary>Keeps a service disabled: its start type set to Disabled and, if it is running, stopped. The refused list is never touched.</summary>
-    private Outcome EnsureDisabled(string name)
+    /// <summary>
+    /// Records a category's outcome once per tick. A correction or failure is recorded as such; a standard found held while its latest
+    /// record is a failure is recorded as corrected, so the alert closes however it came back into policy. Unknown records nothing, so it
+    /// never claims a standard is held.
+    /// </summary>
+    private void Record(string category, string revision, DateTimeOffset now, Outcome outcome)
     {
-        if (ServiceRules.IsRefused(name)) return Outcome.Nothing;
+        switch (outcome)
+        {
+            case Outcome.Failed: journal.Append(category, revision, now, failed: true); break;
+            case Outcome.Corrected: journal.Append(category, revision, now); break;
+            case Outcome.Held when journal.LastFailed(category): journal.Append(category, revision, now); break;
+        }
+    }
+
+    /// <summary>
+    /// Keeps a service disabled: its start type set to Disabled and, if it is running, stopped. The refused list is never touched, and a
+    /// service that is not installed has nothing to hold. A stop still pending is looked at again on later ticks, and counts as not held
+    /// once it has been pending for <see cref="StopGrace"/>.
+    /// </summary>
+    private Outcome EnsureDisabled(string name, DateTimeOffset now)
+    {
+        if (ServiceRules.IsRefused(name)) return Outcome.Held;
         string? key = services.KeyName(name);
-        if (key is null || ServiceRules.IsRefused(key)) return Outcome.Nothing;
-        if (services.Query(key) is not { } facts) return Outcome.Nothing;
+        if (key is null || ServiceRules.IsRefused(key)) return Outcome.Held;
+        if (services.Query(key) is not { } facts) return Outcome.Held;
         bool acted = false;
         if (facts.StartType != ServiceStartType.Disabled)
         {
@@ -101,10 +126,21 @@ public sealed class EnforcementWatcher(
             acted = true;
             log($"Enforcement: stopped {name} to keep it disabled.");
         }
-        if (!acted) return Outcome.Nothing;
-        // A stop can still be finishing; anything else (running again, or not disabled) means the put-back did not hold.
-        return services.Query(key) is { StartType: ServiceStartType.Disabled, State: ServiceState.Stopped or ServiceState.StopPending }
-            ? Outcome.Corrected : Outcome.Failed;
+        if ((acted ? services.Query(key) : facts) is not { StartType: ServiceStartType.Disabled, State: var state }) return Outcome.Failed;
+        switch (state)
+        {
+            case ServiceState.Stopped:
+                // A stop that was pending and has now finished is the put-back holding.
+                return _stopPending.Remove(key) || acted ? Outcome.Corrected : Outcome.Held;
+            case ServiceState.StopPending:
+                if (!_stopPending.TryGetValue(key, out DateTimeOffset since)) _stopPending[key] = since = now;
+                if (now - since < StopGrace) return Outcome.Unknown;
+                log($"Enforcement: {name} has been stopping for {(int)(now - since).TotalSeconds} s.");
+                return Outcome.Failed;
+            default:
+                _stopPending.Remove(key);
+                return Outcome.Failed;
+        }
     }
 
     /// <summary>Sets each firewall profile on or off as the policy says, keeping its default actions. One correction covers the whole change.</summary>
@@ -121,17 +157,20 @@ public sealed class EnforcementWatcher(
                 log($"Enforcement: turned the {p.Profile} firewall profile {(wanted ? "on" : "off")}.");
             }
         }
-        if (!acted) return Outcome.Nothing;
+        if (!acted) return Outcome.Held;
         return firewall.Read().Profiles.All(p => p.Enabled == want.For(p.Profile)) ? Outcome.Corrected : Outcome.Failed;
     }
 
-    /// <summary>Forces USB selective suspend off or on. It acts only when the current state can be read and differs, so an unreadable setting never thrashes.</summary>
+    /// <summary>
+    /// Forces USB selective suspend off or on. It acts only when the current state can be read and differs, so an unreadable setting never
+    /// thrashes; unreadable before or after the write is unknown, never reported as held.
+    /// </summary>
     private Outcome EnsureUsb(bool off)
     {
-        if (usb.SuspendOff() is not { } current || current == off) return Outcome.Nothing;
+        if (usb.SuspendOff() is not { } current) return Outcome.Unknown;
+        if (current == off) return Outcome.Held;
         usb.SetSuspendOff(off);
         log($"Enforcement: set USB selective suspend {(off ? "off" : "on")}.");
-        // Unreadable after the write is not called a failure: it was readable a moment ago, and the next check looks again.
-        return usb.SuspendOff() == !off ? Outcome.Failed : Outcome.Corrected;
+        return usb.SuspendOff() switch { { } now when now == off => Outcome.Corrected, null => Outcome.Unknown, _ => Outcome.Failed };
     }
 }
