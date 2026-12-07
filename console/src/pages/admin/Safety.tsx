@@ -89,7 +89,7 @@ const KIND: Record<string, string> = {
   write_volume: "Unusual write volume", failed_logins: "Repeated failed sign-ins", failed_step_ups: "Repeated failed confirmations", new_location: "Sign-in from a new network", new_device: "Sign-in from a new device",
   audit_chain: "Audit chain break", agent_self_check: "Agent self-check failed", package_refused: "Package refused", signature_failure: "Signature failure",
   certificate: "Revoked or unknown certificate",
-  ops_database: "Database size", ops_disk: "Low disk space", ops_backup: "Backup", ops_errors: "Server errors", ops_shed: "Agents turned away", ops_migration: "Migration failed", ops_ca: "Certificate authority expiry",
+  ops_database: "Database size", ops_disk: "Low disk space", ops_backup: "Backup", ops_backup_copy: "Off-server backup copy", ops_job: "Scheduled job late", ops_errors: "Server errors", ops_shed: "Agents turned away", ops_migration: "Migration failed", ops_ca: "Certificate authority expiry",
 };
 
 export function SecurityAlerts() {

@@ -7,6 +7,7 @@ import { audit, lock, transaction, type Pool, type Queryable } from "../db/db.js
 import { parseDailyTime, nextRunAt } from "./maintenance.js";
 import type { ErrorTrendQuery } from "../contracts.js";
 import { openRisingPatterns } from "./fleet-patterns.js";
+import { runJobSteps } from "./job-runs.js";
 
 export const TREND_DAYS = 30;
 const KEEP_DAYS = 35;
@@ -121,7 +122,9 @@ export function scheduleTroubleshootingJobs(pool: Pool, log: (message: string) =
   const at = { hour: (base.hour + (base.minute + 20 >= 60 ? 1 : 0)) % 24, minute: (base.minute + 20) % 60 };
   let timer: NodeJS.Timeout | null = null;
   const plan = () => {
-    timer = setTimeout(() => { void allowed().catch(() => false).then(ok => ok ? runErrorTrends(pool) : undefined).catch(() => log("Error trends failed to run.")).finally(plan); }, Math.max(1_000, nextRunAt(at).getTime() - Date.now()));
+    timer = setTimeout(() => {
+      void allowed().catch(() => false).then(ok => ok ? runJobSteps(pool, "error-trends", [["error trends", () => runErrorTrends(pool)]], log) : undefined).finally(plan);
+    }, Math.max(1_000, nextRunAt(at).getTime() - Date.now()));
     timer.unref();
   };
   plan();

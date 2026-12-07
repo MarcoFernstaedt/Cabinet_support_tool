@@ -129,6 +129,7 @@ The `migrate` service runs before the server starts and applies only new migrati
 - `BACKUP DATABASE` inside the SQL Server container (with checksums; compression on Developer, Standard and Enterprise, never Express), then `RESTORE VERIFYONLY`;
 - the backup is encrypted with the key in `/root/.cabinet-backup-key` (AES-256) and every plain copy is deleted;
 - the last 14 are kept in `/var/backups/cabinet`; set `BACKUP_TARGET` (an rsync destination on another machine) in the cron line to copy each one off the server.
+- each run is recorded in the platform database (`backup_runs`): succeeded or the step that failed, and whether the copy left the server. System health raises an alert for a failed run, for no run in 36 hours, and, on a production install, for a run with no `BACKUP_TARGET`.
 
 Install or repair cron with `sudo bash deploy/install-backup-cron.sh`; non-root runs print the exact line and change nothing. The command sets PATH explicitly. backup.sh reads Compose credentials from deploy/.env, not sourced shell variables. Failures exit non-zero with one sentence naming the failed step and log (default /var/log/cabinet-backup.log). `bash deploy/backup.sh --print-plan` queries the edition without writing a backup. Schedule installation does not prove that a backup succeeded: run and verify one.
 

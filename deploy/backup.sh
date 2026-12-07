@@ -4,6 +4,8 @@
 #   2. Copy it out, encrypt it with the key in /root/.cabinet-backup-key (AES-256, gpg symmetric), delete every plain copy.
 #   3. Keep the last BACKUP_KEEP (default 14) encrypted backups in BACKUP_DIR (default /var/backups/cabinet), and copy the new one to
 #      BACKUP_TARGET with rsync when it is set (another machine: a backup on the same disk is not a backup).
+#   4. Record how the run ended in the platform database (backup_runs): succeeded or the step that failed, and whether the copy left
+#      the server. System health raises an alert from it (docs/platform/operations.md); a run that cannot record is caught by the age checks.
 # Restore: gpg --decrypt <file> > cabinet.bak, then follow deploy/README.md "Restore".
 set -euo pipefail
 LOG="${BACKUP_LOG:-/var/log/cabinet-backup.log}"
@@ -16,10 +18,22 @@ case "${1:-}" in
   *) step="unknown argument"; false ;;
 esac
 exec 3>&1 4>&2
-trap 'printf "Backup failed: %s; log: %s\n" "$step" "$LOG" >&4' ERR
+off_box=not_made
+recording=false
+# The values are this script's own fixed words; the statement reaches sqlcmd as one argument, never through a shell.
+record() {
+  $recording || return 0
+  local outcome="$1" failed="NULL"
+  [[ "$outcome" == failed ]] && failed="N'${step//\'/\'\'}'"
+  "${COMPOSE[@]}" exec -T mssql sh -c '/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -d cabinet -Q "$1"' sh \
+    "SET NOCOUNT ON; INSERT INTO backup_runs (outcome, failed_step, off_box) VALUES ('$outcome', $failed, '$off_box'); DELETE FROM backup_runs WHERE finished_at < DATEADD(day, -90, SYSUTCDATETIME());" \
+    || echo "Recording the backup run in the platform database failed."
+}
+trap 'printf "Backup failed: %s; log: %s\n" "$step" "$LOG" >&4; record failed' ERR
 exec >>"$LOG" 2>&1
 cd "$(dirname "$0")"
 COMPOSE=(docker compose -f "$PWD/compose.yaml" --env-file "$PWD/.env")
+$plan || recording=true
 KEY=/root/.cabinet-backup-key
 DIR="${BACKUP_DIR:-/var/backups/cabinet}"
 KEEP="${BACKUP_KEEP:-14}"
@@ -58,7 +72,14 @@ plain="$(mktemp "$DIR/.plain.XXXXXX")"
 out="$DIR/cabinet-$stamp.bak.gpg"
 gpg --batch --yes --quiet --symmetric --cipher-algo AES256 --passphrase-file "$KEY" --output "$out" "$plain"
 chmod 600 "$out"
-step="retaining and copying encrypted backup"
+step="retaining encrypted backups"
 ls -1t "$DIR"/cabinet-*.bak.gpg | tail -n +$((KEEP + 1)) | xargs -r rm -f
-if [[ -n "${BACKUP_TARGET:-}" ]]; then rsync -a "$out" "$BACKUP_TARGET/"; fi
+off_box=not_set
+if [[ -n "${BACKUP_TARGET:-}" ]]; then
+  step="copying to BACKUP_TARGET"
+  off_box=not_made
+  rsync -a "$out" "$BACKUP_TARGET/"
+  off_box=copied
+fi
+record succeeded
 echo "Backup written: $out" >&3
