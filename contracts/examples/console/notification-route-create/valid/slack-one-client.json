@@ -1,0 +1,10 @@
+{
+  "name": "Harbour Health on-call",
+  "kind": "slack",
+  "url": "https://hooks.slack.com/services/T000/B000/XXXX",
+  "clientId": "6f1c2b9a-4a7e-4c1d-9b3f-2a5e8d7c6b10",
+  "cabinetAlerts": true,
+  "digest": false,
+  "systemHealth": false,
+  "stepUpToken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

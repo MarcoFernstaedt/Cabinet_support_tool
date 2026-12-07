@@ -1,7 +1,7 @@
 // System health (docs/platform/operations.md): what the host admin needs to know that the platform is healthy, read from SQL Server's own
 // catalog views and the platform's tables. Nothing here reads the cabinet application's database or any cabinet's content. The checks
 // raise operations alerts through the security alert mechanism (one open alert per kind), and clear the state-based ones when the
-// condition is gone. No notification leaves the server: the alerts show in the console, and /health is for an external uptime check.
+// condition is gone. The alerts show in the console, go to the routes marked for System health (notify.ts), and /health is for an external uptime check.
 import { X509Certificate } from "node:crypto";
 import { transaction, type Pool, type Queryable } from "../db/db.js";
 import { OFFLINE_AFTER_MS } from "./cabinets.js";
@@ -73,7 +73,7 @@ export function certificateExpiry(pem: string | undefined, now = Date.now()): { 
 
 export interface CounterRow { kind: string; code: string; last24h: number; last7d: number }
 
-export const OPS_ALERT_KINDS = ["ops_database", "ops_disk", "ops_backup", "ops_backup_copy", "ops_job", "ops_errors", "ops_shed", "ops_migration", "ops_ca", "audit_chain", "certificate"] as const;
+export const OPS_ALERT_KINDS = ["ops_database", "ops_disk", "ops_backup", "ops_backup_copy", "ops_job", "ops_notify", "ops_errors", "ops_shed", "ops_migration", "ops_ca", "audit_chain", "certificate"] as const;
 
 export interface HealthOptions { caCertificatePem?: string | undefined; limitBytes?: number | null | undefined; now?: Date; jobsStartedAt?: number }
 

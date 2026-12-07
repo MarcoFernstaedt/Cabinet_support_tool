@@ -1,0 +1,9 @@
+{
+  "name": "No token",
+  "kind": "generic",
+  "url": "https://alerts.example.com/hook",
+  "clientId": null,
+  "cabinetAlerts": true,
+  "digest": false,
+  "systemHealth": false
+}

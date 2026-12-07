@@ -1393,3 +1393,24 @@ Built as the plan says, with these points the plan left open, each taken as the 
   address was last reported, not the last moment it was there. The title says "last reported".
 - **The runbook.** No "Drawer not responding" runbook existed; this PR adds it as a built-in runbook for the new issue.
 
+
+## Alert notifications (plan PR 7, 2026-12-07, decided, two defaults open)
+
+Built as the plan says, with these points the plan left open, each taken as the safer reading and recorded in decision-log D195:
+
+- **"The operators' route" is any route that asks for System health alerts**, and only a route for every client may: a client's route
+  receives that client's cabinets and nothing about the server.
+- **"Routing by severity"** is the two choices the plan names: major alerts opened and closed, and a daily digest of minor alerts.
+- **Grouping is by site within one scan** (every 30 seconds): the major alerts a site opens in the same scan are one message, at most
+  20 lines with the rest counted, and the same for those that close.
+- **Messages carry the alert's title**, never its detail: a title is written by the server from fixed words and names, while detail
+  can hold text a cabinet sent.
+
+Open, with the default built:
+
+- **Private webhook addresses are refused.** Every address a route's host resolves to must be public, so a receiver inside the
+  operator's own network (an on-premises chat server, a relay on 10.x) cannot be used. This keeps a route from reaching the server's
+  own network or the cloud metadata address. Suggested: keep it, and if an on-premises receiver is needed, add an allowed list of
+  internal hosts set at install time, not from the console.
+- **The digest goes out after 07:00 UTC.** One fixed time for every route, chosen so it lands in the European morning. Suggested:
+  per-route time zone when the settings table (PRs 29 to 30) takes routes over.

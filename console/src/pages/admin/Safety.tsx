@@ -1,6 +1,7 @@
 // Fleet safety (pause writes fleet-wide or per client; people paused by their limit), security
 // alerts, and platform settings — docs/spec/06-console-spec.md "Admin screens".
 import { DemoMode } from "./DemoMode";
+import { NotificationRoutes } from "./NotificationRoutes";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useSecurityNews } from "../../lib/commands";
@@ -89,7 +90,7 @@ const KIND: Record<string, string> = {
   write_volume: "Unusual write volume", failed_logins: "Repeated failed sign-ins", failed_step_ups: "Repeated failed confirmations", new_location: "Sign-in from a new network", new_device: "Sign-in from a new device",
   audit_chain: "Audit chain break", agent_self_check: "Agent self-check failed", package_refused: "Package refused", signature_failure: "Signature failure",
   certificate: "Revoked or unknown certificate",
-  ops_database: "Database size", ops_disk: "Low disk space", ops_backup: "Backup", ops_backup_copy: "Off-server backup copy", ops_job: "Scheduled job late", ops_errors: "Server errors", ops_shed: "Agents turned away", ops_migration: "Migration failed", ops_ca: "Certificate authority expiry",
+  ops_database: "Database size", ops_disk: "Low disk space", ops_backup: "Backup", ops_backup_copy: "Off-server backup copy", ops_job: "Scheduled job late", ops_notify: "Notifications failing", ops_errors: "Server errors", ops_shed: "Agents turned away", ops_migration: "Migration failed", ops_ca: "Certificate authority expiry",
 };
 
 export function SecurityAlerts() {
@@ -220,6 +221,7 @@ export function PlatformSettings() {
         </section>
         <button className="btn primary" type="submit" disabled={Object.keys(changes()).length === 0}>Save settings</button>
       </form>
+      <NotificationRoutes />
       <DemoMode />
       {step.dialog}
     </div>

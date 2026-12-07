@@ -36,7 +36,8 @@ import { checkQuietLoops } from "./services/crashes.js";
 import { sweepCrashIncidents } from "./services/crash-incidents.js";
 import { sweepHealth } from "./services/cabinet-health.js";
 import { leased, takeLease } from "./services/job-lease.js";
-import { settleJobSteps } from "./services/job-runs.js";
+import { runJobSteps, settleJobSteps } from "./services/job-runs.js";
+import { deliverDue, pruneDeliveries, scanAlerts } from "./services/notify.js";
 import { scheduleFleetRecovery } from "./services/fleet-jobs.js";
 import { startDueReapplies } from "./services/replacement-reapply.js";
 import { SshTransport } from "./services/ssh-transport.js";
@@ -187,13 +188,23 @@ if (runsJobs) {
     [step("replacement re-apply", startDueReapplies(jobs, undefined, message => logError(message)))], logError));
   const reapplyJob = setInterval(() => { void reapply().catch(failed("replacement re-apply")); }, 15_000);
 
+  // Alert notifications (D195): new and closed alerts become webhook deliveries, sent with retries. Routes are sealed with the
+  // console's key, so a server without the console has none to send.
+  const notifySecrets = config.console ? new SecretBox(config.console.secretKey) : null;
+  const notify = leased(jobs, "jobs.notify", 90_000, () => runJobSteps(jobs, "notify", [
+    ["alert scan", () => scanAlerts(jobs)],
+    ["webhook deliveries", () => notifySecrets ? deliverDue(jobs, notifySecrets, { origin: config.console?.origin ?? null }) : Promise.resolve(0)],
+    ["pruning old deliveries", () => pruneDeliveries(jobs)],
+  ], logError));
+  const notifyJob = setInterval(() => { void notify().catch(failed("notifications")); }, 30_000);
+
   // The daily audit chain check (a break raises a security alert) and retention.
   const stopDaily = scheduleDailyJobs(jobs, message => logError(message), { at: config.maintenanceAt,
     runIf: job => takeLease(jobs, `jobs.${job}`, job === "daily" ? 6 * 3_600_000 : 2 * 3_600_000) });
   // Database size, free disk, backup age and CA expiry: one open operations alert per kind, shown in the console (no outbound notification).
   const stopOpsChecks = scheduleOpsChecks(jobs, message => logError(message), { caCertificatePem: key.certificatePem, production: config.agentSetup.production === true }, 600_000, lease("jobs.ops-checks", 1_500_000));
   const stopTrends = scheduleTroubleshootingJobs(jobs, message => logError(message), { at: config.maintenanceAt, runIf: lease("jobs.error-trends", 6 * 3_600_000) });
-  stopServices = () => { clearInterval(offlineJob); clearInterval(reapplyJob); stopFleetRecovery(); demo.stop(); stopDaily(); stopOpsChecks(); stopTrends(); };
+  stopServices = () => { clearInterval(offlineJob); clearInterval(reapplyJob); clearInterval(notifyJob); stopFleetRecovery(); demo.stop(); stopDaily(); stopOpsChecks(); stopTrends(); };
 }
 
 // On shutdown every held poll is answered with a reconnectAfterMs spread over a minute, so the restart does not bring every

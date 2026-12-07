@@ -6,6 +6,102 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D196. Five tests that failed on timing, not on what they check, now wait for the event they depend on (2026-12-07)
+
+**Decision.** Plan PR 8. Each fix makes a test wait for what it depends on instead of a count or a fixed time:
+- *The welcome tour* (`console-welcome-tour-e2e`) reset `tour_completed` before the second tour's save had landed: the save made by
+  step 2's Finish arrived after the reset and undid it, so step 3's welcome card never opened. The wait before the reset checked
+  `tour_completed`, which was already true from step 1, so it never waited. The tour's Finish now waits for the
+  `/api/auth/tour-complete` response, and the polling loop is gone.
+- *A repeated command* (`ConnectionLoopTests`, the repeat answered from the store) was offered again on the fourth poll. When the first
+  result's post took longer than three polls, the repeat arrived while the result was still being sent; the agent rightly only
+  acknowledged it, and the test waited for a second post that never came. The fake server now offers it again once the first result
+  has been delivered, until the repeat is answered.
+- *Network look gap* (`ConfigMonitorTests`) sent ten changes 20 ms apart and expected them all inside the 800 ms gap. On a stalled
+  runner the ten waits stretched past the gap, a change landed after the second look, and a third look followed. The changes are now
+  sent for 300 ms of wall time, well inside the gap, however long each wait takes.
+- *Long poll wake-up* (`agent-api`) asserted that the poll answered within 1.4 s of the command being issued, against a 1.5 s poll, so
+  a slow `issueCommand` made a notification look like a timeout. The test now runs its own API with a 60 s poll, so only a wake-up
+  can answer inside 20 s.
+- *The demo test's waits* (`demo.test.ts`) had a 10 s limit for the simulator to answer and the drift to clear (20 s for some). The
+  limit is 60 s; each wait still returns as soon as its condition holds.
+
+**Why.** Every later PR pays for a flake in reruns and review time. The failures fixed here are the ones in the failed CI runs of the
+last four days (the 60 most recent failed runs, from 2026-12-04): the welcome tour three times, the repeat once, the network gap once
+(on #395), the long poll once, and the demo test's drift wait once ("timed out waiting for the drift to clear" after 10.75 s, 2026-12-04).
+
+**Considered.**
+- *Longer limits for the agent tests.* Rejected: a longer wait does not help when the condition can never come (the repeat), and the
+  gap test's failure was a third look, not a slow one.
+- *Retrying failed tests in CI.* Rejected: it hides real failures and doubles the cost of a red run.
+- *#291, the guided demo's start.* It failed in every run of 2026-12-04 and 05, and in none since. Turning the demo on took 19.9 s and
+  15.7 s here with the suite running beside it (load 4 to 5), against the 90 s limit (`DEMO_ON_LIMIT_MS`). The welcome tour's failure
+  was the one #291 still described; whether #291 can close is the owner's call.
+- *Sign-in contention* (`ConsoleHarness.account`, recorded in November). It appears in none of those 60 runs, so there is nothing
+  here to fix from evidence; PR 9's ten green runs in a row is the test of it.
+
+**Costs.** None at run time: each change waits on an event that comes. The demo test can now take up to 60 s to fail where it took 10.
+
+**Proven.**
+- *The repeat*, measured here: with the first result's post held for 4 s, the old test timed out waiting for the repeat (15 s) and the
+  new one passed in 4 s; held for 400 ms and 1.5 s, both passed, since empty polls come a second apart.
+- *The network gap*, worked out, not reproduced: ten 100 ms waits and a 1 s final wait still passed the old test here, because the
+  look's settle runs after the last change. The new test sends no change after 300 ms, so a third look needs a single 20 ms wait to
+  stretch past 500 ms.
+- *The welcome tour*, worked out from the order of requests: the removed loop could not wait, since the value was already true.
+- The changed tests pass: agent Core tests (the two classes, six runs in a row alongside the full server suite), `agent-api`,
+  `demo` and `console-welcome-tour-e2e` (42 tests, 42 pass).
+
+## D195. Alerts reach Teams, Slack or any endpoint through signed webhooks, grouped by site, retried, and a failing route is itself an alert (2026-12-07)
+
+**Decision.** Plan PR 7. An Admin adds notification routes on Admin -> Settings (`console/src/pages/admin/NotificationRoutes.tsx`): a
+name, a kind (Teams, Slack or any endpoint), an https address, an optional client, and any of three things to receive: major alerts
+opened and closed, a daily digest of minor alerts, and System health alerts (only on a route for every client). A notify job
+(`server/src/services/notify.ts`), every 30 seconds under the `jobs.notify` lease, reads the alerts opened and closed up to 30 seconds
+earlier, queues one message per site per route for each scan, a digest after 07:00 UTC, and the System health alerts opened and closed,
+then sends what is due. Every body is signed: `X-Mashura-Timestamp` and `X-Mashura-Signature: v1=<hex HMAC-SHA256 of "timestamp.body">`,
+with a per-route key shown once. A failed send is retried after 1, 2, 4 ... minutes (at most an hour apart), eight attempts in all.
+Three failures in a row, or a message given up, raise `ops_notify` for the route; the next success closes it. Adding and removing a
+route need a step-up code bound to the request, address included (`notify.route_create`, `notify.route_remove`). The notify job joins
+`job_runs`, so a stopped notifier is a late job (D194). `docs/platform/notifications.md` is the reference.
+
+**Why.** An alert was seen only by someone with the console open. After PR 6 the server's own failures became alerts; this makes them,
+and the fleet's, reach a channel.
+
+**Considered.**
+- *Email.* Rejected: decision 6 of 2026-11-30 stands (no email); every chat tool takes a webhook.
+- *One message per alert.* Rejected: a site going dark is a dozen alerts at once. One message per site per scan, cut at 20 lines with
+  the rest counted, keeps a burst readable and under Teams' and Slack's size limits.
+- *Sending from inside `raiseSecurityAlert`.* Rejected: it would put a network call inside the caller's transaction and lose the message
+  when the transaction rolls back. The scan reads committed alerts only, 30 seconds behind, so a transaction still open is read next time.
+- *Following redirects.* Rejected: a redirect could take a delivery to an address the checks never saw.
+- *Allowing private addresses.* Rejected by default (09-open-decisions, alert notifications): the server would otherwise post to its own
+  network or the cloud metadata address on an Admin's say. Each resolved address is checked when a route is added and before every
+  delivery, so a host that later resolves inside is refused (`refused_address`) rather than reached.
+- *The alert's detail in the message.* Rejected: detail can hold text a cabinet sent. Messages carry the title, which the server writes.
+
+**Costs.** Four reads every 30 seconds over a 30-second window: cabinet alerts opened and closed, on two new indexes of `alerts`
+(`created_at`, and `resolved_at` where set), and System health alerts opened and closed, from `security_alerts`, which stays small. The
+digest and the grouping are by UTC day and by scan, so a burst split across two scans is two messages. An address is stored sealed with
+`CONSOLE_SECRET_KEY`; a server started without it queues messages but sends none, and its notify job still records success, because
+there is nothing it can deliver. A DNS answer can change between the check and the connection (a rebinding window of one lookup);
+`fetch` resolves again, and closing that needs a custom dispatcher, which is a dependency the plan rules out.
+
+**Proven.** `server/test/alert-notifications.test.ts`:
+- the address rules refuse http, IP literals, user info, `.local` and `.internal` names, and every private, loopback, link-local,
+  carrier-grade NAT and multicast address, IPv4 and IPv6, including IPv4-mapped forms;
+- the API stores the address sealed, never returns or audits it, refuses a step-up code issued for another address, refuses Tier 2,
+  and refuses a duplicate name;
+- the scan groups by site, filters by client, skips demo cabinets, waits out the 30-second lag, and cuts a 24-cabinet site to 20 lines
+  and "and 4 more";
+- the digest counts by title, goes once a day, and not at all on a day with nothing;
+- each kind's body, with hostile alert text (`<!channel>`, markup, quotes), renders as plain text, and the signature verifies;
+- failures back off, raise `ops_notify` at the third, give up at the eighth, and a success closes the alert; a route whose host now
+  resolves to a private address is refused without a connection;
+- removing a route gives up its waiting messages and closes its alert; old deliveries are pruned after 30 days.
+
+---
+
 ## D194. Each scheduled job and each nightly backup records how it ended, and System health alerts on a late job or a missing off-server copy (2026-12-07)
 
 **Decision.** Plan PR 6. Each scheduled job (the minute job, replacement re-apply, operations checks, the hourly and nightly jobs, error

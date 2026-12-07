@@ -101,7 +101,7 @@ Out of scope:
 - General file transfer, EXE installers and scripts. Files reach a cabinet only as signed packages from the approved software library.
 - The Windows Security event log.
 - Bulk changes across many cabinets at once, other than signed agent upgrades.
-- External notifications. No SMS, email or Slack; alerts stay inside the console.
+- SMS and email. Alerts leave the platform only as signed webhooks to the notification routes an Admin adds ([notifications.md](../platform/notifications.md)).
 
 ## Design principle
 

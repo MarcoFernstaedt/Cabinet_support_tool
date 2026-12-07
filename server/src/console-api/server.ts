@@ -12,6 +12,7 @@ import { loadSession, policyFrom, COOKIE, type SessionPolicy, type SessionUser }
 import { clearCookie, readCookie, setCookie } from "../auth/cookies.js";
 import { SettingsCache } from "../services/settings.js";
 import type { SecretBox } from "../auth/secrets.js";
+import type { Resolve } from "../services/notify.js";
 import type { IssuingKey } from "../pki/x509.js";
 import { Refused } from "../services/errors.js";
 import { ROLE_RANK, type Role } from "../services/console-commands.js";
@@ -55,6 +56,8 @@ export interface ConsoleApiOptions {
   sessionLifecycle?: SessionLifecycle;
   pool: Pool;
   secrets: SecretBox;
+  /** How a webhook host is resolved when a route is added (notify.ts); tests pass their own. */
+  resolveWebhookHost?: Resolve;
   issuingKey: IssuingKey;
   /** The console's exact origin, e.g. https://diagnostics.example.com. State-changing requests must carry it. */
   origin: string;

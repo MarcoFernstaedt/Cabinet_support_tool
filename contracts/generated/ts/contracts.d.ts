@@ -1996,6 +1996,41 @@ export type NetworkDiagnosisStart =
     };
 
 /**
+ * Adds an alert notification route: a webhook address and what it receives (docs/platform/notifications.md). Admin only, with a step-up token bound to the whole request.
+ */
+export interface NotificationRouteCreate {
+  name: string;
+  /**
+   * teams: a Microsoft Teams Workflows webhook; slack: a Slack incoming webhook; generic: any endpoint, sent the platform's own JSON.
+   */
+  kind: "teams" | "slack" | "generic";
+  /**
+   * The webhook address. https only, a public host name, no user or password; the server also refuses a host that resolves to a private address.
+   */
+  url: string;
+  /**
+   * Only this client's cabinet alerts; null for every client.
+   */
+  clientId: string | null;
+  /**
+   * One message per new major alert, and one when it closes, grouped by site.
+   */
+  cabinetAlerts: boolean;
+  /**
+   * A daily digest of the minor alerts.
+   */
+  digest: boolean;
+  /**
+   * System health alerts (backup, jobs, database size, certificates, failing routes). Only on a route for every client.
+   */
+  systemHealth: boolean;
+  /**
+   * A one-time step-up token bound to this exact request.
+   */
+  stepUpToken: string;
+}
+
+/**
  * The fleet's open incident records for triage, from the query string: an optional client, and how many of the most recently changed to list (1 to 200, 100 when left out).
  */
 export interface OpenIncidentsQuery {
@@ -2876,7 +2911,9 @@ export interface StepUpRequest {
     | "permission.revoke"
     | "action.decide"
     | "action.retire"
-    | "action.run";
+    | "action.run"
+    | "notify.route_create"
+    | "notify.route_remove";
   /**
    * The ID the action applies to, or 'fleet'.
    */

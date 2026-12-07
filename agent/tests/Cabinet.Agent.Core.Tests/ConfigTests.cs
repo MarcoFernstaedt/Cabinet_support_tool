@@ -623,7 +623,7 @@ public class ConfigMonitorTests
         await Until(() => Volatile.Read(ref n.Looks) == 1);
         var first = DateTime.UtcNow;
         // A change right after the look waits for the gap; more changes meanwhile are the same one look.
-        for (int i = 0; i < 10; i++) { n.Host.NetworkChanged(); await Task.Delay(20); }
+        while (DateTime.UtcNow - first < TimeSpan.FromMilliseconds(300)) { n.Host.NetworkChanged(); await Task.Delay(20); }
         await Until(() => Volatile.Read(ref n.Looks) == 2);
         Assert.True(DateTime.UtcNow - first >= TimeSpan.FromMilliseconds(750), "the second look kept the gap");
         await Task.Delay(300);
