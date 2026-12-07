@@ -6,6 +6,52 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D196. Five tests that failed on timing, not on what they check, now wait for the event they depend on (2026-12-07)
+
+**Decision.** Plan PR 8. Each fix makes a test wait for what it depends on instead of a count or a fixed time:
+- *The welcome tour* (`console-welcome-tour-e2e`) reset `tour_completed` before the second tour's save had landed: the save made by
+  step 2's Finish arrived after the reset and undid it, so step 3's welcome card never opened. The wait before the reset checked
+  `tour_completed`, which was already true from step 1, so it never waited. The tour's Finish now waits for the
+  `/api/auth/tour-complete` response, and the polling loop is gone.
+- *A repeated command* (`ConnectionLoopTests`, the repeat answered from the store) was offered again on the fourth poll. When the first
+  result's post took longer than three polls, the repeat arrived while the result was still being sent; the agent rightly only
+  acknowledged it, and the test waited for a second post that never came. The fake server now offers it again once the first result
+  has been delivered, until the repeat is answered.
+- *Network look gap* (`ConfigMonitorTests`) sent ten changes 20 ms apart and expected them all inside the 800 ms gap. On a stalled
+  runner the ten waits stretched past the gap, a change landed after the second look, and a third look followed. The changes are now
+  sent for 300 ms of wall time, well inside the gap, however long each wait takes.
+- *Long poll wake-up* (`agent-api`) asserted that the poll answered within 1.4 s of the command being issued, against a 1.5 s poll, so
+  a slow `issueCommand` made a notification look like a timeout. The test now runs its own API with a 60 s poll, so only a wake-up
+  can answer inside 20 s.
+- *The demo test's waits* (`demo.test.ts`) had a 10 s limit for the simulator to answer and the drift to clear (20 s for some). The
+  limit is 60 s; each wait still returns as soon as its condition holds.
+
+**Why.** Every later PR pays for a flake in reruns and review time. The failures fixed here are the ones in the failed CI runs of the
+last four days (the 60 most recent failed runs, from 2026-12-04): the welcome tour three times, the repeat once, the network gap once
+(on #395), the long poll once, and the demo test's drift wait once ("timed out waiting for the drift to clear" after 10.75 s, 2026-12-04).
+
+**Considered.**
+- *Longer limits for the agent tests.* Rejected: a longer wait does not help when the condition can never come (the repeat), and the
+  gap test's failure was a third look, not a slow one.
+- *Retrying failed tests in CI.* Rejected: it hides real failures and doubles the cost of a red run.
+- *#291, the guided demo's start.* It failed in every run of 2026-12-04 and 05, and in none since. Turning the demo on took 19.9 s and
+  15.7 s here with the suite running beside it (load 4 to 5), against the 90 s limit (`DEMO_ON_LIMIT_MS`). The welcome tour's failure
+  was the one #291 still described; whether #291 can close is the owner's call.
+- *Sign-in contention* (`ConsoleHarness.account`, recorded in November). It appears in none of those 60 runs, so there is nothing
+  here to fix from evidence; PR 9's ten green runs in a row is the test of it.
+
+**Costs.** None at run time: each change waits on an event that comes. The demo test can now take up to 60 s to fail where it took 10.
+
+**Proven.**
+- *The repeat*, measured here: with the first result's post held for 4 s, the old test timed out waiting for the repeat (15 s) and the
+  new one passed in 4 s; held for 400 ms and 1.5 s, both passed, since empty polls come a second apart.
+- *The network gap*, worked out, not reproduced: ten 100 ms waits and a 1 s final wait still passed the old test here, because the
+  look's settle runs after the last change. The new test sends no change after 300 ms, so a third look needs a single 20 ms wait to
+  stretch past 500 ms.
+- *The welcome tour*, worked out from the order of requests: the removed loop could not wait, since the value was already true.
+- The changed tests pass: agent Core tests (the two classes, six runs in a row alongside the full server suite), `agent-api`,
+  `demo` and `console-welcome-tour-e2e` (42 tests, 42 pass).
+
 ## D195. Alerts reach Teams, Slack or any endpoint through signed webhooks, grouped by site, retried, and a failing route is itself an alert (2026-12-07)
 
 **Decision.** Plan PR 7. An Admin adds notification routes on Admin -> Settings (`console/src/pages/admin/NotificationRoutes.tsx`): a

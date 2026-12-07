@@ -178,13 +178,21 @@ test("enrollment is rate-limited per address", async () => {
 
 test("the long poll hands over a command as soon as it is issued, and the result is stored", async () => {
   const cab = await enrolledCabinet();
-  const poll = call("GET", "/agent/v1/commands", undefined, cab);
-  await new Promise(r => setTimeout(r, 200));
-  const started = Date.now();
-  const command = await issueCommand(db.app, admin, cab.cabinetId, "system.info", {});
-  const got = await poll;
+  const waiting = await buildAgentApi({ pool: db.app, issuingKey: key, notifier, tls: await developmentServerCertificate(key, tempDir(), ["localhost"]), longPollMs: 60_000, logger: false });
+  await waiting.listen({ host: "127.0.0.1", port: 0 });
+  const saved = port;
+  port = (waiting.server.address() as { port: number }).port;
+  let command: Awaited<ReturnType<typeof issueCommand>>, got: Reply, waited: number;
+  try {
+    const poll = call("GET", "/agent/v1/commands", undefined, cab);
+    await new Promise(r => setTimeout(r, 200));
+    const started = Date.now();
+    command = await issueCommand(db.app, admin, cab.cabinetId, "system.info", {});
+    got = await poll;
+    waited = Date.now() - started;
+  } finally { port = saved; await waiting.close(); }
   assert.equal(got.status, 200);
-  assert.ok(Date.now() - started < 1400, "woken by the notification, not the timeout");
+  assert.ok(waited < 20_000, "woken by the notification, not the timeout");
   assert.equal(got.body.commands.length, 1);
   assert.equal(got.body.commands[0].commandId, command.commandId);
   assert.equal((await call("GET", "/agent/v1/commands", undefined, cab)).body.commands.length, 0, "delivered only once");
