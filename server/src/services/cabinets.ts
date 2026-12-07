@@ -1,5 +1,6 @@
 // Who is connecting, and what they report about themselves.
 import { bootFromHeartbeat } from "./crashes.js";
+import { recordVolumes } from "./disk-space.js";
 import type { Heartbeat } from "../contracts.js";
 import { audit, HOT_PATH_TIMEOUT_MS, notify, transaction, type Pool, type Queryable } from "../db/db.js";
 import { AGENT_RENEW_DAYS, issueAgentCertificate } from "../pki/issuing.js";
@@ -133,6 +134,8 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
      h.architecture ?? null, h.unsignedUpgrades === true ? 1 : 0], { timeoutMs: HOT_PATH_TIMEOUT_MS })).rows[0];
   // A boot when the uptime went back; a reboot loop is judged from the boots (crashes.ts).
   // An agent before D152 still sends its drives' SMART report here once a day; the contract accepts it and it is not kept.
+  // The drives' free space, sent about once an hour, replaces the previous reading (disk-space.ts).
+  if (r && h.health?.volumes) await recordVolumes(db, cabinetId, h.health.volumes);
   if (r) await bootFromHeartbeat(db, cabinetId, h.uptimeSeconds, { uptimeSeconds: r.prev_uptime === null ? null : Number(r.prev_uptime), at: r.prev_at });
   const scannerUsed = !(r?.scanner_used === false || r?.scanner_used === 0);
   const scanner = r ? effectiveScanner({ cabinet: parseJson<string[]>(r.ks), site: parseJson<string[]>(r.ss), client: parseJson<string[]>(r.cs), fleet: parseJson<string[]>(r.fs) }).effective : null;

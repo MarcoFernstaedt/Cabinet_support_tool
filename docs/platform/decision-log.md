@@ -6,6 +6,52 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D187. Low disk space on every drive: the agent reports its drives hourly, the server judges them against thresholds (2026-12-07)
+
+**Decision.** Plan PR 1. The agent (network service) adds each fixed drive's letter, size and free bytes to the heartbeat's
+`health.volumes` about once an hour, up to 8 drives. The server keeps the latest reading per drive in `cabinet_volumes` (migration
+0056), replaced whole by each report, and an hourly check (`checkDiskSpace` in `server/src/services/disk-space.ts`, on the hourly
+lease in `maintenance.ts`) raises one "Low disk space" alert per drive: a warning below 10% *and* below 10 GB, major below 5% *or*
+below 2 GB. An Admin sets the thresholds for the fleet, with client, site and cabinet exceptions (settings keys, resolved cabinet,
+site, client, fleet, default, as enforcement modes are). The alert closes on its own when the drive is clear. The free-space forecast
+(`disk-forecast.ts`, and `trends.ts`, which only it used) is removed, and the first check closes its open alerts, audited like any automatic close.
+
+**Why.** The owner asked for an alert on every drive, not only C:, with thresholds and no trend (2026-12-07). The approved plan
+assumed every drive already reported its free space; only the system drive's percent did, so the owner chose to have the agent
+report drives (docs/spec/09-open-decisions.md, "Low disk space on every drive"). A size floor next to the percent keeps a large data
+drive from warning at 10% with 100 GB free, and the "or" for major still catches a small drive that is nearly full.
+
+**Considered.**
+- *A new agent operation, read on demand.* Rejected: a monitor needs the reading without anyone asking, and the heartbeat already
+  carries load samples, so this adds one optional field and no operation.
+- *Keeping a history per drive.* Rejected: thresholds need only the latest reading, and the owner asked for no trend.
+- *Raising from the heartbeat itself.* Rejected: an hourly set-based pass costs a few reads for the whole fleet and keeps alert writes
+  off the heartbeat path.
+
+**Costs and limits.**
+- Up to 8 rows per cabinet, about 64,000 for 8,000 cabinets, each cabinet's set replaced once an hour: about 2 replaces a second across the fleet.
+- An agent before this change is judged on its system drive by the percent thresholds alone, from its latest load sample, until it
+  updates. Its alert closes when the updated agent first sends drives.
+- A reading older than 3 hours is not judged and its alert is left open; the offline alert covers a silent cabinet. Demo cabinets
+  are not judged.
+- An alert keeps the title it was raised with; the current free space is on the cabinet.
+
+**Proven.**
+- `server/test/disk-space-sql.test.ts` (3 tests): a forecast alert left open is closed and audited; a heartbeat's drives replace the stored set; one alert per low drive, none repeated
+  on an unchanged hour; a warning escalates to major; a recovered drive closes its own alert and leaves the other; a warning needs
+  both thresholds; an older agent's percent alert, closed once it sends drives; stale and demo cabinets left alone; thresholds
+  resolved cabinet to fleet, removal restoring the level above, every change audited; refused bodies (major above warning, fractions,
+  out of range, text, extra fields, arrays), a malformed scope id, an unknown client and a stored value gone bad; the threshold
+  edges without a database.
+- `agent/tests/Cabinet.Agent.Core.Tests/VolumeReportTests.cs` (7 tests): only ready fixed lettered drives, in order, at most 8, a
+  letter once, free never above size; sent again an hour after the server accepted them and not before; a clock set back or a failed
+  read handled.
+- Contract examples under `contracts/examples/envelopes/heartbeat/` and `contracts/examples/console/disk-thresholds/`, valid and
+  invalid (a path instead of a letter, a zero size, negative free, too many drives, an extra field; thresholds missing a field, as a
+  fraction, too high, with an extra field, empty, as text).
+
+---
+
 ## D185. Enforcement engine, agent put-back: the broker verifies an Admin-signed per-cabinet policy and holds it, even offline, and acknowledges its revision (2026-12-06)
 
 **Decision.** PR 5 adds the agent half of the §5.4 enforcement engine on top of D184's server-side foundation. The server now
