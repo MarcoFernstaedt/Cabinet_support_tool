@@ -1342,3 +1342,16 @@ one the owner decided and one a default to override before the milestone ships:
 The supported-Windows set is the uploader's declaration, not read from the package bytes: a Windows 10 and a Windows 11 build
 are identical to the loader, unlike a release's architecture, which the server reads from the programs inside the zip.
 
+## Drawer link lost (plan PR 2, 2026-12-07, decided)
+
+Built as the plan says, with these points the plan left open, each taken as the safer reading and recorded in decision-log D189:
+
+- **What counts as the link.** A connected adapter other than Wi-Fi with an address on a drawer network, as the console's drawer check
+  finds its adapter. An address on the drawer network that is not the listed one is still the link: it is misconfigured, which the
+  drawer check shows, not lost.
+- **Only a loss alerts.** The alert needs an earlier kept network report (the last 20 versions) that had the link, so a cabinet that
+  has never reported a drawer link raises nothing.
+- **"Last seen" is "last reported".** The agent sends the network only when it changes (and once a day), so the server knows when the
+  address was last reported, not the last moment it was there. The title says "last reported".
+- **The runbook.** No "Drawer not responding" runbook existed; this PR adds it as a built-in runbook for the new issue.
+

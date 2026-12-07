@@ -6,6 +6,52 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D189. Drawer link lost: a major alert when a cabinet's drawer address is gone, seen within about a minute (2026-12-07)
+
+**Decision.** Plan PR 2. After a stored configuration batch changes a cabinet's network, `checkDrawerLink`
+(`server/src/services/drawer-link.ts`) reads the network in force. When no connected adapter other than Wi-Fi has an address on one of
+the fleet's drawer networks, and one of the cabinet's earlier kept network versions had one, it raises a major "Drawer link lost" alert
+(issue `drawer_link_lost`, migration 0057) naming the adapter, the address and when that version was last reported. It closes the alert,
+audited, when the address is back. On the agent, a Windows network change starts a network-only look once the network has been quiet for
+60 seconds, at most once every 5 minutes, through the same change-only watcher as the regular 15-minute look.
+
+**Why.** The owner asked for a lost drawer link to be an alert, not something a technician finds in the drawer check. The network
+report already carries each adapter's type, connection and addresses, so the rule is plain address comparison on the server, with no new
+agent operation and no new permission.
+
+**Considered.**
+- *Alerting whenever no drawer link is present.* Rejected: a cabinet that has never had a drawer link would alert for ever. Only a
+  loss alerts.
+- *Matching only the listed address exactly.* Rejected for this alert: an adapter on the drawer network with another address is a
+  misconfigured link, which the drawer check already shows, not a lost one.
+- *A new table for the last time the address was seen.* Rejected: the kept network versions already say when the report that had it
+  was last made.
+- *Looking at the network on every change at once.* Rejected: a flapping link would upload on every flap. The 60-second settle drops a
+  brief flap, and the 5-minute gap caps a site-wide blip at one extra upload per cabinet.
+
+**Costs and limits.**
+- The time in the title is when the report with the address was last made, not the last moment it was there: the agent sends the
+  network only when it changes, and once a day.
+- Agents before this change send the network at their 15-minute look, so the alert can take up to 15 minutes there.
+- A network that keeps changing without a 60-second pause is looked at by the regular 15-minute look instead.
+- The check reads the kept network versions (at most 20) only when the network changed.
+
+**Proven.**
+- `server/test/drawer-link-sql.test.ts` (4 tests, through the real configuration ingest):
+  - a pulled cable raises one major alert naming the adapter and address, and a further change folds into it;
+  - the address back closes it, audited;
+  - a self-assigned address or Wi-Fi is not the link, and another address on the drawer network is;
+  - a cabinet that never had a link raises nothing;
+  - a second drawer address added by an Admin counts;
+  - malformed and hostile adapter values (strings for flags, numbers or objects in the address list, bad addresses, the next
+    network over, a route item, a null) are never the link.
+- `agent/tests/Cabinet.Agent.Core.Tests/ConfigTests.cs`, `ConfigMonitorTests` (2 new tests): no look without a change; changes in
+  quick succession are one look after the settle; a flap that ends before the settle queues nothing; looks keep their gap however often
+  the network changes.
+- `server/test/troubleshooting.test.ts` checks the new built-in runbook like the others.
+
+---
+
 ## D186. The plan to completion is re-ordered after five adversarial passes: 96 PRs, with hardening, notifications and a pilot track first (2026-12-07)
 
 **Decision.** `plan-to-completion.md` gets a new "Order": PR 0 (this revision) and 96 numbered PRs, each one feature. The owner's

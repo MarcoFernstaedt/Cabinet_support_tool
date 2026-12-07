@@ -556,4 +556,79 @@ public class ConfigMonitorTests
         cts.Cancel();
         try { await running; } catch (OperationCanceledException) { }
     }
+
+    private sealed class Network
+    {
+        public volatile string Address = "172.23.0.1/24";
+        public int Looks;
+        public readonly ConfigQueue Queue = new(null);
+        public readonly MonitorHost Host;
+
+        public Network(TimeSpan settle, TimeSpan gap) => Host = new MonitorHost(new MonitorSources
+        {
+            Config = _ => Task.FromResult(new ConfigSnapshotOutput { TakenAt = DateTimeOffset.UtcNow, Categories = [] }),
+            NetworkConfig = _ => { Interlocked.Increment(ref Looks); return Task.FromResult(Snapshot()); },
+        }, new MonitorSettings(null, null), new EventQueue(null), null, TimeProvider.System, _ => { },
+            new MonitorIntervals { Config = TimeSpan.FromHours(1), FirstConfigLook = TimeSpan.Zero, NetworkSettle = settle, NetworkLookGap = gap }, Queue);
+
+        private ConfigSnapshotOutput Snapshot() => new()
+        {
+            TakenAt = DateTimeOffset.UtcNow,
+            Categories = [ConfigBuilders.Make(ConfigCategory.Network, [new ConfigItem { Key = "adapter:Drawer", Values = new Dictionary<string, object?> { ["addresses"] = new List<string> { Address } } }])],
+        };
+    }
+
+    private static async Task Until(Func<bool> check) { for (var end = DateTime.UtcNow.AddSeconds(10); !check(); await Task.Delay(10)) if (DateTime.UtcNow > end) throw new TimeoutException(); }
+
+    [Fact]
+    public async Task A_network_change_is_looked_at_once_it_settles_and_queued_only_if_the_network_differs()
+    {
+        var n = new Network(TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(50));
+        using var cts = new CancellationTokenSource();
+        Task running = n.Host.RunAsync(cts.Token);
+        Assert.Equal(0, Volatile.Read(ref n.Looks)); // no change, no look
+        n.Host.NetworkChanged();
+        await Until(() => n.Queue.Count == 1);     // the starting point
+
+        // Changes in quick succession are one look, made after the network has been quiet for the settle time.
+        n.Address = "169.254.10.4/16";
+        for (int i = 0; i < 5; i++) { n.Host.NetworkChanged(); await Task.Delay(40); }
+        Assert.Equal(1, Volatile.Read(ref n.Looks));
+        await Until(() => n.Queue.Count == 2);
+        await Task.Delay(300);
+        Assert.Equal(2, Volatile.Read(ref n.Looks));
+
+        // A link that drops and comes back before it settles is seen as it ended: unchanged, so nothing is queued.
+        n.Address = "172.23.0.1/24";
+        n.Host.NetworkChanged();
+        await Until(() => n.Queue.Count == 3);
+        n.Address = "169.254.10.4/16";
+        n.Host.NetworkChanged();
+        await Task.Delay(60);
+        n.Address = "172.23.0.1/24";
+        await Until(() => Volatile.Read(ref n.Looks) == 4);
+        await Task.Delay(100);
+        Assert.Equal(3, n.Queue.Count);
+        cts.Cancel();
+        try { await running; } catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task Looks_after_network_changes_keep_their_gap_however_often_the_network_changes()
+    {
+        var n = new Network(TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(800));
+        using var cts = new CancellationTokenSource();
+        Task running = n.Host.RunAsync(cts.Token);
+        n.Host.NetworkChanged();
+        await Until(() => Volatile.Read(ref n.Looks) == 1);
+        var first = DateTime.UtcNow;
+        // A change right after the look waits for the gap; more changes meanwhile are the same one look.
+        for (int i = 0; i < 10; i++) { n.Host.NetworkChanged(); await Task.Delay(20); }
+        await Until(() => Volatile.Read(ref n.Looks) == 2);
+        Assert.True(DateTime.UtcNow - first >= TimeSpan.FromMilliseconds(750), "the second look kept the gap");
+        await Task.Delay(300);
+        Assert.Equal(2, Volatile.Read(ref n.Looks));
+        cts.Cancel();
+        try { await running; } catch (OperationCanceledException) { }
+    }
 }

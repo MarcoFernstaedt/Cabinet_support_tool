@@ -27,6 +27,8 @@ public sealed class MonitorSources
     public Func<long, IReadOnlyList<Services.EnforcementCorrection>>? EnforcementCorrections { get; init; }
     /// <summary>The configuration collector (docs/spec/15-baselines-and-config.md): every category, from the same read operations a technician would run.</summary>
     public Func<CancellationToken, Task<ConfigSnapshotOutput>>? Config { get; init; }
+    /// <summary>The network category alone, for the look that follows a network change (<see cref="MonitorHost.NetworkChanged"/>).</summary>
+    public Func<CancellationToken, Task<ConfigSnapshotOutput>>? NetworkConfig { get; init; }
     /// <summary>crash.list, for the new-dump monitor.</summary>
     public Func<CancellationToken, Task<CrashListOutput>>? Dumps { get; init; }
     /// <summary>boot.history over the last two days, for the short-uptime monitor.</summary>
@@ -46,6 +48,13 @@ public sealed class MonitorIntervals
     /// <summary>How often the configuration is collected; only categories that changed are sent (and every category once a day).</summary>
     public TimeSpan Config { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan FirstConfigLook { get; init; } = TimeSpan.FromSeconds(90);
+    /// <summary>
+    /// After Windows reports a network change, the network is looked at once it has been quiet this long, so a link that drops and
+    /// comes back within it reports nothing.
+    /// </summary>
+    public TimeSpan NetworkSettle { get; init; } = TimeSpan.FromSeconds(60);
+    /// <summary>The least time between two looks that follow network changes, so a site-wide blip cannot become a burst of uploads.</summary>
+    public TimeSpan NetworkLookGap { get; init; } = TimeSpan.FromMinutes(5);
     /// <summary>New crash dumps and short uptimes. The first look comes soon after start, when a crash that just happened is most useful.</summary>
     public TimeSpan Crashes { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan FirstCrashLook { get; init; } = TimeSpan.FromSeconds(60);
@@ -62,6 +71,7 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
     private readonly MonitorIntervals _every = intervals ?? new MonitorIntervals();
     private readonly ScannerWatch _scanner = new();
     private readonly SemaphoreSlim _firewallNow = new(0, 1);
+    private readonly SemaphoreSlim _networkChanged = new(0, 1);
 
     private volatile FirewallProfileSwitches? _firewallProfiles;
 
@@ -89,6 +99,12 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
     public void FirewallNow()
     {
         try { if (_firewallNow.CurrentCount == 0) _firewallNow.Release(); } catch (SemaphoreFullException) { }
+    }
+
+    /// <summary>Windows reported a network change: the network is looked at again once it settles (see <see cref="MonitorIntervals.NetworkSettle"/>).</summary>
+    public void NetworkChanged()
+    {
+        try { if (_networkChanged.CurrentCount == 0) _networkChanged.Release(); } catch (SemaphoreFullException) { }
     }
 
     private string? State(string name) => stateDir is null ? null : Path.Combine(stateDir, name);
@@ -145,6 +161,7 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
                 int queued = watch.Observe(await sources.Config(t).ConfigureAwait(false));
                 if (queued > 0) log($"Configuration: {queued} categor{(queued == 1 ? "y" : "ies")} queued for the server.");
             }, token));
+            if (sources.NetworkConfig is not null) loops.Add(NetworkChangeLoopAsync(watch, sources.NetworkConfig, token));
         }
         if (sources.Dumps is not null)
         {
@@ -296,6 +313,31 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception e) { log($"Monitor firewall: {e.GetType().Name}: {OperationRunner.Truncate(e.Message)}"); }
             try { await _firewallNow.WaitAsync(_every.FirewallFull, token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+        }
+    }
+
+    /// <summary>
+    /// One network look per settled change: waits for a change, then until the network has been quiet for the settle time, then looks
+    /// (only a changed network is queued, as on the regular look), then keeps the gap before the next. A change during the gap is
+    /// looked at when it ends.
+    /// </summary>
+    private async Task NetworkChangeLoopAsync(ConfigWatch watch, Func<CancellationToken, Task<ConfigSnapshotOutput>> network, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await _networkChanged.WaitAsync(token).ConfigureAwait(false);
+                while (await _networkChanged.WaitAsync(_every.NetworkSettle, token).ConfigureAwait(false)) { }
+            }
+            catch (OperationCanceledException) { return; }
+            try
+            {
+                if (watch.Observe(await network(token).ConfigureAwait(false)) > 0) log("Configuration: the network changed and was queued for the server.");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception e) { log($"Monitor network change: {e.GetType().Name}: {OperationRunner.Truncate(e.Message)}"); }
+            try { await Task.Delay(_every.NetworkLookGap, clock, token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
         }
     }
 

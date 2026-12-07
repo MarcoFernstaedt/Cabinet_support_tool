@@ -1,3 +1,4 @@
+using System.Net.NetworkInformation;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Security.Cryptography.X509Certificates;
@@ -90,7 +91,11 @@ public sealed class NetworkService : ServiceBase
             // The broker does the enforcement put-back; this side reads its journal and reports each correction as an event.
             EnforcementCorrections = afterSeq => { try { return enforcementJournal.Since(afterSeq); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; } },
             Config = token => configCollector.CollectAsync(null, token),
+            NetworkConfig = token => configCollector.CollectAsync([ConfigCategory.Network], token),
         }, settings, events, AgentPaths.State, clock, _log.Write, configQueue: configQueue);
+        // A pulled drawer cable or a lost address is reported within about a minute instead of at the next 15-minute look.
+        NetworkChange.NetworkAddressChanged += (_, _) => monitors.NetworkChanged();
+        NetworkChange.NetworkAvailabilityChanged += (_, _) => monitors.NetworkChanged();
         work.Add(Task.Run(() => monitors.RunAsync(_stop.Token)).ContinueWith(t =>
         {
             if (t.IsFaulted) _log.Write($"The monitors stopped: {t.Exception!.InnerException?.GetType().Name}.");
