@@ -826,14 +826,15 @@ and which diffs as text, so no new dependency. From here on, every PR updates th
 17. **A shed request backs off only its own loop** on the agent, so load shedding never stops the heartbeat (#297).
 18. **First contact is cheap.** A cabinet's first heartbeat no longer opens a batch of alerts. Fixes the measured tail latency and the
     shedding that continued after the ramp.
-19. **Recovery point:** the FULL recovery model and log backups, every 15 minutes if the scale baseline shows no measurable effect on
-    heartbeat and command latency at 10,000 cabinets, and a longer interval if it does. Each log backup is copied off the server like
-    the nightly one. A restore script is exercised in CI.
-20. **Metrics endpoint** for external monitoring: heartbeat rate, shed rate, queue depth, database size and growth, backup age and
+19. **Metrics endpoint** for external monitoring: heartbeat rate, shed rate, queue depth, database size and growth, backup age and
     off-box copy, job lateness. Behind authentication.
-21. **The scale baseline.** Every load scenario (steady, restart, no-ramp, regional outage with a 3-day backlog, failover during
+20. **The scale baseline.** Every load scenario (steady, restart, no-ramp, regional outage with a 3-day backlog, failover during
     commands, event storm) at 8,000 and 10,000 cabinets, on the documented small-server profile, with the report published and the
     thresholds enforced. Anything that fails is fixed in this PR or reported to the owner before section 1 starts.
+21. **Recovery point:** the FULL recovery model and log backups, after the scale baseline so the interval is set by measurement:
+    every 15 minutes if the baseline's steady and restart scenarios, run again with log backups on, show no measurable effect on
+    heartbeat and command latency at 10,000 cabinets, and a longer interval if they do. Each log backup is copied off the server like
+    the nightly one. A restore script is exercised in CI.
 22. **Operations and capacity.** Sizing for 1,000 to 10,000 cabinets, the targets the load runs enforce, charts drawn from the load
     reports, the data budget by table, backup and restore, the system health page, and runbooks for an outage, a restore and a
     certificate or key compromise. Written after the scale baseline, so it carries measured numbers rather than estimates; refreshed
@@ -862,8 +863,8 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
 30. **One settings table, write side:** inline edits, Review changes with the diff, the affected cabinets and one authenticator code;
     Apply and Revert through fixed operations, with a read-back to check.
 31. **Pickers** for services, USB devices and time zones, populated from what the fleet reports.
-32. **Command bar with preview** on site, client and selected cabinets: sync time, set the time zone, apply the firewall policy, run
-    an action, send a package. Runs on the batch engine with per-cabinet progress.
+32. **Command bar with preview** on site, client and selected cabinets: set the time zone, apply the firewall policy, send a package.
+    Runs on the batch engine with per-cabinet progress. Run an action (PR 44) and Sync time (PR 54) join the bar when they land.
 33. **Fleet and site tables:** multi-select, saved filters, a free-space column with a "low disk" filter (built once, on the new
     table, rather than on the old one first), and the site tree (each sync cabinet and its satellites: link state, drawer link, sync
     address, time drift, kept services, pending updates).
@@ -890,7 +891,7 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
 43. A satellite waits for its sync cabinet to be back **with its kept services running**.
 
 ### 2. Actions (1)
-44. Run an action on a site, client or the fleet through the batch engine. Change actions stop at a client.
+44. Run an action on a site, client or the fleet through the batch engine, and from the command bar. Change actions stop at a client.
 
 ### 5. Configure (6)
 45. **Role change without a gap (PR 5b).** Every signing batch signs each cabinet's policy for both roles, so the agent already holds
@@ -956,7 +957,8 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
 82. Unused columns, last, table by table.
 
 ### 12. Agent work (9)
-83–84. TPM-held agent keys (TPM 2.0, software key otherwise); re-enrollment with Admin approval on replacement.
+83. TPM-held agent keys (TPM 2.0, software key otherwise).
+84. Re-enrollment with Admin approval on replacement, for a cabinet whose key is held in its TPM.
 85. Process signer and parent.
 86. Boot configuration and the recovery environment.
 87. Windows Error Reporting crash mining.
@@ -989,7 +991,7 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
 4. **Retention:** command rows are pruned after 365 days; the audit log keeps the record (PR 81).
 5. **Database:** move to SQL Server 2025 Express (PR 15), once its 50 GB limit is confirmed on Microsoft's own page.
 6. **Recovery point:** the FULL recovery model with log backups every 15 minutes, provided the 10,000-cabinet baseline shows no
-   measurable effect on heartbeat and command latency; a longer interval otherwise (PR 19).
+   measurable effect on heartbeat and command latency; a longer interval otherwise (PR 21, after the baseline in PR 20).
 7. **Screenshots** are generated by script from synthetic demo data and committed. Every test is automated and explained in the
    testing guide, not in code comments (PRs 14 and 38).
 8. **Firewall:** off fleet-wide by default. A client or site turns it on as an exception, and wherever it is on, the sync cabinet's
@@ -1012,12 +1014,12 @@ it is fixed:
 
 | Finding | Where |
 |---|---|
-| The last 10,000-cabinet run missed its own thresholds: command delivery p95 of 60 to 170 s against a 3 s target, and shedding that continued after the ramp. Other scenarios had only run at 300 cabinets. | PRs 18 and 21 |
+| The last 10,000-cabinet run missed its own thresholds: command delivery p95 of 60 to 170 s against a 3 s target, and shedding that continued after the ramp. The other scenarios ran at 10,000 too, but on a shared 4-core machine with the load generator on it, not on the small-server profile, and missed their latency limits there (performance.md, "10,000-cabinet scenario suite"). | PRs 18 and 20 |
 | SQL Server 2022 Express caps a database at 10 GB, against a recorded first-year estimate of 9.2 GB at 10,000 cabinets. | PRs 15 and 81 |
 | Package and agent downloads have no resume and no limit on how many run at once, so a fleet rollout can starve heartbeats. | PR 16 |
 | A shed request pauses every loop on the agent, the heartbeat included (#297). | PR 17 |
-| One nightly backup in the SIMPLE recovery model allows up to a day of lost data. | PR 19 |
-| The server's health is visible only on its own System health page. | PR 20 |
+| One nightly backup in the SIMPLE recovery model allows up to a day of lost data. | PR 21 |
+| The server's health is visible only on its own System health page. | PR 19 |
 | A failed off-server backup copy and a stopped scheduled job are written only to logs. | PR 6 |
 | Alerts reach no one outside the console. | PR 7 |
 | A lost drawer link raises no alert. | PR 2 |

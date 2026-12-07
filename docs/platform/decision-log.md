@@ -12,8 +12,8 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 asks and the hardening come first (disk thresholds per drive, a drawer-link-lost alert, a replacement inheriting the old name,
 transactions that fail fast, retiring the unused storage-health read path, no silent server failures, alert notifications by
 webhook, and the flaky tests). Then documentation (written from the code, with C4 diagrams in Mermaid and generated reference),
-scale (SQL Server 2025 Express, resumable downloads, per-loop backoff, cheap first contact, a recovery point, a metrics endpoint, a
-10,000-cabinet baseline and the operations guide from it), a pilot track (the production CA loader, key ceremony tooling and the
+scale (SQL Server 2025 Express, resumable downloads, per-loop backoff, cheap first contact, a metrics endpoint, a
+10,000-cabinet baseline, a recovery point set from it, and the operations guide), a pilot track (the production CA loader, key ceremony tooling and the
 silent installer), and a user experience workstream that replaces section 4. The remaining sections follow the owner's order of
 2026-11-30.
 
