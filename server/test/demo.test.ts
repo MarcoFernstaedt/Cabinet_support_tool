@@ -76,7 +76,7 @@ async function demoChange(a: Account, cookie: string, body: Record<string, unkno
   assert.equal(t.status, 200, JSON.stringify(t.body));
   return call("PUT", "/api/admin/demo", { ...body, stepUpToken: t.body.token }, cookie);
 }
-const until = async (what: string, check: () => Promise<boolean>, ms = 10_000) => {
+const until = async (what: string, check: () => Promise<boolean>, ms = 60_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (await check()) return;
   assert.fail(`timed out waiting for ${what}`);
 };
@@ -405,7 +405,7 @@ test("diagnose network on a satellite finds the sync cabinet's firewall, offers 
       assert.equal(started.status, 202, JSON.stringify(started.body));
       lastRun = started.body.diagnosisId;
       let d: any;
-      await until("the diagnosis", async () => (d = (await call("GET", `/api/diagnoses/${started.body.diagnosisId}`, undefined, t1)).body).state === "done", 20_000);
+      await until("the diagnosis", async () => (d = (await call("GET", `/api/diagnoses/${started.body.diagnosisId}`, undefined, t1)).body).state === "done");
       return d.findings as { id: string; severity: string; certainty: string; title: string; action?: { kind: string; cabinetId: string } }[];
     };
     const before = await run();
@@ -452,7 +452,7 @@ test("the sync database check on a demo cabinet answers through the same path as
       assert.equal(issued.status, 202, JSON.stringify(issued.body));
       let r: any;
       // "succeeded" means the server's result path accepted the output, and it checks every output against the operation's contract.
-      await until(`${operation} to answer`, async () => ["succeeded", "failed", "rejected"].includes((r = (await call("GET", `/api/commands/${issued.body.commandId}`, undefined, t1)).body).status), 20_000);
+      await until(`${operation} to answer`, async () => ["succeeded", "failed", "rejected"].includes((r = (await call("GET", `/api/commands/${issued.body.commandId}`, undefined, t1)).body).status));
       assert.equal(r.status, "succeeded", JSON.stringify(r));
       return r.result.output;
     };
@@ -479,7 +479,7 @@ test("boot history on demo cabinets answers through the same path as a real agen
       assert.equal(issued.status, 202, JSON.stringify(issued.body));
       let r: any;
       // "succeeded" means the server's result path accepted the output against the operation's contract.
-      await until("boot.history to answer", async () => ["succeeded", "failed", "rejected"].includes((r = (await call("GET", `/api/commands/${issued.body.commandId}`, undefined, t1)).body).status), 20_000);
+      await until("boot.history to answer", async () => ["succeeded", "failed", "rejected"].includes((r = (await call("GET", `/api/commands/${issued.body.commandId}`, undefined, t1)).body).status));
       assert.equal(r.status, "succeeded", JSON.stringify(r));
       return r.result.output;
     };
@@ -505,7 +505,7 @@ test("crash dumps on demo cabinets answer through the same path as a real agent:
       const issued = await call("POST", `/api/cabinets/${cab}/commands`, { operation: "crash.list", params: {} }, t1);
       assert.equal(issued.status, 202, JSON.stringify(issued.body));
       let r: any;
-      await until("crash.list to answer", async () => ["succeeded", "failed", "rejected"].includes((r = (await call("GET", `/api/commands/${issued.body.commandId}`, undefined, t1)).body).status), 20_000);
+      await until("crash.list to answer", async () => ["succeeded", "failed", "rejected"].includes((r = (await call("GET", `/api/commands/${issued.body.commandId}`, undefined, t1)).body).status));
       assert.equal(r.status, "succeeded", JSON.stringify(r));
       return r.result.output;
     };

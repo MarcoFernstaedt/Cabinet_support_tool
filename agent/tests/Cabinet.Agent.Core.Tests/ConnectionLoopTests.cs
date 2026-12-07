@@ -105,19 +105,19 @@ public sealed class ConnectionLoopTests : IDisposable
         var command = Fixtures.Command();
         Guid id = Guid.Parse(command["commandId"]!.GetValue<string>());
         var server = new FakeServer();
-        int polls = 0;
+        int firstOffered = 0, posted = 0;
         server.Commands = async (_, t) =>
         {
-            int n = Interlocked.Increment(ref polls);
             await Task.Delay(50, t);
-            // Offered on the first poll, and again later as if the lease had run out (the poll's answer was lost).
-            return n is 1 or 4 ? FakeServer.CommandsAnswer(command) : FakeServer.CommandsAnswer();
+            // Offered on the first poll, and again once its result has been delivered, as if the lease had run out (the poll's answer
+            // was lost). It is offered until the repeat is answered: a poll that overtakes the delivery's bookkeeping is only acknowledged.
+            bool offer = Interlocked.Exchange(ref firstOffered, 1) == 0 || Volatile.Read(ref posted) == 1;
+            return offer ? FakeServer.CommandsAnswer(command) : FakeServer.CommandsAnswer();
         };
-        int posted = 0;
         server.Results = (_, _) => Task.FromResult(Interlocked.Increment(ref posted) == 1 ? FakeServer.Ack() : FakeServer.Status(HttpStatusCode.Conflict));
         await Run(Connection(server), async _ =>
         {
-            await Until(() => Volatile.Read(ref polls) >= 6 && Volatile.Read(ref posted) >= 2, "the repeat to be answered");
+            await Until(() => Volatile.Read(ref posted) >= 2, "the repeat to be answered");
         });
         var polled = server.To("/agent/v1/commands").ToList();
         Assert.Contains(polled, p => Acked(p).Contains(id));
