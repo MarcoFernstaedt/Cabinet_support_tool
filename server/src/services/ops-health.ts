@@ -193,9 +193,12 @@ export async function runOpsChecks(pool: Pool, o: CheckOptions = {}): Promise<St
   if (copy) alarms.push("ops_backup_copy");
   await settle(pool, "ops_backup_copy", copy);
 
+  // The start-up grace only holds back a new alert: while it alone keeps a job from being late, an open alert stays open. It clears
+  // once a run has succeeded since this process started, or the last success is recent enough to be on time.
   let late = false;
   for (const job of await jobFacts(pool, o.now, o.jobsStartedAt)) {
-    const since = job.lastSuccessAt ? `last finished ${ago(Math.round(((o.now ?? Date.now()) - Date.parse(job.lastSuccessAt)) / 60_000))} ago` : "has not finished since the server started";
+    if (job.lateMinutes === null && job.lateBySuccess) continue;
+    const since = job.lastSuccessAt ? `last succeeded ${ago(Math.round(((o.now ?? Date.now()) - Date.parse(job.lastSuccessAt)) / 60_000))} ago` : "has not succeeded since the server started";
     const problem = job.lateMinutes === null ? null : {
       title: `The ${job.label} ${since} (it runs every ${every(job.everyMs)})` + (job.failedStep ? `; the last run failed at: ${job.failedStep}` : ""),
       detail: { job: job.name, everyMs: job.everyMs, lastSuccessAt: job.lastSuccessAt, lastFailureAt: job.lastFailureAt, failedStep: job.failedStep, lateMinutes: job.lateMinutes } };
@@ -246,7 +249,7 @@ export function formatHealth(h: HealthSummary): string[] {
   out.push(`Audit chain   last verified ${h.auditChain.lastVerifiedAt ?? "never"}${h.auditChain.lastRun && !h.auditChain.lastRun.ok ? "; THE LAST CHECK FOUND A BREAK" : ""}`);
   out.push(`Retention     last run ${h.retention.lastRunAt ?? "never"}`);
   out.push(`Cabinets      ${h.cabinets.online} online, ${h.cabinets.offline} offline`);
-  out.push("", "Jobs (last finished; LATE once three intervals past due)");
+  out.push("", "Jobs (last succeeded; LATE once three intervals past due)");
   for (const j of h.jobs) out.push(`  ${j.name.padEnd(14)} ${(j.lastSuccessAt ?? "never").padEnd(26)}${j.lateMinutes !== null ? `LATE ${j.lateMinutes} minutes` : ""}${j.failedStep ? `; last failed at: ${j.failedStep}` : ""}`.trimEnd());
   out.push("", "Counters (last 24 hours / last 7 days; the g_ rows are highest values in milliseconds)");
   if (h.counters.length === 0) out.push("  none yet");

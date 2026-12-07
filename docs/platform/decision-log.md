@@ -14,7 +14,9 @@ step that fails no longer stops the steps after it in the nightly and hourly job
 run: succeeded or the step that failed, and whether its copy reached `BACKUP_TARGET` (`copied`, `not_set`, `not_made`). The operations
 checks, every 10 minutes, raise:
 - `ops_job`, one open alert per job, once a job is three intervals past the run it was due for, counted from its last success or from
-  when the evaluating process started, whichever is later. The title names the job, when it last finished, and the steps that failed.
+  when the evaluating process started, whichever is later. The title names the job, when it last succeeded, and the steps that failed.
+  The start-up allowance only holds back a new alert: while it alone keeps a job from counting as late, an open alert stays open, and
+  it clears once a run has succeeded since the process started or the last success is recent enough to be on time.
 - `ops_backup_copy`, one alert, when the last recorded run failed (naming its step), when no run has been recorded for 36 hours, or on
   a production install (`NODE_ENV=production`) when the last run had no `BACKUP_TARGET`.
 Both close on their own. System health and `platform-admin status` show each job and the last backup run.
@@ -29,8 +31,10 @@ when it stops, the fleet looks quiet rather than broken.
   the script's own fixed words, and never passes through a shell.
 - *Alerting when backup.sh has never recorded a run.* Rejected: an install that backs up with its own tooling (09-open-decisions, the
   database edition and backups) would alert forever. The msdb age check (`ops_backup`) still covers a server with no backup at all.
-- *Lateness from the last success alone.* Rejected for the alert: after a restart every job would be late until its first run. The
+- *Lateness from the last success alone.* Rejected for raising: after a restart every job would be late until its first run. The
   summary and the status command use the last success alone, because the process reading them did not start the jobs.
+- *Letting the allowance also clear alerts.* Rejected (owner's review of #395): the first check after a restart would close every open
+  job alert with no run having succeeded, and a dead nightly job would stay silent for four days after each deploy.
 
 **Costs.** One small write per job run (every 15 seconds for re-apply, every minute for the minute job). A failover between server
 instances can raise a short `ops_job` alert for re-apply: its lease (45 seconds) plus one interval reaches four intervals. It closes
@@ -38,7 +42,8 @@ at the next check. The operations checks cannot report themselves late; System h
 
 **Proven.** `server/test/silent-failures.test.ts`: a run records success or the failing steps (a quoted, SQL-like step is stored as
 text and cut to 200 characters); later steps run after a failure; lateness starts exactly three intervals past due and waits for a
-process that just started; the late minute and re-apply jobs raise one alert each, naming the failed steps, and both close once the
+process that just started; an open alert for a job whose last success is hours old stays open through a restart and closes only
+when the job succeeds; the late minute and re-apply jobs raise one alert each, naming the failed steps, and both close once the
 jobs run; a failed run, an unset target in production only, and a 40-hour-old run each raise `ops_backup_copy`, and a good copy
 clears it; the database refuses a run that does not add up, and the application's account can only read `backup_runs` and cannot
 delete `job_runs`; System health and the status command show the jobs and the last run. backup.sh runs against a stand-in for

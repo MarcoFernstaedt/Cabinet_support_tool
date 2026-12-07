@@ -67,7 +67,7 @@ export function SystemHealth() {
         <h2 id="h-jobs">Scheduled jobs</h2>
         <table>
           <caption className="small">A job is late once it is three intervals past the run it was due for.</caption>
-          <thead><tr><th scope="col">Job</th><th scope="col">Last finished</th><th scope="col">Last failure</th></tr></thead>
+          <thead><tr><th scope="col">Job</th><th scope="col">Last succeeded</th><th scope="col">Last failure</th></tr></thead>
           <tbody>{h.jobs.map(j => (
             <tr key={j.name}><td>{j.label}{j.lateMinutes !== null && <> <Badge tone="crit">late</Badge></>}</td><td>{fullTime(j.lastSuccessAt)}</td>
               <td>{j.failedStep ? <>{fullTime(j.lastFailureAt)}: {j.failedStep}</> : "none since the last success"}</td></tr>))}

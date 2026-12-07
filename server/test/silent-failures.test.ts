@@ -89,8 +89,8 @@ test("a late job raises one System health alert of its own, with the step that f
   assert.ok(alarms.includes("ops_job"));
   const raised = await open("ops_job");
   assert.deepEqual(raised.map(a => a.signature), ["ops_job:minute", "ops_job:reapply"]);
-  assert.equal(raised[0]!.title, "The every-minute job (offline alerts, command expiry, rollouts) last finished 7 minutes ago (it runs every minute); the last run failed at: offline alert check, command expiry");
-  assert.equal(raised[1]!.title, "The replacement re-apply job last finished 7 minutes ago (it runs every 15 seconds)");
+  assert.equal(raised[0]!.title, "The every-minute job (offline alerts, command expiry, rollouts) last succeeded 7 minutes ago (it runs every minute); the last run failed at: offline alert check, command expiry");
+  assert.equal(raised[1]!.title, "The replacement re-apply job last succeeded 7 minutes ago (it runs every 15 seconds)");
   await runOpsChecks(db.app, { ...quiet, now: t0 + 8 * MIN, jobsStartedAt: 0 });
   assert.equal(await open("ops_job").then(a => a.length), 2, "one open alert per job, refreshed");
 
@@ -103,6 +103,25 @@ test("a late job raises one System health alert of its own, with the step that f
   const resolved = (await q<{ n: number }>("SELECT COUNT(*) AS n FROM security_alerts WHERE kind = 'ops_job' AND state = 'resolved'")).rows[0]!;
   assert.equal(Number(resolved.n), 2);
   assert.equal((await verifyAuditChain(db.app)).ok, true);
+});
+
+test("a restart does not clear a late job's alert; only a run that succeeds does", async () => {
+  const t0 = Date.now();
+  await allDone(t0);
+  await recordJobRun(db.app, "hourly", [], new Date(t0 - 5 * HOUR));
+  await runOpsChecks(db.app, { ...quiet, now: t0, jobsStartedAt: 0 });
+  assert.deepEqual((await open("ops_job")).map(a => a.signature), ["ops_job:hourly"]);
+  assert.match((await open("ops_job"))[0]!.title, /^The hourly job \(notification pruning, cabinet disk space\) last succeeded 5 hours ago/);
+
+  for (const later of [1_000, 10 * MIN]) {
+    for (const n of names) if (n !== "hourly") await recordJobRun(db.app, n, [], new Date(t0 + later));
+    assert.ok((await runOpsChecks(db.app, { ...quiet, now: t0 + later, jobsStartedAt: t0 })).every(k => k !== "ops_job"), "the new process raises nothing new");
+  }
+  assert.deepEqual((await open("ops_job")).map(a => a.signature), ["ops_job:hourly"], "and leaves the open alert alone");
+
+  await allDone(t0 + 20 * MIN);
+  await runOpsChecks(db.app, { ...quiet, now: t0 + 20 * MIN, jobsStartedAt: t0 });
+  assert.deepEqual(await open("ops_job"), []);
 });
 
 test("the off-server copy: a failed run names its step, an unset target alerts only in production, an old run alerts, a good copy clears it", async () => {

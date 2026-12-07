@@ -52,7 +52,11 @@ export async function settleJobSteps(db: Queryable, name: JobName, steps: readon
   return failed;
 }
 
-export interface JobFacts { name: JobName; label: string; everyMs: number; lastSuccessAt: string | null; lastFailureAt: string | null; failedStep: string | null; lateMinutes: number | null }
+export interface JobFacts {
+  name: JobName; label: string; everyMs: number; lastSuccessAt: string | null; lastFailureAt: string | null; failedStep: string | null; lateMinutes: number | null;
+  /** Late by its last success alone, before the evaluating process's start is allowed for. */
+  lateBySuccess: boolean;
+}
 
 /**
  * Each job with its last success and failure. lateMinutes is how far past its due run a job is once it is late (three intervals past
@@ -64,11 +68,12 @@ export async function jobFacts(db: Queryable, now: number = Date.now(), startedA
   return (Object.keys(JOBS) as JobName[]).map(name => {
     const { everyMs, label } = JOBS[name];
     const r = rows.get(name);
-    const since = Math.max(r?.last_success_at?.getTime() ?? 0, startedAt);
-    const overdue = now - (since + everyMs);
+    const success = r?.last_success_at?.getTime() ?? 0;
+    const overdue = now - (Math.max(success, startedAt) + everyMs);
     const failedLast = !!r?.last_failure_at && (!r.last_success_at || r.last_failure_at > r.last_success_at);
     return { name, label, everyMs, lastSuccessAt: r?.last_success_at?.toISOString() ?? null, lastFailureAt: r?.last_failure_at?.toISOString() ?? null,
-      failedStep: failedLast ? r!.failed_step : null, lateMinutes: overdue > LATE_AFTER_INTERVALS * everyMs ? Math.round(overdue / 60_000) : null };
+      failedStep: failedLast ? r!.failed_step : null, lateMinutes: overdue > LATE_AFTER_INTERVALS * everyMs ? Math.round(overdue / 60_000) : null,
+      lateBySuccess: now - (success + everyMs) > LATE_AFTER_INTERVALS * everyMs };
   });
 }
 
