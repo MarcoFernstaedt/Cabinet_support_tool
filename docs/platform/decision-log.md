@@ -236,8 +236,9 @@ whoever kept it.
 with a built console and a real agent (CI), since a page reached only by `console-e2e` needs `TEST_AGENT_DLL`.
 
 **Proven.**
-- With every end-to-end test file run and recorded (the two that need a real agent skip without `TEST_AGENT_DLL`), the check named
-  the two pages above. With the two tests added it reports all 64 pages (41 router pages, the fleet home and 22 cabinet tabs)
+- With every end-to-end test file run and recorded (three browser test files skip without `TEST_AGENT_DLL`:
+  `console-e2e.test.ts`, `console-setup-e2e.test.ts` and `console-writes-e2e.test.ts`), the check named the two pages above.
+  With the two tests added it reports all 64 pages (41 router pages, the fleet home and 22 cabinet tabs)
   opened, each with its tests.
 - The check's own tests: the router's order is kept (`/admin/baselines/versions/:id` before `/admin/baselines/:id`); an address
   that is not a console page (an API path, `about:blank`, `javascript:`, a malformed id, an unknown tab, an undecodable segment)

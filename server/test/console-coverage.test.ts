@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { consolePages, coverage, pageOf } from "./console-coverage.js";
 
 const ID = "0b9f6c1e-3a2d-4c5b-8e7f-1a2b3c4d5e6f";
@@ -78,12 +82,64 @@ test("each page lists the test files that opened it, and hostile or broken lines
   assert.ok(!c.missing.includes("/alerts"));
 });
 
+test("the coverage command reports usage, complete coverage, and missing pages with distinct exit codes", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "console-coverage-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("./console-coverage.js", import.meta.url));
+  const outputFile = join(directory, "output.log");
+  const run = (...args: string[]) => {
+    const output = openSync(outputFile, "w");
+    try {
+      const { status, error } = spawnSync(process.execPath, [script, ...args], { stdio: ["ignore", output, output] });
+      assert.ifError(error);
+      return { status, output: readFileSync(outputFile, "utf8") };
+    } finally {
+      closeSync(output);
+    }
+  };
+
+  const usage = run();
+  assert.equal(usage.status, 2, usage.output);
+  assert.match(usage.output, /usage:/);
+
+  const real = consolePages(
+    readFileSync(new URL("../../../console/src/App.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../../../console/src/lib/sections.ts", import.meta.url), "utf8"),
+  );
+  const { pages } = coverage("", real.patterns, real.tabs);
+  const record = ({ page }: { page: string }) => {
+    const path = page.startsWith("tab ")
+      ? `/cabinets/${ID}/${page.slice(4)}`
+      : page.replace(/:[^/]+/g, parameter => parameter === ":id" ? ID : "example");
+    return line("console-coverage.test", `http://localhost${path}`);
+  };
+  const completeFile = join(directory, "complete.jsonl");
+  const missingFile = join(directory, "missing.jsonl");
+  writeFileSync(completeFile, pages.map(record).join("\n"));
+  writeFileSync(missingFile, pages.filter(p => p.page !== "/alerts").map(record).join("\n"));
+
+  const complete = run(completeFile);
+  assert.equal(complete.status, 0, complete.output);
+  assert.match(complete.output, /Every console page/);
+  const missing = run(missingFile);
+  assert.equal(missing.status, 1, missing.output);
+  assert.match(missing.output, /1 console page is opened by no browser test: \/alerts\s*$/);
+});
+
 test("CI records the pages during the server suite and checks them right after it", () => {
   const workflow = readFileSync(new URL("../../../.github/workflows/platform-contracts.yml", import.meta.url), "utf8");
-  const suite = workflow.indexOf("CONSOLE_PAGES_FILE: ${{ runner.temp }}/console-pages.jsonl");
-  const npmTest = workflow.indexOf("npm test 2>&1", suite);
-  const check = workflow.indexOf('node dist/test/console-coverage.js "$RUNNER_TEMP/console-pages.jsonl"');
-  assert.ok(suite > 0 && npmTest > suite, "the server suite's step sets CONSOLE_PAGES_FILE");
-  assert.ok(check > npmTest, "the check runs after the suite");
-  assert.equal(workflow.slice(npmTest, check).match(/^ {6}- name:/gm)?.length, 1, "the check is the step right after the suite");
+  const stepIndent = /^ +steps:[ \t]*\r?\n( +)- /m.exec(workflow)?.[1];
+  assert.ok(stepIndent, "the workflow has steps");
+  const steps = workflow.split(new RegExp(`^${stepIndent}- `, "m")).slice(1);
+  const suiteRun = /^( +)run: \|[ \t]*\r?\n((?:\1 +[^\n]*\n)*)/m;
+  const suite = steps.findIndex(step => /^ +(?:if ! )?npm test 2>&1(?:\s|$)/m.test(suiteRun.exec(step)?.[2] ?? ""));
+  assert.ok(suite >= 0, "the server suite runs npm test");
+  const env = /^( +)env:[ \t]*\r?\n((?:\1 +[^\n]*\n)*)/m.exec(steps[suite]!);
+  assert.ok(env && env[1] === suiteRun.exec(steps[suite]!)?.[1], "the server suite's step has an env block");
+  const envIndent = /^( +)[^#\s]/m.exec(env[2]!)?.[1];
+  assert.ok(envIndent && env[2]!.split("\n").some(line =>
+    line.trimEnd() === envIndent + "CONSOLE_PAGES_FILE: ${{ runner.temp }}/console-pages.jsonl"
+  ), "the server suite's step sets CONSOLE_PAGES_FILE");
+  assert.match(steps[suite + 1] ?? "", /^ +run: node dist\/test\/console-coverage\.js "\$RUNNER_TEMP\/console-pages\.jsonl"[ \t]*\r?$/m,
+    "the check runs in the step right after the suite");
 });

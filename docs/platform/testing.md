@@ -12,7 +12,7 @@ input.
 | Console | `console/test` | The console's own logic without a browser: the welcome tour's steps, the console's base path, form checks (addresses, imports, install commands), the text it builds from readings (drift, crashes, error explanations), and the code split. | `cd console && npm test` |
 | Server | `server/test/*.test.ts` | The database (migrations, the audit chain, retention, every write path), both APIs (the agent API with client certificates, the console API with sessions, roles and confirmations), the alerts engine, the diagnosis engine, the demo fleet, and the console in a real browser (below). | `cd server && npm test` |
 | Browser tests | `server/test/*-e2e.test.ts` | The built console, served by the real console API on a real database, driven in Chromium: a person signs in, opens the page, does the task, and the result is read back from the screen and the database. | part of the server suite |
-| A real agent | `server/test/e2e-agent.test.ts`, `console-e2e.test.ts` | A built agent enrolls against the server, is approved, stays online, runs commands and is refused once revoked. | needs `TEST_AGENT_DLL` (below) |
+| A real agent | `server/test/e2e-agent.test.ts`, and `console-e2e`, `console-setup-e2e`, `console-writes-e2e` | A built agent enrolls against the server, is approved, stays online, runs commands and is refused once revoked. | needs `TEST_AGENT_DLL` (below) |
 | Agent contracts | `agent/tests/Cabinet.Agent.Contracts.Tests` | The agent reads the same schemas and examples as the server and agrees with them. | `dotnet test agent/tests/Cabinet.Agent.Contracts.Tests` |
 | Agent core | `agent/tests/Cabinet.Agent.Core.Tests` | Validation, replay refusal, rate limits, the broker protocol, enforcement, packages, the connection loop. Runs on Linux and Windows. | `dotnet test agent/tests/Cabinet.Agent.Core.Tests` |
 | Agent on Windows | `agent/tests/Cabinet.Agent.Windows.Tests` | The broker pipe's access, every read operation, the write operations, and real signed, tampered, impostor and unsigned packages, on a real Windows. | Windows only, with `PACKAGE_FIXTURES` (CI builds them) |
@@ -25,12 +25,13 @@ input.
 
 ## Running the server suite
 
-The server tests need SQL Server. Each test file creates its own database and drops it afterwards, so files run side by side.
+The server tests need SQL Server. Each test file that uses SQL Server creates its own database and drops it afterwards, so files run side by side.
 
 ```
 docker run -d --name sqltest -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<a local password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
 cd console && npm ci && npm run build      # the browser tests serve console/dist
 cd ../server && npm ci
+npx playwright install chromium
 TEST_DATABASE_ADMIN_URL="sqlserver://sa:<the password>@localhost:1433/master?trustServerCertificate=true" npm test
 ```
 
@@ -73,9 +74,9 @@ are run on the small-server profile before a release goes wide, and their result
 Every page the console has must be opened by at least one browser test. The pages are read from the console's router
 (`console/src/App.tsx`) and its cabinet tabs (`console/src/lib/sections.ts`), so a new page or tab is counted the moment it is
 added. While the server suite runs, CI sets `CONSOLE_PAGES_FILE`, and every address a test's browser opens is recorded with the
-test file that opened it. Then `node dist/test/console-coverage.js` prints each page with the tests that opened it, and fails,
+test file that opened it. Then `node dist/test/console-coverage.js <the file>` prints each page with the tests that opened it, and fails,
 naming them, if any page was opened by none. To see the map, read that step's log in CI, or run the suite with
-`CONSOLE_PAGES_FILE` set and the script on its output.
+`CONSOLE_PAGES_FILE` set to a fresh file for that run, then pass that same file to the script from `server`.
 
 Which test to read for which part of the console:
 
