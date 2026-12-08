@@ -42,7 +42,7 @@ flowchart TB
       jobs["Background jobs<br/>alerts, rollouts, retention,<br/>notifications"]
       spa["Console files<br/>(React, served by the server)"]
     end
-    db[("SQL Server 2022<br/>platform database")]
+    db[("SQL Server 2025<br/>platform database")]
     files[("Volumes: PKI, packages,<br/>agent releases")]
   end
   subgraph cab["Cabinet"]
@@ -145,7 +145,7 @@ flowchart TB
       primary["Node process<br/>console API + jobs"]
       workers["Agent API workers<br/>(AGENT_API_WORKERS, cluster)"]
     end
-    mssql[("mssql<br/>SQL Server 2022")]
+    mssql[("mssql<br/>SQL Server 2025")]
     migrate["migrate<br/>(runs once, then exits)"]
   end
   caddy -- "frontend network" --> primary

@@ -31,7 +31,7 @@ flowchart LR
     aapi["agent API<br/>(mutual TLS)"]
     jobs["alerts engine, audit log,<br/>rollouts, scheduled jobs"]
   end
-  server --- db[("SQL Server 2022")]
+  server --- db[("SQL Server 2025")]
   subgraph cabinet["each cabinet (Windows 10/11)"]
     net["network service<br/>(no admin rights)"]
     broker["broker<br/>(LocalSystem, no network)"]

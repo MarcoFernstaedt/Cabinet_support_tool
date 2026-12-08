@@ -10,7 +10,7 @@ On Mashura's own servers or in a cloud. Default: whichever your infrastructure t
 
 ## Database hosting (needed by milestone 2)
 
-The platform database (05-server-spec.md) runs Microsoft SQL Server 2022 (decided by the owner in October 2026). Still to decide: the edition (Express is free and fits a small deployment; Standard or Enterprise for more) and a managed database service or one your team runs. Default: managed, with daily encrypted backups and a restore test before the client beta.
+The platform database (05-server-spec.md) runs Microsoft SQL Server 2025 (decided by the owner in October 2026 as SQL Server 2022, and moved to 2025 on 2026-12-07, [D203](../platform/decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)). Still to decide: the edition (Express is free to 50 GB and fits a small deployment; Standard or Enterprise for more) and a managed database service or one your team runs. Default: managed, with daily encrypted backups and a restore test before the client beta.
 
 ## Trusted publisher list (needed by milestone 5, waiting on vendor details)
 
@@ -654,9 +654,9 @@ The agent already checked each drive's own health report once a day (`disk.smart
 
 ## Database engine changed to SQL Server (October 2026)
 
-Decided by the owner: the platform database is Microsoft SQL Server 2022, because the owner's teams already run SQL Server and its management tools. How the code talks to it, and what differs on purpose, is in `docs/platform/sqlserver-port.md`.
+Decided by the owner: the platform database is Microsoft SQL Server (2025 since 2026-12-07, [D203](../platform/decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)), because the owner's teams already run SQL Server and its management tools. How the code talks to it, and what differs on purpose, is in `docs/platform/sqlserver-port.md`.
 
-Open: the edition (Express is free to 10 GB and fits a small deployment; Standard or Enterprise for more or for high availability), and backups for a managed deployment (the compose kit documents a BACKUP DATABASE routine; a production install should use the owner's existing backup tooling).
+Open: the edition (Express is free to 50 GB on SQL Server 2025 and fits a small deployment; Standard or Enterprise for more or for high availability), and backups for a managed deployment (the compose kit documents a BACKUP DATABASE routine; a production install should use the owner's existing backup tooling).
 
 ## Agent communication cadence (October 2026)
 
@@ -672,12 +672,12 @@ The owner asked for the cheapest communication that still delivers commands with
 
 ## Database at 10,000 cabinets on SQL Server Express (October 2026)
 
-Built to fit one 4 vCPU / 8 GB machine with SQL Server Express (1.4 GB buffer pool, 10 GB per database); sizes in [performance](../platform/performance.md) "Database size". Differences from the spec, and questions for the owner:
+Built to fit one 4 vCPU / 8 GB machine with SQL Server Express (1.4 GB buffer pool, 4 cores, 50 GB per database on SQL Server 2025 and 10 GB before it); sizes in [performance](../platform/performance.md) "Database size". Differences from the spec, and questions for the owner:
 
 - **Events are kept 90 days (the owner's decision, October 2026), with the bulky JSON cleared after 30 days for events that have no alert.** Whole, 90 days of events would be about 7.7 GB of the 10 GB an Express database may hold; with the clearing it is 4.8 GB and the database about 9.2 GB in the first year at 10,000 cabinets (docs/platform/performance.md "Events: 90 days within 10 GB"). That fits Express only barely and not in year two. *Open for the owner: command answers 30 days instead of 90 (-1.4 GB), clearing after 14 days instead of 30 (-0.5 GB), or SQL Server Standard.* The cleared events keep their kind, times, cabinet and device; detail and source are gone, so an old unalerted event cannot show its message. Alerted, security and crash events stay whole.
 - **Load samples older than 48 hours are kept as one row per hour** (minimum, average, maximum) for the rest of the 14 days; the trend chart shows hourly points before that.
 - **Offline and site-outage alerts wait after the server or its database was away** (or when fleet-wide contact falls by more than half, or no heartbeat arrives for 3 minutes) until the offline window plus the agents' 5-minute backoff has passed. The fleet-wide signals count only with at least 20 cabinets reporting, so small installations behave as before. A real regional outage of more than half the fleet is therefore reported up to an hour late (until the remembered "usual contact" ages out). *Owner to confirm.*
-- **The audit log is never pruned**, and grows by about 1.7 GB a year at the assumed support activity: it reaches Express's 10 GB in roughly three years. *Open: archive older years to signed files (the chain checkpoint makes that verifiable), or move to SQL Server Standard.*
+- **The audit log is never pruned**, and grows by about 1.7 GB a year at the assumed support activity: it would have reached Express's old 10 GB in roughly three years; on SQL Server 2025 the limit is 50 GB. *Open: archive older years to signed files (the chain checkpoint makes that verifiable), or move to SQL Server Standard.*
 - **Command results** are the largest table after events and are not compressed by SQL Server (page compression skips varchar(max) values). Keeping them 30 days instead of 90 would save about 1.4 GB at the assumed volume. *Open.*
 
 ## Troubleshooting workflow (October 2026)

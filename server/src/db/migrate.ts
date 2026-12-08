@@ -29,12 +29,29 @@ export async function connectOwner(url: string): Promise<sql.ConnectionPool> {
   return new sql.ConnectionPool({ ...parseDatabaseUrl(url), pool: { max: 1, min: 1 }, requestTimeout: 120_000 }).connect();
 }
 
+/** The oldest SQL Server the platform runs on: 2025 (version 17), whose Express edition holds 50 GB (decision-log D203). */
+export const MIN_SERVER_MAJOR_VERSION = 17;
+/** SQL Server 2025's compatibility level. A database brought over from an older server keeps its old level until it is raised. */
+export const COMPATIBILITY_LEVEL = 170;
+
+/** Why the platform will not run on this server, or null when it will. */
+export function serverVersionProblem(majorVersion: number | null): string | null {
+  if (majorVersion !== null && Number.isInteger(majorVersion) && majorVersion >= MIN_SERVER_MAJOR_VERSION) return null;
+  return `The platform needs SQL Server 2025 (version ${MIN_SERVER_MAJOR_VERSION}) or later; this server reports version ${majorVersion ?? "unknown"}. ` +
+    "Upgrade SQL Server first (docs/platform/operations.md \"Upgrading SQL Server to 2025\").";
+}
+
 /**
  * Applies the migrations not yet applied, in order. When one fails, `onFailed` is told its version once its transaction has rolled back,
  * before the error is thrown: the command line raises the Admins' operations alert there (security.ts alertMigrationFailed). The
  * database layer writes no table a service owns (F21.R2, decision-log D110), so the alert is the caller's to raise.
  */
 export async function migrate(pool: sql.ConnectionPool, migrations = readMigrations(), onFailed?: (version: string) => Promise<unknown>): Promise<string[]> {
+  const server = (await pool.request().query<{ major: number | null; level: number | null }>(
+    "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int) AS major, (SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()) AS level")).recordset[0]!;
+  const problem = serverVersionProblem(server.major);
+  if (problem) throw new Error(problem);
+  if ((server.level ?? 0) < COMPATIBILITY_LEVEL) await pool.request().query(`ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = ${COMPATIBILITY_LEVEL}`);
   // Readers must not block writers: row versioning gives each statement a consistent snapshot.
   await pool.request().query("IF (SELECT is_read_committed_snapshot_on FROM sys.databases WHERE name = DB_NAME()) = 0 ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE");
   await pool.request().query(`IF OBJECT_ID('schema_migrations') IS NULL CREATE TABLE schema_migrations (version nvarchar(100) PRIMARY KEY, checksum char(64) NOT NULL, applied_at datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME())`);

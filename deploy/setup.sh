@@ -54,7 +54,7 @@ else
     console_site="$PUBLIC_IP"; console_tls="internal"; agent_names="$PUBLIC_IP,localhost"
   fi
   echo
-  echo "Microsoft SQL Server runs in a container. Express edition is free (databases up to 10 GB); Standard, Enterprise and Developer need a licence you hold."
+  echo "Microsoft SQL Server runs in a container. Express edition is free (databases up to 50 GB); Standard, Enterprise and Developer need a licence you hold."
   ask mssql_pid "SQL Server edition (Express, Developer, Standard, Enterprise)" "Express"
   case "$mssql_pid" in Express|Developer|Standard|Enterprise) ;; *) fail "Edition must be Express, Developer, Standard or Enterprise." ;; esac
   ask accept_eula "Do you accept the SQL Server licence terms (https://go.microsoft.com/fwlink/?linkid=857698)? Type Y to accept" ""

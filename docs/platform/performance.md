@@ -58,7 +58,7 @@ Plan a **4 vCPU, 8 GB** machine for 8,000 to 10,000 cabinets (see [cost.md](cost
 
 ## Database size
 
-Target: 10,000 cabinets in one SQL Server **Express** database (10 GB at most, 1.4 GB buffer pool), comfortably under 6 to 7 GB in the first year.
+Target: 10,000 cabinets in one SQL Server **Express** database (50 GB at most on SQL Server 2025, 1.4 GB buffer pool), comfortably under 6 to 7 GB in the first year.
 
 ### What changed (the "data diet", `server/migrations/0001_baseline.sql`)
 

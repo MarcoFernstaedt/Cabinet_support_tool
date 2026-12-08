@@ -32,7 +32,7 @@ Admins only: the **System health** page (Admin -> System health, `GET /api/admin
 
 | Alert | Raised when | Clears |
 |---|---|---|
-| `ops_database` | database data files reach 70% (and then 85%) of the edition limit (SQL Server Express: 10 GB; no alert on editions without a limit). One alert; its title shows the level. | on its own, under 70% |
+| `ops_database` | database data files reach 70% (and then 85%) of the edition limit (SQL Server 2025 Express: 50 GB, older Express 10 GB; no alert on editions without a limit). One alert; its title shows the level. | on its own, under 70% |
 | `ops_disk` | free space on a volume holding the database is under 10% or 5 GB | on its own |
 | `ops_backup` | the last full or differential backup is older than 36 hours, or none is recorded | on its own |
 | `ops_backup_copy` | the last run `deploy/backup.sh` recorded failed (the title names the step), no run has been recorded for 36 hours, or, on a production install, the last run had no `BACKUP_TARGET`. Nothing until backup.sh has recorded a run. | on its own |
@@ -51,9 +51,22 @@ The checks run every 10 minutes (and 30 seconds after start-up). Rates are judge
 The size guard works with the application's normal account (`sys.database_files`). Free disk and backup age need more, and show "unknown" without raising anything until the host admin grants them:
 
 ```sql
-GRANT VIEW SERVER PERFORMANCE STATE TO [cabinet_app_login];   -- SQL Server 2022: sys.dm_os_volume_stats
+GRANT VIEW SERVER PERFORMANCE STATE TO [cabinet_app_login];   -- SQL Server 2022 and later: sys.dm_os_volume_stats
 USE msdb; CREATE USER [cabinet_app_login] FOR LOGIN [cabinet_app_login]; GRANT SELECT ON dbo.backupset TO [cabinet_app_login];
 ```
+
+## Upgrading SQL Server to 2025
+
+The platform runs on SQL Server 2025 or later ([D203](decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)). On an older server, `migrate` stops
+before it changes anything and says which version it found. To move an install of the compose kit:
+
+1. Take a backup and check it finished: `sudo deploy/backup.sh` (see [deploy](../../deploy/README.md)).
+2. Update the repository, so `deploy/compose.yaml` names the SQL Server 2025 image, then from `deploy/` run `docker compose pull mssql`
+   and `docker compose up -d mssql` (`cabinet-compose-local` in place of `docker compose` where `deploy/.env` is protected). On its first start the new server upgrades the databases in place. A 2022 server cannot open them
+   afterwards: the backup from step 1 is the way back.
+3. Start the platform as usual. `migrate` raises the database to compatibility level 170 and applies any new migrations.
+
+System health then shows the 50 GB limit for Express.
 
 ## Sizes
 

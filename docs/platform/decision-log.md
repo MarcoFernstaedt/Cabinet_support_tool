@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D203](#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08) | 2026-12-08 | The platform moves to SQL Server 2025: Express holds 50 GB, the server refuses an older version, and databases run at compatibility level 170 |
 | [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
 | [D200](#d200-the-reference-is-written-from-the-code-operations-contracts-server-settings-and-console-routes-and-ci-fails-when-they-differ-2026-12-07) | 2026-12-07 | The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ |
 | [D199](#d199-the-architecture-is-drawn-containers-deployment-trust-boundaries-and-the-main-flows-as-diagrams-kept-in-the-repository-2026-12-07) | 2026-12-07 | The architecture is drawn: containers, deployment, trust boundaries and the main flows, as diagrams kept in the repository |
@@ -205,6 +206,50 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D8](#d8-database-setup-waits-up-to-300-seconds-per-statement-pr-132) |  | Database setup waits up to 300 seconds per statement (PR #132) |
 | [D9](#d9-result-outbox-each-pending-result-gets-a-strictly-later-write-time-pr-132) |  | Result outbox: each pending result gets a strictly later write time (PR #132) |
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
+
+---
+
+## D203. The platform moves to SQL Server 2025: Express holds 50 GB, the server refuses an older version, and databases run at compatibility level 170 (2026-12-08)
+
+**Decision.** Plan PR 15, the owner's decision of 2026-12-07, made on the condition that Microsoft's own page confirms the 50 GB
+limit. It does: "Editions and supported features of SQL Server 2025" (learn.microsoft.com, updated 2025-11-19) gives Express a
+maximum relational database size of 50 GB, compute of the lesser of 1 socket or 4 cores, and 1,410 MB of buffer pool.
+- *The image.* CI and the compose kit run `mssql/server:2025-CU11-ubuntu-22.04` (17.0.5065.9, built 2026-11-05), pinned by its
+  digest. Same Ubuntu 22.04 base as the 2022 image it replaces.
+- *The migration check.* `migrate` reads the server's major version first and refuses anything below 17 with a sentence that says so,
+  before it touches the database, so an install cannot half-upgrade on an old server.
+- *The compatibility level.* `migrate` raises a database below 170 to 170. A database restored from a 2022 server keeps 160 until
+  raised; without this, the query optimizer of 2022 would keep running on the new engine and the plans measured in CI would not be
+  the ones in production.
+- *The size guard.* `editionLimitBytes` reads the major version with the edition: Express is 50 GB from version 17 and 10 GB before
+  it; a version it cannot read keeps the smaller limit. The System health alert at 70% and 85% therefore fires at 35 and 42.5 GB.
+- Docs that named SQL Server 2022 or the 10 GB limit as current now say 2025 and 50 GB; measurements taken on 2022 keep saying so.
+
+**Why.** At 10,000 cabinets the first year was estimated at about 9.2 GB against Express's old 10 GB, which made a paid edition or
+aggressive retention the next step. 50 GB removes that pressure for years at no licence cost.
+
+**Considered.**
+- *Keep accepting SQL Server 2022.* Rejected: the size guard, the compatibility level and CI would each have two cases, and
+  nothing runs 2022 in production yet.
+- *The `2025-latest` tag.* Rejected: it moves, and today it is the Ubuntu 24.04 image, a base change the CU pin does not make.
+- *Setting the compatibility level in the deploy kit's database setup.* Not done: a database restored or brought over another way
+  would skip it; `migrate` runs on every install and upgrade.
+
+**Costs.** An install on SQL Server 2022 must upgrade SQL Server before it can update the platform. In the compose kit that is the
+new image starting on the old volume, which upgrades the databases in place; a 2022 server cannot open them afterwards, so the backup
+before it is the way back. The retention budget (PR 82) is sized against 50 GB.
+
+**Proven.**
+- The limits quoted above, read from Microsoft's page on 2026-12-08.
+- On SQL Server 2025 CU11: the database tests (db, operations, migration immutability and the sync-cabinets migration, 37) pass; a
+  test database comes out of the migrations at level 170, and one set back to 160 is raised to 170 by `migrate` with nothing else
+  applied.
+- `serverVersionProblem` accepts 17 and 18 and refuses 16, 15, 0, a negative, a fraction, an unreadable (null) and a NaN version,
+  naming the version it read.
+- The size guard: Express at 17 and 18 is 50 GB, at 16 or an unreadable version 10 GB; Enterprise Developer and Standard have none.
+- On SQL Server 2022, `migrate` refuses with the upgrade's name and creates no table.
+- The whole server suite on SQL Server 2025 CU11: 1,333 tests, none failing, the ten that need the agent run against the real agent
+  build.
 
 ---
 

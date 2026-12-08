@@ -177,7 +177,7 @@ const DETAIL_CURSOR = "maintenance.eventDetailSeq";
 
 /**
  * Clears `detail` and `source` of events older than EVENT_DETAIL_DAYS that have no alert, so the database keeps every event for the whole
- * retention period (90 days by default) within SQL Server Express's 10 GB. Events with an alert stay whole, as do security events and the
+ * retention period (90 days by default) in a few GB (performance.md "Database size"). Events with an alert stay whole, as do security events and the
  * crash records (BugCheck, Kernel-Power 41, unexpected shutdown) the crash timelines read. Walks the events in sequence order from a stored
  * cursor in batches (a clustered-key range each, never a scan from the start), so a night's work is only the day that just became old.
  */

@@ -27,7 +27,7 @@ how it is run, what was decided, and what is left.
 
 ## How it is built and run
 
-- [sqlserver-port.md](sqlserver-port.md): the platform database on SQL Server 2022.
+- [sqlserver-port.md](sqlserver-port.md): the platform database on SQL Server 2025.
 - [performance.md](performance.md): sizing and the load test.
 - [windows-coverage-review.md](windows-coverage-review.md): what the platform reads on Windows, and what is missing.
 - [cost.md](cost.md): what running this costs.

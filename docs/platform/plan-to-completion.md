@@ -821,7 +821,7 @@ and which diffs as text, so no new dependency. From here on, every PR updates th
 ### S. Scale and operations (8)
 15. **SQL Server 2025** (the owner's decision): the image, CI, the compatibility level, a migration check, and the size guard reading
     the new limit. It starts by confirming the 50 GB limit on Microsoft's own page; if that fails, the platform stays on 2022 and the
-    retention budget (PR 82) is held to 10 GB instead.
+    retention budget (PR 82) is held to 10 GB instead. (Confirmed on 2026-12-08: 50 GB on Microsoft's page, so the platform moves, D203.)
 16. **Resumable downloads with server download slots**, so a fleet rollout never starves the heartbeats. A cabinet refused a slot is
     told when to come back, and the rollout view shows it as waiting, not failed.
 17. **A shed request backs off only its own loop** on the agent, so load shedding never stops the heartbeat (#297).
