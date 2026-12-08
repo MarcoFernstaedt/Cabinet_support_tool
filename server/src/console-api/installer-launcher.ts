@@ -19,6 +19,7 @@
 //      installer it contains by its exact path. The protected folder is removed whatever happens.
 // The batch part never interpolates a path into a command: the launcher's own path reaches PowerShell as an environment
 // variable. ASCII only and CRLF line endings, and every line cmd.exe reads stays far below its 8,191-character limit.
+import { platformCa } from "./platform-ca.js";
 
 export type LauncherPackage = { name: string; sha256: string } | null;
 
@@ -28,9 +29,9 @@ export type LauncherInput = {
   /** Where the agent API answers, and the port it answers on. */
   host: string | null;
   port: number | null;
-  /** The platform CA certificate (PEM) and its upper-case hex SHA-256. */
+  /** The platform CA certificate (PEM). The SHA-256 the installer receives is computed from these bytes. */
   caPem: string;
-  caSha256: string;
+  caSha256?: string;
   /** The one-time install token this file is made for. */
   token: string;
   /** Decided by the server: a development build is unsigned and the installer has to be told to accept it. */
@@ -63,8 +64,8 @@ function packageLine(p: LauncherPackage): string {
 export function launcherPayload(o: LauncherInput): string {
   const host = check(o.host, HOST, "the agent API host");
   const port = Number.isInteger(o.port) && (o.port ?? 0) > 0 && (o.port ?? 0) < 65536 ? o.port! : 8443;
-  const caPem = check(o.caPem, PEM, "the platform CA").replace(/\r\n/g, "\n").trim();
-  const caSha = check(o.caSha256, SHA256, "the platform CA SHA-256").toUpperCase();
+  const ca = platformCa(check(o.caPem, PEM, "the platform CA"));
+  if (o.caSha256 !== undefined) check(o.caSha256, SHA256, "the platform CA SHA-256");
   const token = check(o.token, TOKEN, "the install token");
   if (!o.packages["windows-x64"] && !o.packages["windows-x86"]) throw new Error("the installer cannot be made: this server has no agent package");
 
@@ -86,11 +87,8 @@ $packages = @{
 }
 $serverHost = '${host}'
 $serverPort = ${port}
-$caSha = '${caSha}'
+$caSha = '${ca.sha256}'
 $token = '${token}'
-$caPem = @'
-${caPem}
-'@
 
 try {
     # 1. This machine's Windows, asked of Windows itself: a 32-bit PowerShell on 64-bit Windows would otherwise say x86.
@@ -142,7 +140,7 @@ try {
     # 4. The CA and the token go beside it, inside the protected folder.
     $caFile = Join-Path $Stage 'platform-ca.pem'
     $tokenFile = Join-Path $Stage 'token.txt'
-    [IO.File]::WriteAllText($caFile, $caPem + "\`n", (New-Object Text.ASCIIEncoding))
+    [IO.File]::WriteAllBytes($caFile, [Convert]::FromBase64String('${ca.base64}'))
     [IO.File]::WriteAllText($tokenFile, $token, (New-Object Text.ASCIIEncoding))
 
     # 5. Install, with the same Windows PowerShell this runs in.
