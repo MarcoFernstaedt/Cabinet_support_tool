@@ -74,7 +74,7 @@ export async function r(app, o) {
   ]);
 });
 
-test("a route registered in a loop over a literal list gets one row per entry, with that entry's own check", () => {
+test("a route registered in a loop over a literal list gets one row per entry, named by the entry", () => {
   const source = `
 export async function r(app, o) {
   for (const [path, role] of [["propose", "tier2"], ["approve", "admin"]] as const) {
