@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D200](#d200-the-reference-is-written-from-the-code-operations-contracts-server-settings-and-console-routes-and-ci-fails-when-they-differ-2026-12-07) | 2026-12-07 | The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ |
 | [D199](#d199-the-architecture-is-drawn-containers-deployment-trust-boundaries-and-the-main-flows-as-diagrams-kept-in-the-repository-2026-12-07) | 2026-12-07 | The architecture is drawn: containers, deployment, trust boundaries and the main flows, as diagrams kept in the repository |
 | [D198](#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07) | 2026-12-07 | The specs describe what is built; milestone and roadmap specs retire, and a link check holds every reference |
 | [D197](#d197-the-plan-cache-tests-survive-another-tests-database-work-the-lock-test-waits-for-its-holder-the-claim-race-waits-for-the-claim-and-the-signing-test-reports-what-happened-when-one-admin-signs-two-waiting-versions-at-the-same-moment-2026-12-07) | 2026-12-07 | The plan-cache tests survive another test's database work, the lock test waits for its holder, the claim race waits for the claim, and the signing test reports what happened when one Admin signs two waiting versions at the same moment |
@@ -203,6 +204,47 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D8](#d8-database-setup-waits-up-to-300-seconds-per-statement-pr-132) |  | Database setup waits up to 300 seconds per statement (PR #132) |
 | [D9](#d9-result-outbox-each-pending-result-gets-a-strictly-later-write-time-pr-132) |  | Result outbox: each pending result gets a strictly later write time (PR #132) |
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
+
+---
+
+## D200. The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ (2026-12-07)
+
+**Decision.** Plan PR 12. `server/src/reference.ts` writes four pages into `docs/reference`, and `npm run reference` in `server`
+rewrites them:
+- *Operations*, from the catalog the agent compiles in and each operation's schema: kind, minimum role, confirmation, expiry, rate
+  class, safety net and what it does.
+- *Contracts*, every schema in `contracts/schemas` by folder, with its description. A new folder stops the script until it is named.
+- *Server configuration*, from a new table, `server/src/environment.ts`: every environment variable, who reads it, its default,
+  what it takes, whether it is required, secret or for tests only. `config.ts` now takes its whole-number defaults and limits from
+  that table, so the page cannot state a range the server does not enforce.
+- *Console permissions*, from the route files: each of the 309 routes with the first check it makes, a role directly or through a
+  helper in the same file (which may also require an ability), or a live session. A route registered in a loop over a literal
+  list, inline or declared by name in the same file, is listed once per entry, so `propose` and `approve` get their own rows. The five routes open without signing in are
+  listed in the script with what protects each. Any other route that checks nothing stops the script, naming it.
+
+A CI step runs the script with `--check` before the server's suite, and a server test compares the pages too.
+
+**Why.** The reference a reader needs most (what an operation is, what a variable does, who may call a route) was spread across
+specs that drifted from the code. Written from the code and checked on every change, it cannot drift.
+
+**Considered.**
+- *Reading the console's permissions from a running server.* Rejected: the role is checked inside each handler, so a running server
+  says which routes exist, not who may call them, without calling each one.
+- *Declaring each route's role in its registration.* Not done: it changes 309 routes for a page. The scanner reads the code as it
+  is, and a route it cannot read fails CI, which is the check that matters.
+- *A documentation generator from npm.* Rejected: no new dependency; the pages are tables.
+
+**Costs.** A new environment variable needs a row in the table, or a test fails. A new route needs a role check the scanner
+recognises (`o.guards.role`, `o.guards.session`, or a helper in the same file that calls one), or an entry in the open list.
+
+**Proven.**
+- The four pages match the code; `--check` passes, and with one schema's description changed it reports the operations and contracts
+  pages. With a file reading an unlisted variable, the names-read check reports it with its file.
+- Every whole-number range in the table is refused one below and one above, and at both ends accepted, by `loadConfig`; unset, each
+  takes the table's default.
+- The scanner, on hostile sources: a route with no check, or calling an unknown function, has none; a guard in the next route does
+  not count for the one before; a helper's ability is kept; a route added with no check stops the script, naming it and its file.
+- The server builds, and the link check passes with the new pages.
 
 ---
 
