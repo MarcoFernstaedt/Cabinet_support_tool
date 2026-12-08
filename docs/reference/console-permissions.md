@@ -4,19 +4,19 @@
 
 Every check is made on the server; the console hides what a role cannot use, but that is never the protection. Roles rank Tier 1,
 Tier 2, Admin, and a route open to a role is open to every role above it. A route open without signing in says what protects it
-instead. A segment in braces is one of several paths registered by the same code.
+instead.
 
 | Who may call it | Routes |
 |---|---|
-| Tier 1 | 129 |
-| Tier 1, holding `runRollouts` | 6 |
-| Tier 2 | 22 |
-| Admin | 113 |
+| Tier 1 | 132 |
+| Tier 1, holding `runRollouts` | 8 |
+| Tier 2 | 26 |
+| Admin | 131 |
 | Anyone signed in | 7 |
 | a site installer's token, which expires and is used up | 1 |
 | anyone: any other API path answers not found | 1 |
 | anyone: says only whether the server is up | 1 |
-| anyone: the console's own files | 1 |
+| anyone: the console's own files, registered only when the console is built | 1 |
 | anyone: this is the sign-in, limited per account and per address | 1 |
 
 ## Abilities
@@ -43,19 +43,7 @@ reaches.
 
 | Method | Path | Who may call it | File |
 |---|---|---|---|
-| POST | `{path}/pending/discard` | Admin | service-routes.ts |
-| POST | `{path}/signature` | Admin | service-routes.ts |
-| GET | `{path}/to-sign` | Admin | service-routes.ts |
-| GET | `/*` | anyone: the console's own files | server.ts |
-| PUT | `/api/{level}s/:id/scanner` | Tier 2 | fleet-routes.ts |
-| GET | `/api/{table}/:id/approved-apps` | Tier 1 | service-routes.ts |
-| PUT | `/api/{table}/:id/approved-apps` | Admin | service-routes.ts |
-| GET | `/api/{table}/:id/disabled-services` | Tier 1 | service-routes.ts |
-| PUT | `/api/{table}/:id/disabled-services` | Tier 2 | service-routes.ts |
-| PUT | `/api/{table}/:id/disk-thresholds` | Admin | disk-routes.ts |
-| PUT | `/api/{table}/:id/enforcement/mode` | Admin | enforcement-routes.ts |
-| GET | `/api/{table}/:id/watched-services` | Tier 1 | service-routes.ts |
-| PUT | `/api/{table}/:id/watched-services` | Tier 2 | service-routes.ts |
+| GET | `/*` | anyone: the console's own files, registered only when the console is built | server.ts |
 | ALL | `/api/*` | anyone: any other API path answers not found | server.ts |
 | POST | `/api/action-runs` | Tier 1 | action-run-routes.ts |
 | GET | `/api/action-runs/:id` | Tier 1 | action-run-routes.ts |
@@ -69,6 +57,9 @@ reaches.
 | GET | `/api/admin/agent-package` | Admin | setup-routes.ts |
 | GET | `/api/admin/approved-apps` | Tier 1 | service-routes.ts |
 | PUT | `/api/admin/approved-apps` | Admin | service-routes.ts |
+| POST | `/api/admin/approved-apps/pending/discard` | Admin | service-routes.ts |
+| POST | `/api/admin/approved-apps/signature` | Admin | service-routes.ts |
+| GET | `/api/admin/approved-apps/to-sign` | Admin | service-routes.ts |
 | GET | `/api/admin/audit` | Admin | manage-routes.ts |
 | POST | `/api/admin/audit/verify` | Admin | manage-routes.ts |
 | GET | `/api/admin/bootstrap-tokens` | Admin | admin-routes.ts |
@@ -124,7 +115,9 @@ reaches.
 | GET | `/api/admin/rollouts` | Tier 1, holding `runRollouts` | upgrade-routes.ts |
 | POST | `/api/admin/rollouts` | Tier 1, holding `runRollouts` | upgrade-routes.ts |
 | GET | `/api/admin/rollouts/:id` | Tier 1, holding `runRollouts` | upgrade-routes.ts |
-| POST | `/api/admin/rollouts/:id/{action}` | Tier 1, holding `runRollouts` | upgrade-routes.ts |
+| POST | `/api/admin/rollouts/:id/pause` | Tier 1, holding `runRollouts` | upgrade-routes.ts |
+| POST | `/api/admin/rollouts/:id/resume` | Tier 1, holding `runRollouts` | upgrade-routes.ts |
+| POST | `/api/admin/rollouts/:id/stop` | Tier 1, holding `runRollouts` | upgrade-routes.ts |
 | GET | `/api/admin/security-alerts` | Admin | manage-routes.ts |
 | POST | `/api/admin/security-alerts/:id/resolve` | Admin | manage-routes.ts |
 | GET | `/api/admin/security-alerts/summary` | Admin | manage-routes.ts |
@@ -181,8 +174,10 @@ reaches.
 | POST | `/api/baselines/import` | Tier 2 | baseline-routes.ts |
 | GET | `/api/baselines/versions/:id` | Tier 1 | baseline-routes.ts |
 | PUT | `/api/baselines/versions/:id` | Tier 2 | baseline-routes.ts |
-| POST | `/api/baselines/versions/:id/{path}` | Tier 2 | baseline-routes.ts |
-| POST | `/api/baselines/versions/:id/{path}` | Admin | baseline-routes.ts |
+| POST | `/api/baselines/versions/:id/approve` | Admin | baseline-routes.ts |
+| POST | `/api/baselines/versions/:id/propose` | Tier 2 | baseline-routes.ts |
+| POST | `/api/baselines/versions/:id/reject` | Admin | baseline-routes.ts |
+| POST | `/api/baselines/versions/:id/withdraw` | Tier 2 | baseline-routes.ts |
 | GET | `/api/bulk/firewall-policy` | Tier 1 | firewall-routes.ts |
 | POST | `/api/bulk/firewall-policy` | Tier 1 | firewall-routes.ts |
 | GET | `/api/cabinet-diagnoses/:id` | Tier 1 | troubleshoot-routes.ts |
@@ -190,6 +185,9 @@ reaches.
 | POST | `/api/cabinets/:id/app-control` | Tier 2 | control-routes.ts |
 | GET | `/api/cabinets/:id/approved-apps` | Tier 1 | service-routes.ts |
 | PUT | `/api/cabinets/:id/approved-apps` | Admin | service-routes.ts |
+| POST | `/api/cabinets/:id/approved-apps/pending/discard` | Admin | service-routes.ts |
+| POST | `/api/cabinets/:id/approved-apps/signature` | Admin | service-routes.ts |
+| GET | `/api/cabinets/:id/approved-apps/to-sign` | Admin | service-routes.ts |
 | GET | `/api/cabinets/:id/baseline` | Tier 1 | baseline-routes.ts |
 | GET | `/api/cabinets/:id/commands` | Tier 1 | fleet-routes.ts |
 | POST | `/api/cabinets/:id/commands` | Tier 1 | fleet-routes.ts |
@@ -207,9 +205,11 @@ reaches.
 | GET | `/api/cabinets/:id/disabled-services` | Tier 1 | service-routes.ts |
 | PUT | `/api/cabinets/:id/disabled-services` | Tier 2 | service-routes.ts |
 | GET | `/api/cabinets/:id/disk-thresholds` | Tier 1 | disk-routes.ts |
+| PUT | `/api/cabinets/:id/disk-thresholds` | Admin | disk-routes.ts |
 | GET | `/api/cabinets/:id/drift` | Tier 1 | baseline-routes.ts |
 | GET | `/api/cabinets/:id/enforcement` | Tier 1 | service-routes.ts |
 | POST | `/api/cabinets/:id/enforcement/discard` | Admin | service-routes.ts |
+| PUT | `/api/cabinets/:id/enforcement/mode` | Admin | enforcement-routes.ts |
 | POST | `/api/cabinets/:id/enforcement/signature` | Admin | service-routes.ts |
 | GET | `/api/cabinets/:id/events` | Tier 1 | alert-routes.ts |
 | GET | `/api/cabinets/:id/evidence` | Tier 1 | crash-routes.ts |
@@ -233,14 +233,26 @@ reaches.
 | GET | `/api/cabinets/:id/usb-power` | Tier 1 | fleet-routes.ts |
 | GET | `/api/cabinets/:id/watched-services` | Tier 1 | service-routes.ts |
 | PUT | `/api/cabinets/:id/watched-services` | Tier 2 | service-routes.ts |
+| GET | `/api/clients/:id/approved-apps` | Tier 1 | service-routes.ts |
+| PUT | `/api/clients/:id/approved-apps` | Admin | service-routes.ts |
+| POST | `/api/clients/:id/approved-apps/pending/discard` | Admin | service-routes.ts |
+| POST | `/api/clients/:id/approved-apps/signature` | Admin | service-routes.ts |
+| GET | `/api/clients/:id/approved-apps/to-sign` | Admin | service-routes.ts |
 | PUT | `/api/clients/:id/clock-tolerance` | Tier 2 | fleet-routes.ts |
+| GET | `/api/clients/:id/disabled-services` | Tier 1 | service-routes.ts |
+| PUT | `/api/clients/:id/disabled-services` | Tier 2 | service-routes.ts |
+| PUT | `/api/clients/:id/disk-thresholds` | Admin | disk-routes.ts |
+| PUT | `/api/clients/:id/enforcement/mode` | Admin | enforcement-routes.ts |
 | PUT | `/api/clients/:id/fingerprint-scanner` | Admin | service-routes.ts |
 | GET | `/api/clients/:id/firewall-policy` | Tier 1 | firewall-routes.ts |
 | PUT | `/api/clients/:id/firewall-policy` | Admin | firewall-routes.ts |
+| PUT | `/api/clients/:id/scanner` | Tier 2 | fleet-routes.ts |
 | PUT | `/api/clients/:id/sync-ports` | Admin | fleet-routes.ts |
 | PUT | `/api/clients/:id/time-zone` | Tier 2 | fleet-routes.ts |
 | GET | `/api/clients/:id/usb-power` | Tier 1 | fleet-routes.ts |
 | PUT | `/api/clients/:id/usb-power` | Admin | fleet-routes.ts |
+| GET | `/api/clients/:id/watched-services` | Tier 1 | service-routes.ts |
+| PUT | `/api/clients/:id/watched-services` | Tier 2 | service-routes.ts |
 | GET | `/api/commands/:id` | Tier 1 | fleet-routes.ts |
 | GET | `/api/crash-signatures` | Tier 1 | crash-routes.ts |
 | GET | `/api/crash-signatures/report` | Tier 1 | crash-routes.ts |
@@ -289,14 +301,17 @@ reaches.
 | GET | `/api/reports/activity` | Tier 1 | report-routes.ts |
 | GET | `/api/rules` | Tier 1 | alert-routes.ts |
 | POST | `/api/rules` | Tier 2 | alert-routes.ts |
-| POST | `/api/rules/:id/{path}` | Admin | alert-routes.ts |
+| POST | `/api/rules/:id/approve` | Admin | alert-routes.ts |
 | POST | `/api/rules/:id/disable` | Admin | alert-routes.ts |
 | GET | `/api/rules/:id/history` | Tier 1 | alert-routes.ts |
+| POST | `/api/rules/:id/reject` | Admin | alert-routes.ts |
 | POST | `/api/rules/:id/rollback` | Admin | alert-routes.ts |
 | POST | `/api/rules/preview` | Tier 2 | alert-routes.ts |
 | GET | `/api/runbooks` | Tier 1 | troubleshoot-routes.ts |
 | POST | `/api/runbooks` | Tier 2 | troubleshoot-routes.ts |
-| POST | `/api/runbooks/:id/{how}` | Admin | troubleshoot-routes.ts |
+| POST | `/api/runbooks/:id/approve` | Admin | troubleshoot-routes.ts |
+| POST | `/api/runbooks/:id/reject` | Admin | troubleshoot-routes.ts |
+| POST | `/api/runbooks/:id/retire` | Admin | troubleshoot-routes.ts |
 | GET | `/api/runbooks/overview` | Tier 1 | troubleshoot-routes.ts |
 | GET | `/api/settings/clock-tolerance` | Tier 1 | fleet-routes.ts |
 | PUT | `/api/settings/clock-tolerance` | Admin | fleet-routes.ts |
@@ -310,16 +325,28 @@ reaches.
 | PUT | `/api/settings/time-zone` | Admin | fleet-routes.ts |
 | GET | `/api/settings/usb-power` | Tier 1 | fleet-routes.ts |
 | PUT | `/api/settings/usb-power` | Admin | fleet-routes.ts |
+| GET | `/api/sites/:id/approved-apps` | Tier 1 | service-routes.ts |
+| PUT | `/api/sites/:id/approved-apps` | Admin | service-routes.ts |
+| POST | `/api/sites/:id/approved-apps/pending/discard` | Admin | service-routes.ts |
+| POST | `/api/sites/:id/approved-apps/signature` | Admin | service-routes.ts |
+| GET | `/api/sites/:id/approved-apps/to-sign` | Admin | service-routes.ts |
 | PUT | `/api/sites/:id/clock-tolerance` | Tier 2 | fleet-routes.ts |
+| GET | `/api/sites/:id/disabled-services` | Tier 1 | service-routes.ts |
+| PUT | `/api/sites/:id/disabled-services` | Tier 2 | service-routes.ts |
+| PUT | `/api/sites/:id/disk-thresholds` | Admin | disk-routes.ts |
+| PUT | `/api/sites/:id/enforcement/mode` | Admin | enforcement-routes.ts |
 | GET | `/api/sites/:id/firewall-policy` | Tier 1 | firewall-routes.ts |
 | PUT | `/api/sites/:id/firewall-policy` | Admin | firewall-routes.ts |
 | PUT | `/api/sites/:id/network-baseline` | Tier 2 | fleet-routes.ts |
+| PUT | `/api/sites/:id/scanner` | Tier 2 | fleet-routes.ts |
 | GET | `/api/sites/:id/standards` | Tier 1 | fleet-routes.ts |
 | POST | `/api/sites/:id/standards/apply` | Admin | fleet-routes.ts |
 | PUT | `/api/sites/:id/sync` | Admin | fleet-routes.ts |
 | PUT | `/api/sites/:id/time-zone` | Tier 2 | fleet-routes.ts |
 | GET | `/api/sites/:id/usb-power` | Tier 1 | fleet-routes.ts |
 | PUT | `/api/sites/:id/usb-power` | Admin | fleet-routes.ts |
+| GET | `/api/sites/:id/watched-services` | Tier 1 | service-routes.ts |
+| PUT | `/api/sites/:id/watched-services` | Tier 2 | service-routes.ts |
 | GET | `/api/stream` | Tier 1 | server.ts |
 | GET | `/api/trends/errors` | Tier 1 | troubleshoot-routes.ts |
 | POST | `/api/trends/refresh` | Admin | troubleshoot-routes.ts |

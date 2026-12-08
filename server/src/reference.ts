@@ -120,7 +120,7 @@ export const OPEN_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/auth/login": "anyone: this is the sign-in, limited per account and per address",
   "GET /api/health": "anyone: says only whether the server is up",
   "ALL /api/*": "anyone: any other API path answers not found",
-  "GET /*": "anyone: the console's own files",
+  "GET /*": "anyone: the console's own files, registered only when the console is built",
   "GET /api/install/package": "a site installer's token, which expires and is used up",
 };
 
@@ -153,12 +153,51 @@ export function routesIn(source: string, file: string): Route[] {
       changed = true;
     });
   }
+  const loops = literalLoops(source);
   const starts = [...source.matchAll(/\bapp\.(get|post|put|delete|patch|all)\(\s*(?:"([^"]+)"|`([^`]+)`)/g)];
-  return starts.map((m, i) => {
+  return starts.flatMap((m, i) => {
     const body = source.slice(m.index, i + 1 < starts.length ? starts[i + 1]!.index : source.length);
-    const path = (m[2] ?? m[3]!).replace(/\$\{(\w+)\}/g, "{$1}");
-    return { method: m[1]!.toUpperCase(), path, access: firstCheck(body), file };
+    const access = firstCheck(body);
+    const template = m[2] ?? m[3]!;
+    // Inside a loop over a literal list, one registration is one route per entry: each is named, not folded into a braced segment.
+    const loop = loops.filter(l => m.index > l.from && m.index < l.to).pop();
+    const bindings = loop && loop.names.some(n => template.includes(`\${${n}}`)) ? loop.entries : [{}];
+    return bindings.map(b => ({ method: m[1]!.toUpperCase(), path: template.replace(/\$\{(\w+)\}/g, (_, n: string) => b[n] ?? `{${n}}`), access, file }));
   });
+}
+
+interface LiteralLoop { from: number; to: number; names: string[]; entries: Record<string, string>[] }
+
+/**
+ * The loops over a literal list in a route file (`for (const how of ["a", "b"] as const)`, over tuples,
+ * `for (const [path, run] of [["propose", f], ["withdraw", g]] as const)`, or over a list declared by name in the same file as a
+ * literal), each with the text it covers: the lines indented
+ * deeper than the loop. Each entry binds the loop's names to the string literals at their places; other values bind nothing.
+ */
+export function literalLoops(source: string): LiteralLoop[] {
+  const out: LiteralLoop[] = [];
+  for (const m of source.matchAll(/^( *)for \(const (\w+|\[[\w, ]+\]) of (?:\[(.*)\] as const|(\w+))\)/gm)) {
+    const indent = m[1]!.length;
+    const names = m[2]!.replace(/[[\]\s]/g, "").split(",");
+    // A list named in the loop is read from its declaration in the same file, when that is a literal list.
+    const list = m[3] ?? new RegExp(`const ${m[4]}(?::[^=]+)? = \\[([\\s\\S]*?)\\];`).exec(source)?.[1];
+    if (list === undefined) continue;
+    const items = m[2]!.startsWith("[") ? [...list.matchAll(/\[([^\]]*)\]/g)].map(t => t[1]!.split(",")) : list.split(",").map(x => [x]);
+    const entries = items.map(parts => Object.fromEntries(names.flatMap((n, k) => {
+      const literal = /^\s*"([\w/:-]+)"\s*$/.exec(parts[k] ?? "");
+      return literal ? [[n, literal[1]!]] : [];
+    })));
+    const lineEnd = source.indexOf("\n", m.index);
+    let to = lineEnd < 0 ? source.length : lineEnd;
+    for (const line of source.slice(to + 1).split("\n")) {
+      const depth = line.length - line.trimStart().length;
+      if (line.trim() !== "" && (depth < indent || (depth === indent && !line.trimStart().startsWith("}")))) break;
+      to += line.length + 1;
+      if (depth === indent) break;
+    }
+    out.push({ from: m.index, to, names, entries });
+  }
+  return out;
 }
 
 export function consoleRoutes(root = ROOT): Route[] {
@@ -193,7 +232,7 @@ export function permissionsReference(root = ROOT): string {
   return `${HEADER("Console permissions", "the route files in `server/src/console-api`")}
 Every check is made on the server; the console hides what a role cannot use, but that is never the protection. Roles rank Tier 1,
 Tier 2, Admin, and a route open to a role is open to every role above it. A route open without signing in says what protects it
-instead. A segment in braces is one of several paths registered by the same code.
+instead.
 
 ${table(["Who may call it", "Routes"], [...byAccess].map(([who, n]) => [who, String(n)]))}
 

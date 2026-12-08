@@ -217,8 +217,9 @@ rewrites them:
 - *Server configuration*, from a new table, `server/src/environment.ts`: every environment variable, who reads it, its default,
   what it takes, whether it is required, secret or for tests only. `config.ts` now takes its whole-number defaults and limits from
   that table, so the page cannot state a range the server does not enforce.
-- *Console permissions*, from the route files: each of the 282 routes with the first check it makes, a role directly or through a
-  helper in the same file (which may also require an ability), or a live session. The five routes open without signing in are
+- *Console permissions*, from the route files: each of the 309 routes with the first check it makes, a role directly or through a
+  helper in the same file (which may also require an ability), or a live session. A route registered in a loop over a literal
+  list, inline or declared by name in the same file, is listed once per entry, so `propose` and `approve` get their own rows. The five routes open without signing in are
   listed in the script with what protects each. Any other route that checks nothing stops the script, naming it.
 
 A CI step runs the script with `--check` before the server's suite, and a server test compares the pages too.
@@ -229,7 +230,7 @@ specs that drifted from the code. Written from the code and checked on every cha
 **Considered.**
 - *Reading the console's permissions from a running server.* Rejected: the role is checked inside each handler, so a running server
   says which routes exist, not who may call them, without calling each one.
-- *Declaring each route's role in its registration.* Not done: it changes 282 routes for a page. The scanner reads the code as it
+- *Declaring each route's role in its registration.* Not done: it changes 309 routes for a page. The scanner reads the code as it
   is, and a route it cannot read fails CI, which is the check that matters.
 - *A documentation generator from npm.* Rejected: no new dependency; the pages are tables.
 

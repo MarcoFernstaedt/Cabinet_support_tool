@@ -29,7 +29,7 @@ test("each whole-number range in the table is the one the server enforces at sta
   assert.ok(ranged.length >= 12);
   for (const v of ranged) {
     for (const ok of [v.min!, v.max!]) assert.doesNotThrow(() => loadConfig({ ...base, [v.name]: String(ok) }), `${v.name}=${ok}`);
-    for (const bad of [v.min! - 1, v.max! + 1, "", "ten"])
+    for (const bad of [v.min! - 1, v.max! + 1, `${v.min}.5`, `${v.max! - 1}.5`, "", "ten"])
       if (bad !== "" || v.default !== undefined) assert.throws(() => loadConfig({ ...base, [v.name]: String(bad) }), new RegExp(v.name), `${v.name}=${bad}`);
   }
 });
@@ -71,6 +71,31 @@ export async function r(app, o) {
     ["GET", "/d", ""],
     ["PUT", "/e", "signed in"],
     ["ALL", "/f", ""],
+  ]);
+});
+
+test("a route registered in a loop over a literal list gets one row per entry, with that entry's own check", () => {
+  const source = `
+export async function r(app, o) {
+  for (const [path, role] of [["propose", "tier2"], ["approve", "admin"]] as const) {
+    app.post(\`/v/:id/\${path}\`, async request => { await o.guards.role(request, role === "admin" ? "admin" : "tier2"); });
+  }
+  const levels: [Level, string][] = [["fleet", "/api/x"], ["site", "/api/sites/:id/x"]];
+  for (const [level, path] of levels) {
+    app.get(\`\${path}/to-sign\`, async request => { await o.guards.role(request, "admin"); });
+  }
+  for (const how of ["a", other, "b\\"] as const)
+    app.put(\`/w/\${how}\`, async request => { await o.guards.role(request, "tier1"); });
+  for (const name of undeclared)
+    app.put(\`/u/\${name}\`, async request => { await o.guards.role(request, "tier1"); });
+  app.get(\`/after/\${path}\`, async request => { await o.guards.role(request, "tier1"); });
+}`;
+  assert.deepEqual(routesIn(source, "f.ts").map(r => [r.method, r.path]), [
+    ["POST", "/v/:id/propose"], ["POST", "/v/:id/approve"],
+    ["GET", "/api/x/to-sign"], ["GET", "/api/sites/:id/x/to-sign"],
+    ["PUT", "/w/a"], ["PUT", "/w/{how}"], ["PUT", "/w/{how}"],
+    ["PUT", "/u/{name}"],
+    ["GET", "/after/{path}"],
   ]);
 });
 

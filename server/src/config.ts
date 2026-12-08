@@ -83,7 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         maxConnectionsPerSource: whole("AGENT_MAX_CONNECTIONS_PER_SOURCE") } },
     database: { agentPoolMax: whole("AGENT_DB_POOL_MAX"), consolePoolMax: whole("CONSOLE_DB_POOL_MAX"), jobsPoolMax: whole("JOBS_DB_POOL_MAX") },
     tls: {},
-    packages: { dir: env.PACKAGE_DIR ?? fileURLToPath(new URL("../../../data/packages", import.meta.url)), maxBytes: Number(env.PACKAGE_MAX_MB ?? "500") * 1024 * 1024 },
+    packages: { dir: env.PACKAGE_DIR ?? fileURLToPath(new URL("../../../data/packages", import.meta.url)), maxBytes: whole("PACKAGE_MAX_MB") * 1024 * 1024 },
     releases: { dir: env.RELEASE_DIR ?? fileURLToPath(new URL("../../../data/releases", import.meta.url)), maxBytes: 500 * 1024 * 1024 },
     maintenanceAt: maintenanceAt(env.MAINTENANCE_AT),
     agentSetup: { host: publicHost, port: publicPort === "" ? port : Number(publicPort),
@@ -103,7 +103,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (env.NODE_ENV === "production") throw new Error("APPROVED_LIST_KEYS_DIR is for tests and refuses to run in production.");
     config.approvedListKeysDir = env.APPROVED_LIST_KEYS_DIR;
   }
-  if (!(config.packages.maxBytes > 0 && config.packages.maxBytes <= 2 * 1024 * 1024 * 1024)) throw new Error("PACKAGE_MAX_MB must be 1 to 2048.");
   // A different trusted publisher list is for tests only; production always uses contracts/trust, the list the agent compiles in.
   if (env.PACKAGE_TRUST_DIR) {
     if (env.NODE_ENV === "production") throw new Error("PACKAGE_TRUST_DIR is for tests and refuses to run in production.");
