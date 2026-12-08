@@ -59,7 +59,7 @@ public enum FailureKind
 /// "connected" instead of each backing off on its own. Only real network failures (no answer at all)
 /// take the whole connection down; an answer, even 503 or 429, means the server was reached, and the
 /// loop that got it waits for itself (<see cref="AgentConnection"/> honours its Retry-After). A poll
-/// the server turns away answers 200 with reconnectAfterMs, which does hold every loop. A connection
+/// the server turns away answers 200 with reconnectAfterMs, which holds the poll only. A connection
 /// that was up and is reset waits a random 0–30 s before the first retry, and a network change resets the backoff.
 /// </summary>
 public sealed class Connectivity
@@ -194,16 +194,13 @@ public sealed class Connectivity
                 Reached();
                 break;
             case FailureKind.Network:
-                Down(e.Message, networkReset: true, e.RetryAfter);
+                Down(e.Message, e.RetryAfter);
                 break;
         }
         return kind;
     }
 
-    /// <summary>The server asked every request to wait (reconnectAfterMs on a poll answer: it is shutting down or shedding load).</summary>
-    public void ServerAskedToWait(TimeSpan wait) => Down("The platform server asked the agent to reconnect later.", networkReset: false, serverWait: wait);
-
-    private void Down(string reason, bool networkReset, TimeSpan? serverWait)
+    private void Down(string reason, TimeSpan? serverWait)
     {
         bool lost;
         lock (_gate)
@@ -215,7 +212,7 @@ public sealed class Connectivity
             TimeSpan backoff = _backoff.Next();
             // A connection that was up and has just been reset: every cabinet behind the same failure sees it at once,
             // so the first retry is spread over 0–30 s instead of coming at the first backoff step.
-            if (lost && networkReset) backoff = TimeSpan.FromMilliseconds(_random.NextDouble() * _resetJitter.TotalMilliseconds);
+            if (lost) backoff = TimeSpan.FromMilliseconds(_random.NextDouble() * _resetJitter.TotalMilliseconds);
             _backoffUntil = now + backoff;
             if (serverWait is { } w)
             {

@@ -826,7 +826,8 @@ and which diffs as text, so no new dependency. From here on, every PR updates th
 16. **Resumable downloads with server download slots**, so a fleet rollout never starves the heartbeats. A cabinet refused a slot is
     told when to come back, and the rollout view shows it as waiting, not failed. (D204: 16 slots per agent API process by default,
     `AGENT_DOWNLOAD_SLOTS`; a package install refused one reports the new failure code `busy` and is sent again after the wait.)
-17. **A shed request backs off only its own loop** on the agent, so load shedding never stops the heartbeat (#297).
+17. **A shed request backs off only its own loop** on the agent, so load shedding never stops the heartbeat (#297). (Built: the poll's
+    `reconnectAfterMs` holds the poll only, and the load simulator matches the agent, D205.)
 18. **First contact is cheap.** A cabinet's first heartbeat no longer opens a batch of alerts. Fixes the measured tail latency and the
     shedding that continued after the ramp.
 19. **Metrics endpoint** for external monitoring: heartbeat rate, shed rate, queue depth, database size and growth, backup age and

@@ -212,7 +212,7 @@ public sealed class ConnectionLoopTests : IDisposable
         };
         await Run(Connection(server), async _ => await Until(() => { lock (times) return times.Count >= 2; }, "the second poll"));
         lock (times) Assert.True(times[1] - times[0] >= TimeSpan.FromMilliseconds(1400), $"{times[1] - times[0]}");
-        Assert.True(Logged("asked the agent to reconnect"));
+        Assert.True(Logged("asked the command poll to come back in 1.5 s"));
     }
 
     [Fact]
@@ -374,9 +374,8 @@ public sealed class ConnectionLoopTests : IDisposable
     }
 
     [Fact]
-    public async Task A_polls_own_shed_answer_still_holds_every_loop()
+    public async Task A_polls_own_shed_answer_holds_the_poll_and_the_heartbeat_goes_on()
     {
-        // The 200 with reconnectAfterMs is the one server answer that asks the whole connection to wait (it is sent to polls only).
         var server = new FakeServer();
         var times = new List<DateTime>();
         server.Commands = (_, _) =>
@@ -390,7 +389,23 @@ public sealed class ConnectionLoopTests : IDisposable
         server.Heartbeat = (_, _) => { lock (beatsAt) beatsAt.Add(DateTime.UtcNow); return Task.FromResult(FakeServer.Json($$$"""{"serverTime":"{{{FakeServer.ServerTime}}}","scanner":{"hardwareIds":null}}""")); };
         await Run(Connection(server), async _ => await Until(() => { lock (times) return times.Count >= 2; }, "the second poll"));
         DateTime shedAt; lock (times) shedAt = times[0];
-        lock (beatsAt) Assert.DoesNotContain(beatsAt, b => b > shedAt + TimeSpan.FromMilliseconds(100) && b < shedAt + TimeSpan.FromMilliseconds(1400));
+        lock (times) Assert.True(times[1] - times[0] >= TimeSpan.FromMilliseconds(1400), $"{times[1] - times[0]}");
+        lock (beatsAt) Assert.True(beatsAt.Count(b => b > shedAt + TimeSpan.FromMilliseconds(100) && b < shedAt + TimeSpan.FromMilliseconds(1400)) >= 2,
+            string.Join(", ", beatsAt.Select(b => (b - shedAt).TotalMilliseconds)));
+    }
+
+    [Fact]
+    public async Task A_poll_sent_away_with_a_wait_of_zero_does_not_spin()
+    {
+        var server = new FakeServer();
+        int polls = 0;
+        server.Commands = (_, _) =>
+        {
+            Interlocked.Increment(ref polls);
+            return Task.FromResult(FakeServer.Json($$"""{"serverTime":"{{FakeServer.ServerTime}}","commands":[],"reconnectAfterMs":0}"""));
+        };
+        await Run(Connection(server), async _ => await Task.Delay(2500));
+        Assert.InRange(Volatile.Read(ref polls), 1, 3);
     }
 
     [Fact]

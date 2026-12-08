@@ -3643,7 +3643,7 @@ export interface CommandsResponse {
    */
   pollSeconds?: number;
   /**
-   * The server is shutting down or shedding load: wait this long (already randomised by the server) before the next request.
+   * The server is shutting down or shedding load: the next poll waits this long (already randomised by the server), and at least a second. It holds the poll only; the heartbeat, results and events go on.
    */
   reconnectAfterMs?: number;
 }
