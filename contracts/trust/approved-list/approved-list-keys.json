@@ -1,4 +1,10 @@
 {
   "version": 1,
-  "keys": []
+  "keys": [
+    {
+      "keyId": "06658d79e4ed2f50e99175567cf7de696a1615daa0ce3fd9925852b0e813b3bf",
+      "name": "Admin list-signing key",
+      "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFN2gfS2WxTfYm3iEwxVmm4RUqRf6AsyMBbyR7QbX9xVWkfeOV+62G5fv13Q22xlnHWu+DPAz0OzWiXyNY6anAA=="
+    }
+  ]
 }
