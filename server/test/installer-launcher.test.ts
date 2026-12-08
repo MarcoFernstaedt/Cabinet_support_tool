@@ -4,10 +4,12 @@
 // close a quote and become code. The PowerShell parts are parsed by a real PowerShell when one is installed.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LAUNCHER_NAME, PAYLOAD_MARKER, bootstrapScript, launcherPayload, launcherScript, type LauncherInput } from "../src/console-api/installer-launcher.js";
+import { platformCa } from "../src/console-api/platform-ca.js";
 import { tempDir } from "./helpers.js";
 
 const PEM = "-----BEGIN CERTIFICATE-----\n" + "MIIB".padEnd(64, "A") + "\n" + "B".repeat(64) + "\n" + "C".repeat(40) + "=\n-----END CERTIFICATE-----\n";
@@ -138,6 +140,20 @@ test("both PowerShell parts parse", { skip: !hasPwsh() && "no PowerShell on this
       { encoding: "utf8", env: { ...process.env, PARSE_FILE: path } });
     assert.equal(out.trim().split("\n")[0], "0", `${name} has parse errors: ${out}`);
   }
+});
+
+test("the platform CA bytes written by the script match its declared SHA-256", () => {
+  const caPem = PEM.trimEnd().replace(/\n/g, "\r\n");
+  const script = launcherScript({ ...base, caPem });
+  assert.ok(!script.includes("-----BEGIN CERTIFICATE-----"));
+  const embedded = /\[IO\.File\]::WriteAllBytes\(\$caFile, \[Convert\]::FromBase64String\('([A-Za-z0-9+/=]+)'\)\)/.exec(script);
+  const declared = /\$caSha = '([A-F0-9]{64})'/.exec(script);
+  assert.ok(embedded);
+  assert.ok(declared);
+  assert.match(script, /-PlatformCaSha256', \$caSha/);
+  const bytes = Buffer.from(embedded[1]!, "base64");
+  assert.equal(createHash("sha256").update(bytes).digest("hex").toUpperCase(), declared[1]);
+  assert.equal(declared[1], platformCa(caPem).sha256);
 });
 
 function hasPwsh(): boolean {
