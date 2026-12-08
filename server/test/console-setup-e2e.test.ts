@@ -127,7 +127,7 @@ test("set up and demo: add a support member, enrol a real agent from the setup p
     // The installer carries what the cabinet needs: this server's address, the CA and a token, nothing to type.
     assert.match(installer, new RegExp(`\\$serverHost = 'localhost'\r\n\\$serverPort = ${agentPort}\r\n`));
     const token = /\$token = '([A-Za-z0-9_-]+)'/.exec(installer)![1]!;
-    const caPem = /\$caPem = @'\r\n([\s\S]+?)\r\n'@/.exec(installer)![1]!.replace(/\r\n/g, "\n") + "\n";
+    const caPem = Buffer.from(/\[IO\.File\]::WriteAllBytes\(\$caFile, \[Convert\]::FromBase64String\('([A-Za-z0-9+/=]+)'\)\)/.exec(installer)![1]!, "base64").toString("utf8");
     assert.equal(caPem, key.certificatePem.replace(/\r\n/g, "\n").trim() + "\n", "the CA in the installer is this server's");
     const caFile = join(dir, "from-console-ca.pem");
     writeFileSync(caFile, caPem);

@@ -55,6 +55,7 @@ flowchart LR
 | What is left to build | the [plan to completion](docs/platform/plan-to-completion.md) |
 | Questions waiting on the owner | [open decisions](docs/spec/09-open-decisions.md); answered ones are in [decided questions](docs/spec/10-decided-questions.md) |
 | How to run, deploy and support it | [operations](docs/platform/operations.md), [deploy](deploy/README.md), the [platform documents](docs/platform/README.md) |
+| What each test suite proves, and what CI runs | the [testing guide](docs/platform/testing.md) |
 | How each part builds and tests | the README in [contracts](contracts/README.md), [server](server/README.md), [console](console/README.md) and [agent](agent/README.md) |
 
 ## Build and test

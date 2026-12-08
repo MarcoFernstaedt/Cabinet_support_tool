@@ -54,6 +54,8 @@ jobs:
         timeout-minutes: 40
         env:
           TEST_AGENT_DLL: ${{ github.workspace }}/agent/tests/Cabinet.Agent.TestAgent/bin/Release/net10.0/Cabinet.Agent.TestAgent.dll
+          # Every address the browser tests open, for the next step (docs/platform/testing.md "Console page coverage").
+          CONSOLE_PAGES_FILE: ${{ runner.temp }}/console-pages.jsonl
         run: |
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium
@@ -68,6 +70,9 @@ jobs:
           fi
           npm audit --audit-level=low
           npm audit signatures
+      - name: Every console page is opened by a browser test
+        working-directory: server
+        run: node dist/test/console-coverage.js "$RUNNER_TEMP/console-pages.jsonl"
       - name: Agent API under load (1,000 simulated agents with their own certificates, 3 minutes; the full 8,000 run is a rollout gate)
         working-directory: server
         timeout-minutes: 10

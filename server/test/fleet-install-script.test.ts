@@ -16,6 +16,7 @@ import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { fleetInstallScript } from "../src/console-api/fleet-install-script.js";
 import { ConsoleHarness, ORIGIN, type Account } from "./console-harness.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
+import { platformCa } from "../src/console-api/platform-ca.js";
 import { tempDir } from "./helpers.js";
 
 let db: TestDatabase;
@@ -131,4 +132,21 @@ test("the script is never made from a value that could close a quote, or from a 
     assert.throws(() => fleetInstallScript({ ...base, ...bad } as never), /cannot be made|not valid/, JSON.stringify(bad));
   assert.ok(fleetInstallScript({ ...base, unsigned: true }).includes("-AllowUnsigned"), "a development build is said so in the script");
   assert.ok(!fleetInstallScript(base).includes("-AllowUnsigned"));
+});
+
+test("the platform CA bytes written by the script match its declared SHA-256", () => {
+  const pem = caPem.trimEnd().replace(/\r?\n/g, "\r\n");
+  const script = fleetInstallScript({
+    consoleOrigin: ORIGIN, host: "agents.example.test", port: 8443, caPem: pem,
+    packages: { "windows-x64": sha(x64), "windows-x86": null }, token: "A".repeat(43), unsigned: false,
+  });
+  assert.ok(!script.includes("-----BEGIN CERTIFICATE-----"));
+  const embedded = /\[IO\.File\]::WriteAllBytes\(\$caFile, \[Convert\]::FromBase64String\('([A-Za-z0-9+/=]+)'\)\)/.exec(script);
+  const declared = /\$caSha = '([A-F0-9]{64})'/.exec(script);
+  assert.ok(embedded);
+  assert.ok(declared);
+  assert.match(script, /-PlatformCaSha256', \$caSha/);
+  const bytes = Buffer.from(embedded[1]!, "base64");
+  assert.equal(createHash("sha256").update(bytes).digest("hex").toUpperCase(), declared[1]);
+  assert.equal(declared[1], platformCa(pem).sha256);
 });
