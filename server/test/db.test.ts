@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { audit, transaction, verifyAuditChain } from "../src/db/db.js";
 import { createPool, placeholders } from "../src/db/db.js";
-import { connectOwner, migrate, MIGRATIONS_DIR, readMigrations } from "../src/db/migrate.js";
+import { COMPATIBILITY_LEVEL, connectOwner, migrate, MIGRATIONS_DIR, readMigrations, serverVersionProblem } from "../src/db/migrate.js";
 import { JSON_COLUMNS } from "../src/db/json-columns.js";
 import { asOwner, createTestDatabase, type TestDatabase } from "./database.js";
 
@@ -22,6 +22,32 @@ test("migrations run once and refuse to run an edited migration", async () => {
     writeFileSync(join(dir, "0001_baseline.sql"), "-- edited\n", { flag: "a" });
     await assert.rejects(migrate(owner, readMigrations(dir)), /changed after it was applied/);
   } finally { await owner.close(); }
+});
+
+test("the platform runs on SQL Server 2025 or later, and says why it will not on an older or unreadable version", () => {
+  assert.equal(serverVersionProblem(17), null);
+  assert.equal(serverVersionProblem(18), null);
+  for (const v of [16, 15, 0, -17, 16.9, null, Number.NaN]) assert.match(serverVersionProblem(v) ?? "", /needs SQL Server 2025 \(version 17\) or later/, String(v));
+  assert.match(serverVersionProblem(16)!, /reports version 16\./);
+  assert.match(serverVersionProblem(null)!, /reports version unknown\./);
+});
+
+test("migrate refuses an older server before it sends anything else", async () => {
+  const sent: string[] = [];
+  const pool = { request: () => ({ query: async (text: string) => { sent.push(text); return { recordset: [{ major: 16, level: 160 }] }; } }) };
+  await assert.rejects(migrate(pool as never, []), /needs SQL Server 2025 \(version 17\) or later; this server reports version 16\./);
+  assert.equal(sent.length, 1, "only the version was asked for");
+  assert.match(sent[0]!, /ProductMajorVersion/);
+});
+
+test("migrating raises a database brought over at an older compatibility level to SQL Server 2025's, and leaves one already there", async () => {
+  const level = async () => (await asOwner(db, o => o.query<{ level: number }>("SELECT compatibility_level AS level FROM sys.databases WHERE name = DB_NAME()"))).rows[0]!.level;
+  assert.equal(await level(), COMPATIBILITY_LEVEL, "a database the migrations built");
+  await asOwner(db, o => o.query("ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 160"));
+  assert.equal(await level(), 160);
+  const owner = await connectOwner(db.ownerUrl);
+  try { assert.deepEqual(await migrate(owner), [], "nothing else to apply"); } finally { await owner.close(); }
+  assert.equal(await level(), COMPATIBILITY_LEVEL);
 });
 
 test("audit entries chain, and the chain verifies", async () => {

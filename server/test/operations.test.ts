@@ -232,11 +232,14 @@ test("the reporter raises one open alert per kind for a sustained shed rate and 
 
 // ---- Health checks and alerts ----------------------------------------------------------------------------------------------------------
 
-test("the edition limit: Express is 10 GB, other editions have none", () => {
-  assert.equal(editionLimitBytes("Express Edition (64-bit)"), 10 * 1024 ** 3);
-  assert.equal(editionLimitBytes("Developer Edition (64-bit)"), null);
-  assert.equal(editionLimitBytes("Standard Edition (64-bit)"), null);
-  assert.equal(editionLimitBytes(null), null);
+test("the edition limit: Express is 50 GB from SQL Server 2025 and 10 GB before it, other editions have none", () => {
+  assert.equal(editionLimitBytes("Express Edition (64-bit)", 17), 50 * 1024 ** 3);
+  assert.equal(editionLimitBytes("Express Edition with Advanced Services (64-bit)", 18), 50 * 1024 ** 3);
+  assert.equal(editionLimitBytes("Express Edition (64-bit)", 16), 10 * 1024 ** 3);
+  assert.equal(editionLimitBytes("Express Edition (64-bit)", null), 10 * 1024 ** 3, "a version that cannot be read keeps the smaller limit");
+  assert.equal(editionLimitBytes("Enterprise Developer Edition (64-bit)", 17), null);
+  assert.equal(editionLimitBytes("Standard Edition (64-bit)", 17), null);
+  assert.equal(editionLimitBytes(null, 17), null);
 });
 
 test("database size: an alert at 70% and at 85% of the limit (one open alert, its title follows the level); it clears when the size is back under", async () => {

@@ -28,7 +28,7 @@ input.
 The server tests need SQL Server. Each test file that uses SQL Server creates its own database and drops it afterwards, so files run side by side.
 
 ```
-docker run -d --name sqltest -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<a local password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+docker run -d --name sqltest -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<a local password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04
 cd console && npm ci && npm run build      # the browser tests serve console/dist
 cd ../server && npm ci
 npx playwright install chromium

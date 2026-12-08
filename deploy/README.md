@@ -1,6 +1,6 @@
 # Demo deployment
 
-This folder runs the platform on one Linux VPS for a demo: Microsoft SQL Server 2022, the server (agent API and console API), the console, and Caddy for HTTPS. It also builds the Windows agent, so you can install it on a laptop that connects over the internet.
+This folder runs the platform on one Linux VPS for a demo: Microsoft SQL Server 2025, the server (agent API and console API), the console, and Caddy for HTTPS. It also builds the Windows agent, so you can install it on a laptop that connects over the internet.
 
 This is a demo setup. It uses the development certificate authority. Do not connect real cabinets to it.
 
@@ -10,7 +10,7 @@ This is a demo setup. It uses the development certificate authority. Do not conn
 | --- | --- | --- |
 | `caddy` | HTTPS for the console. Gets a certificate for your domain automatically. | 80, 443 |
 | `server` | The agent API (mutual TLS) and the console. | 8443 (agent API) |
-| `mssql` | The database (SQL Server 2022 for Linux). Not reachable from outside. | none |
+| `mssql` | The database (SQL Server 2025 for Linux). Not reachable from outside. | none |
 | `migrate` | Runs once at each start. Creates the database, updates its schema and the app's database login. | none |
 
 The agent API on port 8443 is published directly, not through Caddy. Agents sign in with client certificates, and those must reach the server itself. A caller without a certificate still completes the TLS handshake, but it can reach only the health check and the two enrollment routes (enrolling needs a one-time bootstrap token); every other route refuses it.
@@ -117,6 +117,9 @@ Run these in the `deploy` folder.
 
 ## Update
 
+An update that moves SQL Server to a newer major version (2022 to 2025, decision-log D203) upgrades the database in place, and it
+cannot be undone: take a backup first and follow "Upgrading SQL Server to 2025" in [operations](../docs/platform/operations.md).
+
 1. `git pull`
 2. `cd deploy && docker compose up -d --build`
 
@@ -152,9 +155,11 @@ gpg --decrypt --passphrase-file /root/.cabinet-backup-key --batch /var/backups/c
 docker compose stop server
 docker compose cp /tmp/cabinet.bak mssql:/var/opt/mssql/data/cabinet.bak && rm /tmp/cabinet.bak
 docker compose exec -T mssql sh -c '/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
-  -Q "ALTER DATABASE cabinet SET SINGLE_USER WITH ROLLBACK IMMEDIATE; RESTORE DATABASE cabinet FROM DISK = N'"'"'/var/opt/mssql/data/cabinet.bak'"'"' WITH REPLACE, CHECKSUM; ALTER DATABASE cabinet SET MULTI_USER"; rm -f /var/opt/mssql/data/cabinet.bak'
-docker compose up -d
+  -Q "ALTER DATABASE cabinet SET SINGLE_USER WITH ROLLBACK IMMEDIATE; RESTORE DATABASE cabinet FROM DISK = N'"'"'/var/opt/mssql/data/cabinet.bak'"'"' WITH REPLACE, CHECKSUM; ALTER DATABASE cabinet SET MULTI_USER"; s=$?; rm -f /var/opt/mssql/data/cabinet.bak; exit $s' \
+  && docker compose up -d
 ```
+
+The restore's exit status is kept through the clean-up, so a restore that fails prints its error and leaves the server stopped.
 
 Without the `pki` backup, restored cabinets cannot connect: their certificates were issued by the old CA. Test a restore on a spare machine once a month.
 

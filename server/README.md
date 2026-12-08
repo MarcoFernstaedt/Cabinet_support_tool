@@ -162,7 +162,7 @@ Security behaviour:
 ## Run it locally
 
 ```bash
-# SQL Server 2022 (for example: docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest)
+# SQL Server 2025 (for example: docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04)
 export DATABASE_OWNER_URL='sqlserver://sa:<password>@localhost:1433/cabinet?trustServerCertificate=true'   # creation and migrations only
 node ../deploy/database-setup.mjs create
 npm ci && npm run build && npm run admin -- migrate
@@ -195,7 +195,7 @@ On the cabinet, in an elevated PowerShell:
 
 ## Tests
 
-`npm test` needs a SQL Server 2022 where `TEST_DATABASE_ADMIN_URL` (default `sqlserver://sa:Dev-Only-Pass-1%21@localhost:1433/master?trustServerCertificate=true`) can create databases. Each test file gets its own database.
+`npm test` needs a SQL Server 2025 where `TEST_DATABASE_ADMIN_URL` (default `sqlserver://sa:Dev-Only-Pass-1%21@localhost:1433/master?trustServerCertificate=true`) can create databases. Each test file gets its own database.
 
 The end-to-end test runs the real agent connection code against the server when `TEST_AGENT_DLL` points at the built `agent/tests/Cabinet.Agent.TestAgent`, as CI does.
 
