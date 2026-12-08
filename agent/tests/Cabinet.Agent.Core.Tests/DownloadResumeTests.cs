@@ -11,6 +11,7 @@ public sealed class DownloadResumeTests : IDisposable
 {
     private static readonly X509Certificate2 Ca = SelfSigned();
     private static readonly byte[] File1 = RandomNumberGenerator.GetBytes(300_000);
+    private static readonly byte[] Junk = RandomNumberGenerator.GetBytes(250_000);
     private readonly string _dir = Directory.CreateTempSubdirectory("download-").FullName;
     private readonly List<(RangeHeaderValue? Range, RangeConditionHeaderValue? IfRange)> _asked = [];
 
@@ -141,8 +142,10 @@ public sealed class DownloadResumeTests : IDisposable
             Download = (request, token) =>
             {
                 if (++call > 1) return whole(request, token);
+                _asked.Add((request.Headers.Range, request.Headers.IfRange));
                 long start = startShift < 0 ? 50_000 : 50_000 + startShift;
-                var response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(File1[50_000..]) };
+                // Not the rest of the file: appended to the kept part, it would make a file that is not File1.
+                var response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(Junk) };
                 response.Content.Headers.ContentRange = new ContentRangeHeaderValue(start, end, total);
                 response.Headers.ETag = new EntityTagHeaderValue("\"v1\"");
                 return Task.FromResult(response);
@@ -150,7 +153,12 @@ public sealed class DownloadResumeTests : IDisposable
         };
         using var api = Client(server);
         await Download(api);
+        Assert.Equal(2, _asked.Count);
+        Assert.Equal(50_000, _asked[0].Range!.Ranges.Single().From);
+        Assert.Null(_asked[1].Range);
+        Assert.Null(_asked[1].IfRange);
         Assert.Equal(File1, File.ReadAllBytes(Destination));
+        Assert.False(File.Exists(Destination + ".part"));
     }
 
     [Fact]

@@ -444,10 +444,11 @@ export async function evaluate(db: Queryable, rolloutId: string): Promise<void> 
       details: { rolloutId, finishedBatch: batch, succeeded, counted, nextBatch: next } });
     await issuePackageCommands(db, rolloutId);
     await evaluate(db, rolloutId); // an empty or already-upgraded batch moves on at once
-  } else if (offered === 0 && !(await offeredEarlier(db, rolloutId, batch))) {
+  } else if (offered === 0 && !(await offeredEarlier(db, rolloutId, batch)) && !(await waitingForSlot(db, rolloutId))) {
     // The rollout ends here, so nothing is left waiting (D80): every target still pending, in any batch the rollout reached, is closed
     // as skipped, saying whether the cabinet was offline. An offer still open in an earlier batch is waited for first: it gets its
-    // outcome, or times out after OUTCOME_TIMEOUT_MINUTES (checkRollouts), before the rollout completes.
+    // outcome, or times out after OUTCOME_TIMEOUT_MINUTES (checkRollouts), before the rollout completes. So is a cabinet sent back to
+    // wait for a download slot: it gets its second try once its wait is over.
     const closed = (await db.query<{ outcome: string | null }>(
       `UPDATE t SET state = 'skipped',
                outcome = CASE WHEN k.last_heartbeat_at IS NULL OR k.last_heartbeat_at < DATEADD(second, -$2, SYSUTCDATETIME()) THEN 'offline' ELSE NULL END,
@@ -461,6 +462,16 @@ export async function evaluate(db: Queryable, rolloutId: string): Promise<void> 
       details: { rolloutId, lastBatch: batch, succeeded, counted, closedOffline: closed.filter(c => c.outcome === "offline").length, closedNotReached: closed.filter(c => c.outcome === null).length } });
   }
 }
+
+/**
+ * Whether a cabinet sent back to wait for a download slot has yet to be sent its install again: still waiting, or done waiting and
+ * online, so the next send reaches it. One that went offline does not hold the rollout open; completion closes it as offline.
+ */
+const waitingForSlot = async (db: Queryable, rolloutId: string) =>
+  !!(await db.query(`SELECT TOP (1) 1 FROM rollout_targets t JOIN cabinets k ON k.id = t.cabinet_id
+                      WHERE t.rollout_id = $1 AND t.state = 'pending' AND t.download_wait_until IS NOT NULL
+                        AND (t.download_wait_until > SYSUTCDATETIME() OR k.last_heartbeat_at >= DATEADD(second, -$2, SYSUTCDATETIME()))`,
+    [rolloutId, OFFLINE_AFTER_MS / 1000])).rows[0];
 
 /** Whether an offer made in an earlier batch than `batch` still has no outcome. */
 const offeredEarlier = async (db: Queryable, rolloutId: string, batch: number) =>
@@ -482,6 +493,18 @@ export async function checkRollouts(pool: Pool): Promise<void> {
     await packageOutcomes(c);
     for (const r of (await c.query<{ id: string }>("SELECT id FROM rollouts WHERE state = 'running'")).rows) { await evaluate(c, r.id); await issuePackageCommands(c, r.id); }
   });
+}
+
+/**
+ * The first agent that waits when it is refused a download slot. An older one treats the refusal as a failed download (an upgrade it
+ * then does not try again until it restarts), so it is never refused: it is served even past the slots, as before them.
+ */
+export const DOWNLOAD_SLOTS_FROM_AGENT = "0.5.0-0";
+
+/** Whether an agent of this version may be refused a download slot. */
+export function knowsDownloadSlots(agentVersion: string | null | undefined): boolean {
+  if (typeof agentVersion !== "string") return false;
+  try { return compareVersions(agentVersion, DOWNLOAD_SLOTS_FROM_AGENT) >= 0; } catch { return false; }
 }
 
 /** How long a cabinet refused a download slot is told to wait before it asks again, in seconds: spread so the waiting ones do not return together. */

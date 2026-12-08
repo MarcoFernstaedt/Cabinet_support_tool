@@ -294,3 +294,47 @@ test("an agent upgrade's outcome timeout counts from the last wait for a downloa
   await checkRollouts(db.app);
   assert.deepEqual([(await target()).state, (await target()).outcome], ["failed", "timed_out"]);
 });
+
+test("a rollout whose rate is met does not complete while a cabinet waits for a download slot: that cabinet gets its second try", async () => {
+  const f = await fleet(3, 0);
+  const id = await start(await pkg(), f.a[0]!, { target: { kind: "site", id: f.siteA }, batches: [{ cabinets: 2 }], successRatePercent: 50 });
+  await answer((await installs(id))[0]!.id, "succeeded");
+  await checkRollouts(db.app);
+  const second = (await installs(id)).filter(c => c.cabinet_id.toLowerCase() !== f.a[0]!.toLowerCase());
+  assert.equal(second.length, 2);
+  const [done, busy] = second as [typeof second[0], typeof second[0]];
+  await answer(done.id, "succeeded");
+  await answer(busy.id, "failed", "busy");
+  await checkRollouts(db.app);
+  const waiting = () => rolloutTargets(db.app, id).then(t => t.find(x => x.cabinetId.toLowerCase() === busy.cabinet_id.toLowerCase())!);
+  assert.equal((await rollout(id)).state, "running", "half the batch succeeded, but one cabinet is still waiting");
+  assert.deepEqual([(await waiting()).state, (await waiting()).message], ["pending", "Waiting for a download slot."]);
+
+  await db.app.query("UPDATE rollout_targets SET download_wait_until = DATEADD(second, -1, SYSUTCDATETIME()) WHERE rollout_id = $1 AND cabinet_id = $2", [id, busy.cabinet_id]);
+  await checkRollouts(db.app);
+  const retry = (await installs(id)).find(c => c.cabinet_id.toLowerCase() === busy.cabinet_id.toLowerCase() && c.id !== busy.id);
+  assert.ok(retry, "its second try");
+  await answer(retry!.id, "succeeded");
+  await checkRollouts(db.app);
+  assert.equal((await rollout(id)).state, "completed");
+  assert.equal((await waiting()).state, "succeeded");
+});
+
+test("a cabinet that went offline while it waited for a download slot does not hold the rollout open once its wait is over", async () => {
+  const f = await fleet(3, 0);
+  const id = await start(await pkg(), f.a[0]!, { target: { kind: "site", id: f.siteA }, batches: [{ cabinets: 2 }], successRatePercent: 50 });
+  await answer((await installs(id))[0]!.id, "succeeded");
+  await checkRollouts(db.app);
+  const [done, busy] = (await installs(id)).filter(c => c.cabinet_id.toLowerCase() !== f.a[0]!.toLowerCase());
+  assert.ok(done && busy);
+  await answer(done.id, "succeeded");
+  await answer(busy.id, "failed", "busy");
+  await checkRollouts(db.app);
+  assert.equal((await rollout(id)).state, "running");
+  await db.app.query("UPDATE cabinets SET last_heartbeat_at = DATEADD(hour, -2, SYSUTCDATETIME()) WHERE id = $1", [busy.cabinet_id]);
+  await db.app.query("UPDATE rollout_targets SET download_wait_until = DATEADD(second, -1, SYSUTCDATETIME()) WHERE rollout_id = $1 AND cabinet_id = $2", [id, busy.cabinet_id]);
+  await checkRollouts(db.app);
+  assert.equal((await rollout(id)).state, "completed");
+  const t = (await rolloutTargets(db.app, id)).find(x => x.cabinetId.toLowerCase() === busy.cabinet_id.toLowerCase())!;
+  assert.deepEqual([t.state, t.outcome], ["skipped", "offline"]);
+});

@@ -54,8 +54,11 @@ async function enrolled(name: string): Promise<Identity> {
   await db.app.query(`INSERT INTO commands (id, cabinet_id, operation, params, issued_by, issued_at, expires_at, status, delivered_at)
                       VALUES (NEWID(), $1, 'package.install', $2, $3, SYSUTCDATETIME(), DATEADD(minute, 2, SYSUTCDATETIME()), 'delivered', SYSUTCDATETIME())`,
     [cabinetId, JSON.stringify({ packageId, packageType: "driver", sha256: SHA }), admin]);
+  // An agent that knows the refusal (0.5.0 on); setOld makes one an older agent.
+  await db.app.query("UPDATE cabinets SET agent_version = '0.5.0' WHERE id = $1", [cabinetId]);
   return { key: agentKey, certPem: status.certificate, cabinetId };
 }
+const setVersion = (who: Identity, v: string) => db.app.query("UPDATE cabinets SET agent_version = $2 WHERE id = $1", [who.cabinetId, v]);
 
 test.before(async () => {
   db = await createTestDatabase();
@@ -148,6 +151,48 @@ test("a cabinet with no open install for the package is answered not found, and 
   const other = `/agent/v1/packages/${randomUUID()}`;
   for (let i = 0; i < 3; i++) { const r = await open(other, a); assert.equal(r.statusCode, 404); await body(r); }
   const r = await open(`/agent/v1/packages/${packageId}`, b);
+  assert.equal(r.statusCode, 200);
+  await body(r);
+});
+
+test("an agent from before the slots is never refused: it is served past them, as it was before, because it would count the refusal as a failed download", async () => {
+  await settle();
+  const path = `/agent/v1/packages/${packageId}`;
+  const first = await open(path, a);
+  assert.equal(first.statusCode, 200);
+  first.pause();
+  for (const old of ["0.4.0", "0.4.9", "0.4.99-rc.1", "garbage"]) {
+    await setVersion(b, old);
+    const served = await open(path, b);
+    assert.equal(served.statusCode, 200, old);
+    served.destroy();
+  }
+  await setVersion(b, "0.5.0");
+  const refused = await open(path, b);
+  assert.equal(refused.statusCode, 503, "the same cabinet on 0.5.0 is refused");
+  await body(refused);
+  first.destroy();
+  await settle();
+  const after = await open(path, b);
+  assert.equal(after.statusCode, 200, "the downloads served past the slots gave theirs back too");
+  await body(after);
+});
+
+test("a cabinet that goes away before its answer, at any point, gives the slot back", async () => {
+  await settle();
+  const path = `/agent/v1/packages/${packageId}`;
+  for (let i = 0; i < 25; i++) {
+    await new Promise<void>(resolve => {
+      const req = httpsRequest({ host: "127.0.0.1", port, path, method: "GET", servername: "localhost", ca: key.certificatePem, agent: false, key: a.key.keyPem, cert: a.certPem });
+      req.on("error", () => resolve()); req.on("close", () => resolve());
+      req.on("response", res => res.destroy());
+      req.end();
+      // Cut off after a different moment each time: before, during and after the server's lookup and audit write.
+      setTimeout(() => req.destroy(), i * 2);
+    });
+  }
+  await settle(); await settle();
+  const r = await open(path, b);
   assert.equal(r.statusCode, 200);
   await body(r);
 });

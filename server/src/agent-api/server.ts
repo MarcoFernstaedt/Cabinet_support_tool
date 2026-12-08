@@ -33,7 +33,7 @@ import { releaseForAgent, releasePackageForAgent, type ReleaseStore } from "../s
 import { knowsSignedList } from "../services/approved-list-signing.js";
 import { knowsEnforcement } from "../services/enforcement-document.js";
 import { knowsScannerWatch } from "../services/client-scanner.js";
-import { anyRolloutRunning, DOWNLOAD_RETRY_SECONDS, offerFor, recordDownloadWait, recordUpgradeStatus } from "../services/rollouts.js";
+import { anyRolloutRunning, DOWNLOAD_RETRY_SECONDS, knowsDownloadSlots, offerFor, recordDownloadWait, recordUpgradeStatus } from "../services/rollouts.js";
 import { PacingCache } from "../services/settings.js";
 import { Presence } from "./presence.js";
 import { revocationEpoch } from "./revocations.js";
@@ -744,25 +744,27 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
 
     // ---- Downloads: at most admission.downloadSlots stream at once from this process ---------------------------------------------
     let downloading = 0;
-    const takeSlot = (): (() => void) | null => {
-      if (downloading >= admission.downloadSlots) return null;
+    // `over` takes one even when none is free: an agent that does not know the refusal is served as before the slots (D204).
+    const takeSlot = (over = false): (() => void) | null => {
+      if (downloading >= admission.downloadSlots && !over) return null;
       downloading++;
       let held = true;
       return () => { if (held) { held = false; downloading--; } };
     };
+    const mayRefuse = async (cabinetId: string) =>
+      knowsDownloadSlots((await o.pool.query<{ v: string | null }>("SELECT agent_version AS v FROM cabinets WHERE id = $1", [cabinetId])).rows[0]?.v);
     const refuseSlot = async (request: FastifyRequest, reply: FastifyReply, kind: "agent" | "package") => {
       const seconds = randomInt(DOWNLOAD_RETRY_SECONDS[0], DOWNLOAD_RETRY_SECONDS[1] + 1);
       await recordDownloadWait(o.pool, request.cabinet!.id, kind, new Date(Date.now() + seconds * 1000));
       return reply.code(503).header("retry-after", String(seconds)).send({ error: "download_busy" });
     };
-    // The slot is given back when the response closes, finished or cut off; a resumed download sends only the rest.
+    // A resumed download sends only the rest.
     const sendDownload = async (request: FastifyRequest, reply: FastifyReply, file: Download, release: () => void,
                                 action: "package.download" | "release.download", details: Record<string, unknown>) => {
       const from = resumeFrom(request.headers.range, request.headers["if-range"] as string | undefined, file);
       if (from === "unsatisfiable") { release(); return reply.code(416).header("content-range", `bytes */${file.size}`).send({ error: "range_not_satisfiable" }); }
       await transaction(o.pool, c => audit(c, { actorKind: "agent", actorId: request.cabinet!.id, action, targetKind: "cabinet", targetId: request.cabinet!.id,
         outcome: "succeeded", details: { ...details, size: file.size, ...(from > 0 ? { from } : {}) } }));
-      reply.raw.once("close", release);
       reply.type("application/octet-stream").header("accept-ranges", "bytes").header("etag", `"${file.tag}"`).header("cache-control", "no-store")
         .header("content-length", String(file.size - from));
       if (from > 0) reply.code(206).header("content-range", `bytes ${from}-${file.size - 1}/${file.size}`);
@@ -770,8 +772,13 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
     };
     const download = async (request: FastifyRequest, reply: FastifyReply, kind: "agent" | "package", find: () => Promise<Download | null>,
                             action: "package.download" | "release.download", details: Record<string, unknown>) => {
-      const release = takeSlot();
+      const release = takeSlot() ?? (await mayRefuse(request.cabinet!.id) ? null : takeSlot(true));
       if (!release) return refuseSlot(request, reply, kind);
+      // The slot is given back when the response closes, finished or cut off, and the listener is attached before anything is awaited:
+      // a cabinet that goes away during the lookup or the audit write still gives it back.
+      reply.raw.once("close", release);
+      // Already gone (its close came before the listener): HTTP/1 says so on the response, HTTP/2 on its stream.
+      if ((reply.raw as { destroyed?: boolean }).destroyed === true || (reply.raw as { stream?: { destroyed?: boolean } }).stream?.destroyed === true) release();
       try {
         const file = await find();
         if (!file) { release(); return reply.code(404).send({ error: "not_found" }); }
