@@ -22,6 +22,7 @@ const ScannerDefault = lazy(() => import("./pages/admin/Admin").then(m => ({ def
 const Setup = lazy(() => import("./pages/admin/Setup").then(m => ({ default: m.Setup })));
 const Upgrades = lazy(() => import("./pages/admin/Upgrades").then(m => ({ default: m.Upgrades })));
 const RolloutDetail = lazy(() => import("./pages/admin/Upgrades").then(m => ({ default: m.RolloutDetail })));
+const FleetStandards = lazy(() => import("./pages/admin/FleetStandards").then(m => ({ default: m.FleetStandards })));
 const ApprovedApps = lazy(() => import("./pages/admin/ApprovedApps").then(m => ({ default: m.ApprovedApps })));
 const AuditLog = lazy(() => import("./pages/admin/Audit").then(m => ({ default: m.AuditLog })));
 const OnlineNow = lazy(() => import("./pages/admin/Audit").then(m => ({ default: m.OnlineNow })));
@@ -120,6 +121,7 @@ function Pages({ onTour }: { onTour: () => void }) {
   if (match("/admin/pending", path)) return <PendingCabinets />;
   if (match("/admin/tokens", path)) return <InstallTokens />;
   if (match("/admin/scanner", path)) return <ScannerDefault />;
+  if (match("/admin/fleet-standards", path)) return <FleetStandards />;
   if (match("/admin/approved-apps", path)) return <ApprovedApps />;
   if (match("/admin/audit", path)) return <AuditLog />;
   if (match("/admin/software", path)) return <SoftwareLibrary />;

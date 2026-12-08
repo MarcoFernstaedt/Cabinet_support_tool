@@ -68,23 +68,14 @@ export const modeScopeKey = (category: EnforceCategory, level: "client" | "site"
 const LEVEL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const asMode = (v: unknown): Mode | null => (v === "hold" || v === "observe" ? v : null);
 
-/** The settings key that holds one category's mode override at one level (the fleet key for the fleet, a scoped key otherwise). */
-const modeKeyAt = (category: EnforceCategory, level: ModeLevel, cabinetId: string, siteId: string, clientId: string): string =>
-  level === "fleet" ? MODE_KEY(category)
-    : level === "cabinet" ? modeScopeKey(category, "cabinet", cabinetId)
-    : level === "site" ? modeScopeKey(category, "site", siteId)
-    : modeScopeKey(category, "client", clientId);
-
-/** The mode for every enforceable category on one cabinet: the most specific level that sets it, else the built-in hold. */
-export async function enforcementModes(db: Queryable, cabinetId: string): Promise<Record<EnforceCategory, { mode: Mode; source: ModeLevel | "default" }>> {
-  const k = (await db.query<{ site_id: string; client_id: string }>(
-    "SELECT s.id AS site_id, s.client_id FROM cabinets k JOIN sites s ON s.id = k.site_id WHERE k.id = $1 AND k.status <> 'removed'", [cabinetId])).rows[0];
-  if (!k) throw new Refused("not_found", 404, "no such cabinet");
+/** A scope inherits only the modes above it. A role has no override of its own. */
+export async function enforcementModesForScope(db: Queryable, scopes: Partial<Record<ModeLevel, string>>): Promise<Record<EnforceCategory, { mode: Mode; source: ModeLevel | "default" }>> {
   const order: ModeLevel[] = ["cabinet", "site", "client", "fleet"];
-  // All the keys that could set a mode here (only the settable categories x 4 levels); the lower-casing matches each key's own builder.
-  const keys = MODE_SETTABLE.flatMap(c => order.map(l => modeKeyAt(c, l, cabinetId, k.site_id, k.client_id)));
+  const keyAt = (category: EnforceCategory, level: ModeLevel) =>
+    level === "fleet" ? MODE_KEY(category) : modeScopeKey(category, level, scopes[level]!);
+  const levels = order.filter(level => level === "fleet" || scopes[level]);
+  const keys = MODE_SETTABLE.flatMap(category => levels.map(level => keyAt(category, level)));
   const params = keys.map((_, i) => `$${i + 1}`).join(", ");
-  // The data layer parses the settings `value` column itself (db/json-columns.ts), so a stored "hold"/"observe" arrives as that string.
   const rows = (await db.query<{ key: string; value: unknown }>(
     `SELECT [key], [value] FROM settings WHERE [key] IN (${params})`, keys)).rows;
   const modeByKey = new Map(rows.map(r => [r.key, asMode(r.value)]));
@@ -93,13 +84,21 @@ export async function enforcementModes(db: Queryable, cabinetId: string): Promis
     // services.watched has no settable mode (the service watcher holds it, not the broker), so it is always the default.
     let chosen: { mode: Mode; source: ModeLevel } | null = null;
     if (MODE_SETTABLE.includes(category))
-      for (const level of order) {
-        const mode = modeByKey.get(modeKeyAt(category, level, cabinetId, k.site_id, k.client_id));
+      for (const level of levels) {
+        const mode = modeByKey.get(keyAt(category, level));
         if (mode && !chosen) chosen = { mode, source: level };
       }
     out[category] = chosen ?? { mode: DEFAULT_MODE, source: "default" };
   }
   return out;
+}
+
+/** The mode for every enforceable category on one cabinet. */
+export async function enforcementModes(db: Queryable, cabinetId: string) {
+  const k = (await db.query<{ site_id: string; client_id: string }>(
+    "SELECT s.id AS site_id, s.client_id FROM cabinets k JOIN sites s ON s.id = k.site_id WHERE k.id = $1 AND k.status <> 'removed'", [cabinetId])).rows[0];
+  if (!k) throw new Refused("not_found", 404, "no such cabinet");
+  return enforcementModesForScope(db, { cabinet: cabinetId, site: k.site_id, client: k.client_id });
 }
 
 /**

@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D203](#d203-fleet-standards-assemble-on-save-and-admins-sign-offline-in-a-batch-2026-12-08) | 2026-12-08 | Fleet standards assemble on save and Admins sign offline in a batch |
 | [D202](#d202-a-testing-guide-and-every-console-page-must-be-opened-by-a-browser-test-which-ci-proves-from-the-addresses-the-tests-open-2026-12-08) | 2026-12-08 | A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open |
 | [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
 | [D200](#d200-the-reference-is-written-from-the-code-operations-contracts-server-settings-and-console-routes-and-ci-fails-when-they-differ-2026-12-07) | 2026-12-07 | The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ |
@@ -208,6 +209,16 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
 
 ---
+
+## D203. Fleet standards assemble on save and Admins sign offline in a batch (2026-12-08)
+
+**Decision.** Admin → Fleet standards is the place to set enforceable standards across the fleet and at the scopes each standard
+supports. Saving a standard automatically assembles the affected cabinets' policies. The Admin downloads the pending batch, signs
+it offline in one ceremony with `Sign-EnforcementPolicy.ps1`, then uploads the signatures. The signing key stays with the Admin.
+The server verifies the signatures and serves the signed policies for cabinets to enforce automatically.
+
+**Why.** The fleet shares most standards, so setting them scope by scope on separate screens adds work. The save prepares the signed
+path for every affected cabinet while keeping the Admin's signature as the authority for automatic put-back.
 
 ## D202. A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open (2026-12-08)
 

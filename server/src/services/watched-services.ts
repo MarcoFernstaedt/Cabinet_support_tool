@@ -45,6 +45,22 @@ export async function watchLevels(db: Queryable, cabinetId: string): Promise<Wat
     fleet: Array.isArray(fleet) ? fleet as string[] : null, role: Array.isArray(role) ? role as string[] : null });
 }
 
+/** The watched list at the selected scope, before overrides on individual cabinets. */
+export async function watchedForScope(db: Queryable, scopes: { client?: string; site?: string; role?: string }): Promise<WatchLevels> {
+  const names = async (table: "clients" | "sites", id: string | undefined) =>
+    id ? (await db.query<{ names: unknown }>(`SELECT watched_services AS names FROM ${table} WHERE id = $1`, [id])).rows[0]?.names : null;
+  const setting = async (key: string) => (await db.query<{ value: unknown }>(
+    "SELECT [value] FROM settings WHERE [key] = $1", [key])).rows[0]?.value;
+  const list = (value: unknown) => {
+    const parsed = parseJson<unknown>(value);
+    return Array.isArray(parsed) ? parsed as string[] : null;
+  };
+  return effectiveWatched({
+    cabinet: null, site: list(await names("sites", scopes.site)), client: list(await names("clients", scopes.client)),
+    fleet: list(await setting(FLEET_KEY)), role: scopes.role ? list(await setting(roleWatchKey(scopes.role))) : null,
+  });
+}
+
 /** The level that applies: the most specific one with a list (also used by the heartbeat, which reads the levels in its own statement). */
 export function effectiveWatched(given: { cabinet: string[] | null; site: string[] | null; client: string[] | null; fleet: string[] | null; role?: string[] | null }): WatchLevels {
   const levels = { ...given, role: given.role ?? null };

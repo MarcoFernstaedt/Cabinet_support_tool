@@ -37,6 +37,16 @@ export async function fleetPolicy(db: Queryable): Promise<FirewallPolicy> {
 
 const asPolicy = (raw: string | null): FirewallPolicy | null => { const v = parseJson<unknown>(raw); return isPolicy(v) ? v : null; };
 
+/** A client's own policy and the fleet default it otherwise follows. */
+export async function clientPolicy(db: Queryable, clientId: string) {
+  const row = (await db.query<{ firewall_policy: string | null }>(
+    "SELECT firewall_policy FROM clients WHERE id = $1 AND removed_at IS NULL", [clientId])).rows[0];
+  if (!row) throw new Refused("not_found", 404, "no such client");
+  const own = asPolicy(row.firewall_policy);
+  const fleet = await fleetPolicy(db);
+  return { own, fleet, policy: own ?? fleet, source: own ? "client" : "fleet" };
+}
+
 /** The policy a site's cabinets follow and where it comes from: the site's own, else the client's, else the fleet's. */
 export async function sitePolicy(db: Queryable, siteId: string) {
   const r = (await db.query<{ client_id: string; site_policy: string | null; client_policy: string | null }>(

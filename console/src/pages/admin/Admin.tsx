@@ -46,6 +46,7 @@ export function AdminHome() {
         <li><Link to="/admin/actions"><strong>Actions</strong><span>Build and sign support tasks</span></Link></li>
         <li><Link to="/admin/upgrades"><strong>Agent upgrades</strong><span>Releases and rollouts</span></Link></li>
         <li><Link to="/admin/scanner"><strong>Device defaults</strong><span>Scanner IDs, sync ports</span></Link></li>
+        <li><Link to="/admin/fleet-standards"><strong>Fleet standards</strong><span>Set standards and sign pending policies</span></Link></li>
         <li><Link to="/admin/approved-apps"><strong>Approved programs</strong><span>What may be started or stopped</span></Link></li>
         <li><Link to="/admin/health"><strong>System health</strong><span>Database, disk, backup, counters</span></Link></li>
         <li><Link to="/admin/settings"><strong>Settings</strong><span>Timeouts, retention, 2FA</span></Link></li>

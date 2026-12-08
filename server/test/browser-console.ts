@@ -36,7 +36,7 @@ export interface Console {
 export const DEMO_ON_LIMIT_MS = 90_000;
 
 /** A fresh install with one Admin (username ada.admin) who has not yet seen the getting-started tour. */
-export async function startConsole(staticDir: string, options?: Pick<ConsoleApiOptions, "resolveWebhookHost">): Promise<Console> {
+export async function startConsole(staticDir: string, options?: Pick<ConsoleApiOptions, "resolveWebhookHost" | "listKeys">): Promise<Console> {
   const db = await createTestDatabase();
   let clock = Date.now();
   const port = await freePort();

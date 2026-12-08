@@ -8,7 +8,7 @@ instead.
 
 | Who may call it | Routes |
 |---|---|
-| Tier 1 | 132 |
+| Tier 1 | 133 |
 | Tier 1, holding `runRollouts` | 8 |
 | Tier 2 | 26 |
 | Admin | 131 |
@@ -83,6 +83,7 @@ reaches.
 | PUT | `/api/admin/disk-thresholds` | Admin | disk-routes.ts |
 | POST | `/api/admin/enforcement/assemble` | Admin | service-routes.ts |
 | PUT | `/api/admin/enforcement/mode` | Admin | enforcement-routes.ts |
+| GET | `/api/admin/enforcement/standards` | Tier 1 | enforcement-routes.ts |
 | GET | `/api/admin/enforcement/to-sign` | Admin | service-routes.ts |
 | GET | `/api/admin/enrollments` | Admin | admin-routes.ts |
 | POST | `/api/admin/enrollments/:id/approve` | Admin | admin-routes.ts |

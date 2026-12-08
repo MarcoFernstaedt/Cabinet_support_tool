@@ -8,10 +8,17 @@
 import type { FastifyInstance } from "fastify";
 import { consoleBodies } from "../contracts.js";
 import { enforcementPolicy, setEnforcementMode, type ModeLevel } from "../services/enforcement.js";
+import { enforcementStandards, standardsTarget } from "../services/enforcement-standards.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
 export async function enforcementRoutes(app: FastifyInstance, o: ConsoleApiOptions & { guards: Guards }): Promise<void> {
+  app.get("/api/admin/enforcement/standards", async request => {
+    await o.guards.role(request, "tier1");
+    const query = request.query as { level?: string; id?: string; after?: string };
+    return enforcementStandards(o.pool, standardsTarget(query), query.after);
+  });
+
   // Set one category's mode at a client, a site or a cabinet (null removes the override). Admin only.
   for (const [level, table] of [["client", "clients"], ["site", "sites"], ["cabinet", "cabinets"]] as const) {
     app.put(`/api/${table}/:id/enforcement/mode`, async request => {
