@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DemoSimulator, enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { issueFromConsole } from "../src/services/console-commands.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 
@@ -15,7 +16,7 @@ test.before(async () => {
   db = await createTestDatabase();
   owner = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash) VALUES ($1, 'demo.owner', 'Demo owner', 'admin', 'x')`, [owner]);
-  await enableDemo(db.app, owner);
+  await enableDemo(db.app, owner, ALL_CONDITIONS);
 });
 test.after(async () => { await db.drop(); });
 

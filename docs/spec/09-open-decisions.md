@@ -391,7 +391,7 @@ All of this is built on `main`; the design is in [16-network-troubleshooting.md]
 7. **Migration numbers.** `main` has 0019 to 0022. The `baseline-recovery` branch has its own 0019, so one side gets renumbered when they meet.
 8. **Agent version.** The agent projects are 0.2.0. Release with `New-AgentRelease.ps1 -Version 0.2.0 -MinimumVersion 0.1.0`. Cabinets still on 0.1.x answer the new reads with an error, and the diagnosis says "not traced".
 9. **Known fixes.** Decided: a member submits, an Admin or a granted Tier 2 approves, and an approver's own fix needs no second approver (a confirmation dialog, then it is logged). Fixes never expire. A fix applies to every cabinet in the fleet. A fix saved from an alert is written into the alert's resolution.
-10. **Demo fleet.** Four clients with one to seven sites each, single-cabinet sites, and large sites of 20 (Harbor is four sites of 20). The guided demo is one story and ends by onboarding a real agent.
+10. **Demo fleet.** Four clients with one to seven sites each, single-cabinet sites, and large sites of 20 (Harbor is four sites of 20). The guided demo is one story and ends by onboarding a real agent. (Changed by the owner on 2026-12-08, [D201](../platform/decision-log.md#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08): no stories; a walkthrough teaches the console on the ordinary day and still ends on a real agent.)
 11. **Live test.** "Test <cabinet>" runs eleven read-only checks on one cabinet and can copy a plain report ([live-test.md](../platform/live-test.md)). It also shows on simulated cabinets, marked as simulated.
 
 ## Troubleshooting reads (handbook round)

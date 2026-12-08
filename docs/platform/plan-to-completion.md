@@ -812,8 +812,9 @@ and which diffs as text, so no new dependency. From here on, every PR updates th
 13. **A realistic demo fleet.** The demo is what people judge the product by, and the screenshots come from it, so it must look like a
     real Monday morning, not a disaster. See "The demo fleet" below for the target. Every date is relative to the demo's clock (no
     fixed "2026-10" update), the update names follow the current month, agents report the version actually built, with three cabinets
-    one version behind mid-rollout, and the overnight crash story becomes a guided scenario started from the demo guide, not the
-    resting state. A test holds the fleet to its alert budget, so a later scenario cannot turn it back into a wall of red.
+    one version behind mid-rollout, and the overnight crash is not the resting state. A test holds the fleet to its alert budget, so a
+    later scenario cannot turn it back into a wall of red. (Owner, 2026-12-08, D201: no stories at all. The demo is the ordinary day,
+    and the guided demo becomes a walkthrough of the console on it.)
 14. **Testing guide:** each suite, what it proves, how to run it, the CI matrix, the scale runs, and the coverage map of console
     workflows to their end-to-end tests (CI fails when a workflow has none).
 
@@ -1057,8 +1058,7 @@ Dependabot weekly on every ecosystem; backups checksummed, verified and encrypte
 ### The demo fleet at rest (PR 13)
 
 121 cabinets on a normal day. PR 13 holds the demo to at most 15% of cabinets with an open alert, at most 5% major and no fleet-wide
-alert at rest. The crash incident (6 of 20 cabinets at one site after a storage driver update, 2 restarting in a loop) is a guided
-scenario, not the resting state. Corrections enforcement made show in the cabinets' history as "put back", not as alerts.
+alert at rest. The crash incident is not part of the demo (owner, 2026-12-08, D201): tests set it on the cabinets they check. Corrections enforcement made show in the cabinets' history as "put back", not as alerts.
 
 | Condition | Cabinets | Severity |
 |---|---|---|

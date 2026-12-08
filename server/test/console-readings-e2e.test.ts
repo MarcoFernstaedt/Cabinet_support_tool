@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DemoSimulator } from "../src/demo/demo.js";
+import { DemoSimulator, enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { startConsole } from "./browser-console.js";
 import { launchChromium } from "./browser-launch.js";
 
@@ -24,7 +25,8 @@ test("the fleet search, last-known readings on an offline cabinet, and load char
     page.on("pageerror", e => problems.push(`page error: ${e.message}`));
     page.on("console", m => { if (m.type() === "error" && !/status of (401|403|404|409|429)/.test(m.text())) problems.push(m.text()); });
     await c.signIn(page);
-    await c.startDemo(page);
+    // The workgroup cabinet and the stale hosts lines are conditions the ordinary day does not have.
+    await enableDemo(c.db.app, c.adminId, ALL_CONDITIONS);
 
     // Search by a program the offline cabinet last reported.
     await page.getByRole("link", { name: "Search", exact: true }).click();

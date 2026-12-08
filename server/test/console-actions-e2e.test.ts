@@ -115,7 +115,8 @@ test("restart, end a process, power settings, DHCP release, a static address wit
     await dbCheck(reachable.name);
     await page.getByText("SQL Server answers", { exact: true }).waitFor({ timeout: 30_000 });
     await page.getByText(/version 16\.0\.4305 · encrypts the sign-in only · certificate CN=SSL_Self_Signed_Fallback \(self-signed\)/).waitFor();
-    // And one whose sync cabinet's firewall blocks it says so, without guessing.
+    // And one whose sync cabinet's firewall blocks it says so, without guessing: Surgery's sync cabinet has its firewall turned on.
+    await c.db.app.query(`UPDATE cabinets SET demo_scenario = 'firewall_drift', firewall_profiles = '{"domain":true,"private":true,"public":true}' WHERE name = 'Pharmacy Sync'`);
     await dbCheck("Surgery");
     await page.getByText(/No answer 10\.\d+\.\d+\.\d+:1433 — No answer on TCP port 1433 within 5 seconds\./).waitFor({ timeout: 30_000 });
 

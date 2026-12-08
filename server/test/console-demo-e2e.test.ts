@@ -1,5 +1,7 @@
-// The guided demo in a real browser: one story at Midtown Manhattan. The firewall fix is one click and it works (the site comes back clean),
-// the scanner page shows three drops and the driver installed before them, and a site with no baseline still gets its network read.
+// The support workflows in a real browser, on simulated cabinets set up for them (demo-conditions.ts): Midtown Manhattan's sync failure,
+// where the firewall fix is one click and works (the site comes back clean), a fix saved and approved, the scanner page with three drops
+// and the driver installed before them, an error mapped to an issue, enrolling a real cabinet, and a site with no baseline that still
+// gets its network read.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -17,6 +19,7 @@ import { DemoSimulator, enableDemo } from "../src/demo/demo.js";
 import { createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { siteStandards } from "../src/services/site-standards.js";
 import { createTestDatabase, startFeed } from "./database.js";
+import { MIDTOWN, PROBLEMS } from "./demo-conditions.js";
 import { agentDownloads, csrFor, ecKey, tempDir } from "./helpers.js";
 import { launchChromium } from "./browser-launch.js";
 
@@ -25,7 +28,7 @@ const dist = join(repo, "console", "dist");
 const skip = existsSync(join(dist, "index.html")) ? false : "build the console first (console/dist)";
 const freePort = (): Promise<number> => new Promise(r => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => r(p)); }); });
 
-test("the guided demo: check the site, fix the firewall with one click and see it clean, the scanner drops, and a network read with no baseline", { skip, timeout: 300_000 }, async () => {
+test("support workflows: check the site, fix the firewall with one click and see it clean, save and approve fixes, the scanner drops, enrollment, and a network read with no baseline", { skip, timeout: 300_000 }, async () => {
   const browser = await launchChromium(); // first, so a browser that will not start leaves nothing running
   const db = await createTestDatabase();
   let clock = Date.now();
@@ -41,7 +44,7 @@ test("the guided demo: check the site, fix the firewall with one click and see i
   const adminId = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash, must_change_password, totp_enabled, totp_secret_enc, tour_completed)
                       VALUES ($1, 'ada.admin', 'Ada Admin', 'admin', $2, 0, 1, $3, 1)`, [adminId, await hashPassword(password), secrets.seal(secret)]);
-  await enableDemo(db.app, adminId);
+  await enableDemo(db.app, adminId, new Map([...PROBLEMS, ...MIDTOWN]));
   const simulatorProblems: string[] = [];
   const simulator = new DemoSimulator(db.app, m => simulatorProblems.push(m));
   simulator.start();
@@ -59,43 +62,28 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("heading", { name: "Fleet", level: 1 }).waitFor();
 
-    // One scenario in the guide.
-    await page.goto(`${origin}/demo`);
-    await page.getByText("Midtown Manhattan: site-wide sync failure", { exact: true }).waitFor();
-    assert.equal(await page.locator("#main li.finding").count(), 1, "one scenario, not a library");
-    await page.locator("#main").getByRole("button", { name: "Start the guided demo" }).click();
-
-    // With SHOTS set, every step is photographed after it settles, for reviewing the screens.
+    // With SHOTS set, each page is photographed after it settles, for reviewing the screens.
     let shots = 0;
-    const next = async () => {
-      await page.getByRole("button", { name: "Next" }).click({ timeout: 20_000 }).catch(async e => { await page.screenshot({ path: "/tmp/fail.png" }); throw new Error(`${e.message}\nTour panel: ${await page.locator(".demo-tour").innerText()}`); });
-      if (process.env.SHOTS) { await page.waitForTimeout(2500); await page.screenshot({ path: `${process.env.SHOTS}/tour-${String(++shots).padStart(2, "0")}.png` }); }
+    const id = async (sql: string, name: string) => (await db.app.query<{ id: string }>(sql, [name])).rows[0]!.id;
+    const open = async (to: string) => {
+      await page.goto(`${origin}${to}`);
+      if (process.env.SHOTS) { await page.waitForTimeout(2500); await page.screenshot({ path: `${process.env.SHOTS}/page-${String(++shots).padStart(2, "0")}.png` }); }
     };
-    // Step 1 takes you to the site; step 2 is one cabinet, Exam Room 1, checked on its own.
-    await page.getByRole("heading", { name: "Midtown Manhattan", level: 1 }).waitFor();
-    await next();
+    const cabinet = async (name: string, tab: string) => open(`/cabinets/${await id("SELECT id FROM cabinets WHERE name = $1", name)}/${tab}`);
+    const midtown = await id("SELECT id FROM sites WHERE name = $1", "Midtown Manhattan");
+    // One cabinet, Exam Room 1, checked on its own.
+    await cabinet("Exam Room 1", "network");
     await page.getByRole("heading", { name: "Exam Room 1", level: 1 }).waitFor();
-    // Each step outlines the control it is about on arrival, and never starts anything by itself; there is no Show me button while the control is found.
-    const marked = (selector: string) => page.locator(`${selector}.tour-target`).first().waitFor({ timeout: 30_000 });
-    await marked('[data-tour="diagnose"]');
-    await marked('[data-tour="diagnose"]');
     await page.getByRole("button", { name: "Diagnose network", exact: true }).click();
     await page.getByText(/The firewall on Midtown Sync is blocking port/).first().waitFor({ timeout: 60_000 });
-    // Step 3 is the whole site at once: the page waits for the click.
-    await next();
-    await marked('[data-tour="site-diagnose"]');
-    assert.equal(await page.getByRole("button", { name: "Show me" }).count(), 0, "no Show me button while the control is outlined");
-    assert.equal(await page.getByText("Firewall blocks the sync cabinet's ports").count(), 0, "arriving at a step does not start a check");
+    // The whole site at once: opening the page does not start a check, the click does.
+    await open(`/sites/${midtown}`);
+    await page.getByRole("button", { name: /Diagnose network \(9 cabinets\)/ }).waitFor();
+    assert.equal(await page.getByText("Firewall blocks the sync cabinet's ports").count(), 0, "opening the site does not start a check");
     await page.getByRole("button", { name: /Diagnose network \(9 cabinets\)/ }).click();
     await page.getByText("Firewall blocks the sync cabinet's ports").first().waitFor({ timeout: 60_000 });
-    // Step 4 says what was found and points at it; step 5 is the fix, and it works: confirm, and the site is checked again and is clean.
-    await next();
-    await page.getByRole("heading", { name: "Diagnosis results" }).waitFor();
-    await marked('[data-tour="group-sync-firewall"]');
-    await next();
-    await page.getByRole("heading", { name: "Remediation" }).waitFor();
-    await marked('[data-tour="fix-apply_policy"]');
-    await marked('[data-tour="fix-apply_policy"]');
+    // The fix works: confirm, and the site is checked again and is clean.
+    await page.locator('[data-tour="group-sync-firewall"]').waitFor();
     await page.getByRole("button", { name: /Apply the policy on Midtown Sync/ }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: "Make the change" }).click();
     await page.getByText(/Done: Apply the policy on Midtown Sync/).waitFor({ timeout: 60_000 });
@@ -112,13 +100,11 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     const policy = (await db.app.query<{ firewall_profiles: Record<string, boolean> }>("SELECT firewall_profiles FROM cabinets WHERE name = 'Midtown Sync'")).rows[0]!.firewall_profiles;
     assert.deepEqual(Object.values(policy), [false, false, false], "the cabinet really changed");
 
-    // Step 6: Operating Room matches its baseline but loses packets. The fix is saved, with its setup, for next time.
-    await next();
+    // Operating Room matches its baseline but loses packets. The fix is saved, with its setup, for next time.
+    await cabinet("Operating Room", "network");
     await page.getByRole("heading", { name: "Operating Room", level: 1 }).waitFor();
-    await marked('[data-tour="full-read"]');
     await page.getByText(/Packet loss to the gateway/).first().waitFor({ timeout: 60_000 });
     await page.locator("summary", { hasText: "Everything that was read" }).click();
-    await page.locator(".demo-tour").getByText("Done.", { exact: true }).waitFor();
     // Nothing can be saved while the problem is still there. After the repair (the cable is swapped) the next check is clean, and only then is it offered.
     assert.equal(await page.getByRole("button", { name: "Save what fixed this…" }).count(), 0, "no save offer while the problem is present");
     await db.app.query("UPDATE cabinets SET demo_scenario = 'healthy' WHERE name = 'Operating Room'");
@@ -141,19 +127,16 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/known-fix.png`, fullPage: true });
 
     // The drawer, on a cabinet whose firewall is on: the check finds it, the client's policy turns it off.
-    await next();
-    await page.getByRole("heading", { name: "Drawer check" }).waitFor();
-    await marked('[data-tour="drawer-check"]');
+    await cabinet("Pharmacy Sync", "network");
     await page.getByRole("button", { name: "Check drawer" }).click();
     await page.getByRole("row", { name: /^Firewall/ }).getByText(/^On for/).waitFor({ timeout: 60_000 });
     await page.getByRole("button", { name: "Apply the firewall policy" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Make the change" }).click();
     await page.getByRole("row", { name: /^Firewall/ }).getByText("Off on every profile").waitFor({ timeout: 90_000 });
 
-    // Step 7: the scanner, three drops and the driver installed before the first.
-    await next();
+    // The scanner, three drops and the driver installed before the first.
+    await cabinet("Procedure Room", "scanner");
     await page.getByRole("heading", { name: /Drops/ }).waitFor({ timeout: 30_000 });
-    await marked('[data-tour="scanner-drops"]');
     await page.getByText("3 in the last 24 hours").waitFor();
     await page.getByText(/was installed about 2 hours before the first drop/).waitFor();
     assert.equal(await page.getByText(/caused by/i).count(), 0);
@@ -168,9 +151,7 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/usb-ports.png`, fullPage: true });
 
     // Services: the disabled service is set to manual, and the page reads it back.
-    await next();
-    await page.getByRole("heading", { name: "Service start type" }).waitFor();
-    await marked('[data-tour="start-type"]');
+    await cabinet("Procedure Room", "services");
     await page.locator('[data-tour="start-type"]').first().click();
     await page.getByLabel("Start type", { exact: true }).selectOption("manual");
     await page.getByRole("button", { name: "Review" }).click();
@@ -180,20 +161,15 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
     await page.getByText(/Service BioUpdateSvc: start type changed from Disabled to Manual\./).waitFor({ timeout: 60_000 });
 
-    // Steps 8 to 10: errors with no name, on two cabinets; look at the log; map the error to the scanner issue.
-    await next();
-    await page.getByRole("heading", { name: "Unrecognized alerts" }).waitFor();
-    await marked('[data-cabinet="Reception"]');
-    await page.getByText("Reception").first().waitFor({ timeout: 30_000 });
+    // Errors with no name, on two cabinets; look at the log; map the error to the scanner issue.
+    await open("/alerts?view=unrecognized");
+    await page.locator('[data-cabinet="Reception"]').first().waitFor({ timeout: 30_000 });
     await page.getByText("Waiting Room").first().waitFor();
-    await next();
-    await page.getByRole("heading", { name: "Event log inspection" }).waitFor();
+    await open(`/cabinets/${await id("SELECT id FROM cabinets WHERE name = $1", "Reception")}/events?log=System`);
     await page.getByText(/Microsoft-Windows-Biometrics/).first().waitFor({ timeout: 30_000 });
     await page.locator('[data-tour="event-entry"]', { hasText: "Biometrics" }).first().click();
     await page.locator("#entry-heading").waitFor({ timeout: 60_000 });
-    await next();
-    await page.getByRole("heading", { name: "Event-to-issue mapping" }).waitFor();
-    await marked('[data-tour="map-to-issue"]');
+    await cabinet("Reception", "alerts");
     await page.getByRole("button", { name: "Map to issue" }).first().click();
     await page.getByRole("dialog").locator("select[required]").selectOption({ label: "Fingerprint scanner problem (major)" });
     clock += 30_000;
@@ -206,9 +182,7 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     // Step 11: a teammate's fix is waiting. Nobody else sees it until it is approved.
     const priya = "Reader drops after a driver install";
     assert.equal((await db.app.query("SELECT 1 FROM known_fixes WHERE title = $1 AND status = 'pending'", [priya])).rowCount, 1);
-    await next();
-    await page.getByRole("heading", { name: "Fix approval" }).waitFor();
-    await marked('[data-tour="fix-approve"]');
+    await open("/fixes");
     await page.getByRole("heading", { name: /Waiting for approval \(1\)/ }).waitFor();
     await page.getByText(priya).first().waitFor();
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/fix-queue.png`, fullPage: true });
@@ -216,24 +190,19 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     await page.getByText(/Approved “Reader drops after a driver install”/).waitFor();
     assert.equal((await db.app.query("SELECT 1 FROM known_fixes WHERE title = $1 AND status = 'approved'", [priya])).rowCount, 1);
 
-    // Step 12: it now sits beside the scanner alert on Reception.
-    await next();
-    await page.getByRole("heading", { name: "Learned fixes on the alert" }).waitFor();
-    await marked('.known-fixes');
+    // It now sits beside the scanner alert on Reception.
+    await cabinet("Reception", "alerts");
+    await page.locator(".known-fixes").first().waitFor({ timeout: 30_000 });
     await page.getByText("Possible fix", { exact: true }).first().waitFor({ timeout: 30_000 });
     await page.getByText(/Rolled the reader's driver back/).first().waitFor();
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/alert-fix.png`, fullPage: true });
 
-    // The last steps, onboarding: installing the real agent, approving it, then testing it.
     // The alert list carries a "possible fix" mark for the issue, whichever cabinet or site the alert is on.
-    await page.goto(`${origin}/alerts`);
+    await open("/alerts");
     await page.getByText(/\d possible fix/).first().waitFor({ timeout: 30_000 });
-    await page.goBack();
-    // The ending is onboarding a real agent. The computer asks to join while the presenter is on the install step.
-    await next();
-    // The page's own step, not the guide panel's "Enrollment: install the agent" (a role name matches by substring).
+    // Onboarding a real agent: the computer asks to join while the installer is on screen.
+    await open("/admin/setup");
     await page.locator("main").getByRole("heading", { name: "Install the agent" }).waitFor();
-    await marked('[data-tour="create-token"]');
     await page.getByRole("button", { name: "Create installer" }).click();
     clock += 30_000;
     await page.getByRole("dialog").getByLabel("Authenticator code").fill(totp.code(secret, totp.stepAt(clock)));
@@ -243,9 +212,8 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     await submitEnrollment(db.app, { csr: csrFor(ecKey()), bootstrapToken: token, fingerprints: {
       hostname: "SUPPORT-LAPTOP", serialNumber: "5CG0REAL001", macAddresses: [], provisionedClient: null, provisionedSite: null, onlineSince: new Date().toISOString(),
       osVersion: "Windows 11 Pro", agentVersion: "0.2.0" } }, "127.0.0.1");
-    await next();
+    await open("/admin/pending");
     await page.getByRole("heading", { name: "Pending cabinets" }).waitFor();
-    await marked('[data-tour="approve-cabinet"]');
     await page.getByLabel("Client", { exact: true }).fill("Mashura Office");
     await page.getByLabel("Site", { exact: true }).fill("Support desk");
     // No approved baseline applies to a new client: the approval asks for the decision.
@@ -256,20 +224,12 @@ test("the guided demo: check the site, fix the firewall with one click and see i
     await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
     await page.getByText(/Approved\. SUPPORT-LAPTOP will come online within a minute/).waitFor();
     assert.equal((await db.app.query("SELECT 1 FROM cabinets WHERE hostname = 'SUPPORT-LAPTOP' AND status = 'active' AND demo_scenario IS NULL")).rowCount, 1, "a real cabinet, not a simulated one");
-    // The tour notices the new cabinet and offers its steps: the live test, then its network, which is the end.
-    await next();
-    await page.getByRole("heading", { name: "Live verification" }).waitFor();
+    // The live test offers the new cabinet, and its network page reads it.
+    await open("/admin/setup#live-check");
     await page.getByRole("heading", { name: "Test SUPPORT-LAPTOP" }).waitFor({ timeout: 30_000 });
-    await marked('[data-tour="live-run"]');
-    await next();
-    await page.getByRole("heading", { name: "Network reading from a live cabinet" }).waitFor();
-    await marked('[data-tour="diagnose"]');
+    await open(`/cabinets/${await id("SELECT id FROM cabinets WHERE hostname = $1", "SUPPORT-LAPTOP")}/network`);
     await page.getByRole("heading", { name: "SUPPORT-LAPTOP", level: 1 }).waitFor();
     await page.getByRole("button", { name: "Diagnose network", exact: true }).waitFor();
-    assert.equal(await page.getByRole("button", { name: "Next" }).count(), 0, "the onboarding is the last step");
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tour-end.png` });
-    await page.getByRole("button", { name: "Finish" }).click();
-    assert.equal(await page.locator("aside.demo-tour").count(), 0, "the tour is over");
 
     // A site with no baseline: the read is shown, and it says nothing is compared.
     await db.app.query("UPDATE sites SET network_baseline = NULL WHERE name = 'Phoenix Clinic'");

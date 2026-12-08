@@ -1,6 +1,6 @@
-// The guided demo from a fresh install, in a real browser, using only what the guided demo itself offers: the first click sets the demo up,
-// then Next and Show me take the person to each control and outline it, and every action is done on the outlined control. The test never
-// types an address. It ends on enrolling a real cabinet, and a second run shows the demo resets itself to its starting state.
+// The walkthrough from a fresh install, in a real browser, using only what the walkthrough itself offers: the first click turns demo mode
+// on, then Next takes the person to each page of the ordinary demo day and outlines what the step is about. The test never types an
+// address. Trying what a step points at never holds the walkthrough up, and starting it again later needs no reset.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -15,7 +15,7 @@ import { SecretBox } from "../src/auth/secrets.js";
 import { hashPassword } from "../src/auth/passwords.js";
 import * as totp from "../src/auth/totp.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
-import { DemoSimulator, storyReady } from "../src/demo/demo.js";
+import { DemoSimulator, demoEnabled } from "../src/demo/demo.js";
 import { createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { createTestDatabase, startFeed } from "./database.js";
 import { agentDownloads, csrFor, ecKey, tempDir } from "./helpers.js";
@@ -27,7 +27,7 @@ const dist = join(repo, "console", "dist");
 const skip = existsSync(join(dist, "index.html")) ? false : "build the console first (console/dist)";
 const freePort = (): Promise<number> => new Promise(r => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => r(p)); }); });
 
-test("the guided demo from a fresh install: it sets itself up, every step goes to and outlines the right control, and it ends on enrolling a cabinet", { skip, timeout: 400_000 }, async () => {
+test("the walkthrough from a fresh install: it turns the demo on, every step opens its page and outlines its control, and it ends on enrolling a cabinet", { skip, timeout: 400_000 }, async () => {
   const browser = await launchChromium(); // first, so a browser that will not start leaves nothing running
   const db = await createTestDatabase();
   let clock = Date.now();
@@ -44,7 +44,7 @@ test("the guided demo from a fresh install: it sets itself up, every step goes t
   // A fresh install: one Admin who has not seen the getting-started tour, no demo, nothing else.
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash, must_change_password, totp_enabled, totp_secret_enc, tour_completed)
                       VALUES ($1, 'ada.admin', 'Ada Admin', 'admin', $2, 0, 1, $3, 0)`, [adminId, await hashPassword(password), secrets.seal(secret)]);
-  assert.equal(await storyReady(db.app), false, "the demo is off");
+  assert.equal(await demoEnabled(db.app), false, "the demo is off");
   const simulatorProblems: string[] = [];
   const simulator = new DemoSimulator(db.app, m => simulatorProblems.push(m));
   simulator.start();
@@ -52,9 +52,7 @@ test("the guided demo from a fresh install: it sets itself up, every step goes t
   try {
     const page = await (await browser.newContext({ viewport: { width: 1360, height: 900 } })).newPage();
     page.on("pageerror", e => problems.push(`page error: ${e.message}`));
-    // After a reset the pages that were open may still ask for cabinets that no longer exist: a 404 is expected then, and only then.
-    let resetting = false;
-    page.on("console", m => { if (m.type() === "error" && !/status of (401|403|409|429)/.test(m.text()) && !(resetting && /status of 404/.test(m.text()))) problems.push(m.text()); });
+    page.on("console", m => { if (m.type() === "error" && !/status of (401|403|409|429)/.test(m.text())) problems.push(m.text()); });
     const code = async () => { clock += 30_000; return totp.code(secret, totp.stepAt(clock)); };
     const confirmWithCode = async () => {
       await page.getByRole("dialog").getByLabel("Authenticator code").fill(await code());
@@ -70,166 +68,90 @@ test("the guided demo from a fresh install: it sets itself up, every step goes t
     await page.getByRole("button", { name: "Skip tour" }).click();
     await page.getByRole("heading", { name: "Fleet", level: 1 }).waitFor();
 
-    // The only navigation the test does: from the Admin page, where a new Admin looks for it, to the button that starts the demo.
+    // The only navigation the test does: from the Admin page, where a new Admin looks for it, to the button that starts the walkthrough.
     await page.getByRole("link", { name: "Admin", exact: true }).click();
     await page.locator("ul.tiles").getByRole("link", { name: /Setup/ }).click();
-    await page.getByRole("button", { name: "Start the guided demo" }).click();
-    await page.getByRole("dialog").getByText(/The guided demo needs the simulated fleet\. This adds it/).waitFor();
+    await page.getByRole("button", { name: "Start the walkthrough" }).click();
+    await page.getByRole("dialog").getByText(/The walkthrough uses the simulated fleet\. This adds it/).waitFor();
     await confirmWithCode();
 
-    // From here on the test only clicks what the tour outlines.
+    // From here on the test only clicks Next, and what the walkthrough outlines.
     let shots = 0;
     const panel = page.locator("aside.demo-tour");
-    const outlined = (selector: string, text?: string) => page.locator(`${selector}.tour-target`, text ? { hasText: text } : {}).first();
+    const outlined = (selector: string) => page.locator(`${selector}.tour-target`).first();
     // A step's heading shows within 60 s, except the first, which waits for demo mode to turn on (DEMO_ON_LIMIT_MS, D27).
-    const arrive = async (title: string, selector?: string, text?: string, headingMs = 60_000) => {
+    const arrive = async (title: string, url: RegExp, selector?: string, headingMs = 60_000) => {
       await panel.getByRole("heading", { name: title }).waitFor({ timeout: headingMs });
-      if (selector) await outlined(selector, text).waitFor({ timeout: 90_000 });
-      if (process.env.SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/fresh-${String(++shots).padStart(2, "0")}.png` }); }
+      await page.waitForURL(url, { timeout: 60_000 });
+      if (selector) await outlined(selector).waitFor({ timeout: 90_000 });
+      const nextButton = panel.getByRole("button", { name: "Next" });
+      if (await nextButton.count()) assert.equal(await nextButton.isDisabled(), false, `${title}: Next never waits`);
+      if (process.env.SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/walk-${String(++shots).padStart(2, "0")}.png` }); }
     };
     const next = () => panel.getByRole("button", { name: "Next" }).click();
-    const clickOutlined = (selector: string, text?: string) => outlined(selector, text).click();
+    const cabinet = (tab: string) => new RegExp(`/cabinets/[0-9a-f-]{36}/${tab}$`);
 
-    await arrive("Site overview", undefined, undefined, DEMO_ON_LIMIT_MS);
-    assert.equal(await storyReady(db.app), true, "starting the demo set the whole environment up");
-    // The panel shows the step at once; the tour moves to its first page once the scenarios are read, so wait for that page.
-    await page.waitForURL(/\/sites\//);
-    await next();
-    await arrive("Single-cabinet network diagnosis", '[data-tour="diagnose"]');
-    assert.match(page.url(), /\/cabinets\/.*\/network/);
-    assert.equal(await panel.getByRole("button", { name: /Show me|Look again/ }).count(), 0, "no extra button while the control is found");
-    await arrive("Single-cabinet network diagnosis", '[data-tour="diagnose"]');
-    assert.equal(await panel.getByRole("button", { name: "Next" }).isDisabled(), true, "Next waits for the click the step asks for");
-    await page.getByText(/To continue: Click Diagnose network/).waitFor();
-    await clickOutlined('[data-tour="diagnose"]');
-    await page.getByText(/The firewall on Midtown Sync is blocking port/).first().waitFor({ timeout: 60_000 });
-    await panel.getByRole("button", { name: "Next" }).waitFor({ state: "visible" });
-    await page.waitForFunction(() => !(document.querySelector(".demo-tour button.primary") as HTMLButtonElement | null)?.disabled, undefined, { timeout: 10_000 });
-
-    // Step 3 asks for a click, and Next does nothing until it is done.
-    await next();
-    await arrive("Site-wide network diagnosis", '[data-tour="site-diagnose"]');
-    assert.match(page.url(), /\/sites\//);
-    assert.equal(await panel.getByRole("button", { name: "Next" }).isDisabled(), true, "Next waits for the site check");
-    await clickOutlined('[data-tour="site-diagnose"]');
-    await page.waitForURL(/\/network\/diagnosis\//, { timeout: 60_000 });
-    await page.waitForFunction(() => !(document.querySelector(".demo-tour button.primary") as HTMLButtonElement | null)?.disabled, undefined, { timeout: 10_000 });
-    await next();
-    await arrive("Diagnosis results", '[data-tour="group-sync-firewall"]');
-    assert.match(page.url(), /\/network\/diagnosis\//, "the tour opened the site's results itself");
-    await next();
-    await arrive("Remediation", '[data-tour="fix-apply_policy"]');
-    // The demo can be run as often as wanted: writes to simulated cabinets never count toward the hourly limit or pause anyone.
-    await db.app.query("UPDATE users SET write_limit = 1 WHERE id = $1", [adminId]);
-    await db.app.query(`INSERT INTO commands (id, cabinet_id, operation, params, issued_by, issued_at, expires_at, status)
-                        SELECT NEWID(), k.id, 'firewall.setProfile', '{}', $1, SYSUTCDATETIME(), DATEADD(minute, 5, SYSUTCDATETIME()), 'succeeded' FROM cabinets k CROSS JOIN (VALUES (1), (2), (3)) g(n) WHERE k.name = 'Midtown Sync'`, [adminId]);
-    assert.equal(await panel.getByRole("button", { name: "Next" }).isDisabled(), true, "Next waits for the fix to be applied");
-    await clickOutlined('[data-tour="fix-apply_policy"]');
-    await page.getByRole("dialog").getByRole("button", { name: "Make the change" }).click();
-    await page.getByText(/Done: Apply the policy on Midtown Sync/).waitFor({ timeout: 60_000 });
-    await page.getByText("8 of 9 cabinets are clean.").waitFor({ timeout: 90_000 });
-    await page.waitForFunction(() => !(document.querySelector(".demo-tour button.primary") as HTMLButtonElement | null)?.disabled, undefined, { timeout: 10_000 });
-    assert.deepEqual(Object.values((await db.app.query<{ firewall_profiles: Record<string, boolean> }>("SELECT firewall_profiles FROM cabinets WHERE name = 'Midtown Sync'")).rows[0]!.firewall_profiles), [false, false, false]);
-
-    await next();
-    await arrive("Full network reading", '[data-tour="full-read"]');
-    assert.match(page.url(), /\/cabinets\/.*\/network/);
-    assert.equal(await panel.getByRole("button", { name: "Next" }).isDisabled(), true, "Next waits for the full reading to be opened");
-    await page.locator("summary", { hasText: "Everything that was read" }).click();
-    await page.waitForFunction(() => !(document.querySelector(".demo-tour button.primary") as HTMLButtonElement | null)?.disabled, undefined, { timeout: 10_000 });
-    // The drawer: the check finds the firewall on, the policy turns it off, and the next check reads off.
-    await next();
-    await arrive("Drawer check", '[data-tour="drawer-check"]');
-    assert.equal(await panel.getByRole("button", { name: "Next" }).isDisabled(), true, "Next waits for the drawer to be fixed");
-    await page.getByRole("button", { name: "Check drawer" }).click();
-    await page.getByRole("row", { name: /^Firewall/ }).getByText(/^On for/).waitFor({ timeout: 60_000 });
-    await page.getByRole("row", { name: /^IPv4/ }).getByText(/172\.23\.0\.1\/24, a drawer address/).waitFor();
-    await page.getByRole("button", { name: "Apply the firewall policy" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Make the change" }).click();
-    await page.getByRole("row", { name: /^Firewall/ }).getByText("Off on every profile").waitFor({ timeout: 90_000 }).catch(async e => {
-      throw new Error(`${e.message}\nDrawer panel: ${await page.locator('[data-tour="drawer-check"]').innerText()}\nAlerts: ${JSON.stringify(await page.locator("[role=alert]").allTextContents())}`);
-    });
-    assert.deepEqual(Object.values((await db.app.query<{ firewall_profiles: Record<string, boolean> }>("SELECT firewall_profiles FROM cabinets WHERE name = 'Pharmacy Sync'")).rows[0]!.firewall_profiles), [false, false, false], "the drawer cabinet's firewall really is off");
-    await page.waitForFunction(() => !(document.querySelector(".demo-tour button.primary") as HTMLButtonElement | null)?.disabled, undefined, { timeout: 10_000 });
-    await next();
-    await arrive("Fingerprint scanner history", '[data-tour="scanner-drops"]');
-    await next();
-    await arrive("Service start type", '[data-tour="start-type"]');
-    assert.equal(await panel.getByRole("button", { name: "Next" }).isDisabled(), true, "Next waits for the start type change");
-    await clickOutlined('[data-tour="start-type"]');
-    await page.getByLabel("Start type", { exact: true }).selectOption("manual");
-    await page.getByRole("button", { name: "Review" }).click();
-    await confirmWithCode(); // a start type is control: an approved service only, with an authenticator code
-    await page.getByText(/Service BioUpdateSvc: start type changed from Disabled to Manual\./).waitFor({ timeout: 60_000 });
-    await page.waitForFunction(() => !(document.querySelector(".demo-tour button.primary") as HTMLButtonElement | null)?.disabled, undefined, { timeout: 10_000 });
-    await next();
-    await arrive("Unrecognized alerts", '[data-cabinet="Reception"]');
-    assert.match(page.url(), /\/alerts/);
-    await next();
-    await arrive("Event log inspection", '[data-tour="event-entry"]', "Biometrics");
-    await clickOutlined('[data-tour="event-entry"]', "Biometrics");
-    await page.locator("#entry-heading").waitFor({ timeout: 60_000 });
-    await next();
-    await arrive("Event-to-issue mapping", '[data-tour="map-to-issue"]');
-    await clickOutlined('[data-tour="map-to-issue"]');
-    await page.getByRole("dialog").locator("select[required]").selectOption({ label: "Fingerprint scanner problem (major)" });
-    await page.getByRole("dialog").getByLabel("Authenticator code").fill(await code());
-    await page.getByRole("dialog").getByRole("button", { name: "Save and go live" }).click();
-    await page.getByText(/The rule is live\. From now on this error raises/).waitFor();
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-
-    await next();
-    await arrive("Fix approval", '[data-tour="fix-approve"]');
-    assert.match(page.url(), /\/fixes/);
-    await clickOutlined('[data-tour="fix-approve"]');
-    await page.getByText(/Approved “Reader drops after a driver install”/).waitFor();
-    await next();
-    await arrive("Learned fixes on the alert", ".known-fixes");
-    await page.getByText("Possible fix", { exact: true }).first().waitFor();
+    await arrive("Fleet", /\/$/, undefined, DEMO_ON_LIMIT_MS);
+    assert.equal(await demoEnabled(db.app), true, "starting the walkthrough turned demo mode on");
+    await next(); await arrive("Alerts", /\/alerts$/);
+    await next(); await arrive("A site", /\/sites\/[0-9a-f-]{36}$/);
+    await page.getByRole("heading", { name: "Dallas Uptown", level: 1 }).waitFor();
+    await next(); await arrive("Site-wide network diagnosis", /\/sites\//, '[data-tour="site-diagnose"]');
+    // Skipping the click: the next step runs the site's diagnosis itself and outlines what it found.
+    await next(); await arrive("Diagnosis results", /\/network\/diagnosis\//, '[data-tour^="group-"]');
+    await page.getByText(/DNS/).first().waitFor({ timeout: 60_000 });
+    await next(); await arrive("Diagnose one cabinet", cabinet("troubleshoot"), '[data-tour="diagnose-cabinet"]');
+    await next(); await arrive("Drawer check", cabinet("network"), '[data-tour="drawer-check"]');
+    // Trying what the step points at: the check finds the lost drawer address.
+    await outlined('[data-tour="drawer-check"]').getByRole("button", { name: "Check drawer" }).click();
+    await page.getByRole("row", { name: /^IPv4/ }).getByText(/is not a drawer address|Only 169\.254|No IPv4/).waitFor({ timeout: 60_000 });
+    await next(); await arrive("Fingerprint scanner", cabinet("scanner"), '[data-tour="scanner-drops"]');
+    await page.getByText("3 in the last 24 hours").waitFor();
+    await next(); await arrive("Services", cabinet("services"));
+    await next(); await arrive("Standards and enforcement", cabinet("standards"), 'section[aria-labelledby="enforcement-heading"]');
+    await next(); await arrive("Time", cabinet("time"));
+    await next(); await arrive("A cabinet's alerts", cabinet("alerts"));
+    await page.getByText(/C: has 7\.4 GB free/).first().waitFor({ timeout: 60_000 });
+    await next(); await arrive("Unrecognized errors", /\/alerts\?view=unrecognized$/);
+    await next(); await arrive("Event logs", /\/cabinets\/[0-9a-f-]{36}\/events\?log=Application$/, '[data-tour="event-entry"]');
+    await next(); await arrive("Known fixes", /\/fixes$/, '[data-tour="fix-approve"]');
+    await next(); await arrive("Incidents", /\/incidents$/);
+    await next(); await arrive("Fleet operations", /\/fleet-operations$/);
 
     // Onboarding is the last part: install, approve, check, read the network.
-    await next();
-    await arrive("Enrollment: install the agent", '[data-tour="create-token"]');
-    assert.match(page.url(), /\/admin\/setup/);
-    assert.equal(await panel.getByRole("button", { name: "Next" }).isDisabled(), true, "Next waits for the token");
-    await clickOutlined('[data-tour="create-token"]');
+    await next(); await arrive("Enrollment: install the agent", /\/admin\/setup$/, '[data-tour="create-token"]');
+    await outlined('[data-tour="create-token"]').click();
     await confirmWithCode();
     await page.getByRole("link", { name: "Download Install-CabinetAgent.cmd" }).waitFor();
     const { token } = await createBootstrapToken(db.app, adminId);
     await submitEnrollment(db.app, { csr: csrFor(ecKey()), bootstrapToken: token, fingerprints: {
       hostname: "SUPPORT-LAPTOP", serialNumber: "5CG0REAL001", macAddresses: [], provisionedClient: null, provisionedSite: null, onlineSince: new Date().toISOString(),
       osVersion: "Windows 11 Pro", agentVersion: "0.2.0" } }, "127.0.0.1");
-    await next();
-    await arrive("Enrollment: approve the cabinet", '[data-tour="approve-cabinet"]');
-    assert.match(page.url(), /\/admin\/pending/);
+    await next(); await arrive("Enrollment: approve the cabinet", /\/admin\/pending$/, '[data-tour="approve-cabinet"]');
     await page.getByLabel("Client", { exact: true }).fill("Mashura Office");
     await page.getByLabel("Site", { exact: true }).fill("Support desk");
     // No approved baseline applies to a new client: the approval asks for the decision.
     await page.getByLabel("Capture this cabinet's configuration as the site baseline draft").check();
-    await clickOutlined('[data-tour="approve-cabinet"]');
+    await outlined('[data-tour="approve-cabinet"]').click();
     await confirmWithCode();
     await page.getByText(/Approved\. SUPPORT-LAPTOP will come online within a minute/).waitFor();
-    await next();
-    await arrive("Live verification", '[data-tour="live-run"]');
-    assert.match(page.url(), /\/admin\/setup/);
-    await next();
-    await arrive("Network reading from a live cabinet", '[data-tour="diagnose"]');
-    assert.match(page.url(), /\/cabinets\/.*\/network/);
-    assert.equal(await panel.getByRole("button", { name: "Next" }).count(), 0, "the enrollment is the last step");
-    await panel.getByRole("button", { name: "Finish" }).click();
-    assert.equal(await panel.count(), 0, "the tour is over");
+    await next(); await arrive("Live verification", /\/admin\/setup#live-check$/, '[data-tour="live-run"]');
+    // The live cabinet's stop is known once it is enrolled: the walkthrough read its stops when it started, so start it again to see it.
+    await panel.getByRole("button", { name: "Stop" }).click();
+    assert.equal(await panel.count(), 0, "the walkthrough is over");
 
-    // The story is used up. Starting the guided demo again resets the demo to its starting state first.
-    assert.equal(await storyReady(db.app), false);
-    await page.getByRole("link", { name: "Admin", exact: true }).click();
+    // Starting it again needs no reset, and now ends on the live cabinet.
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Admin", exact: true }).click();
     await page.locator("ul.tiles").getByRole("link", { name: /Setup/ }).click();
-    await page.getByLabel("Demo mode").getByRole("button", { name: "Start the guided demo" }).click();
-    resetting = true;
-    await page.getByRole("dialog").getByText(/it has been used\. This deletes the simulated fleet and builds it again/).waitFor();
-    await confirmWithCode();
-    await panel.getByRole("heading", { name: "Site overview" }).waitFor({ timeout: DEMO_ON_LIMIT_MS })
-      .catch(async e => { throw new Error(`${e.message}\nalerts on the page: ${JSON.stringify(await page.locator("[role=alert]").allTextContents())}`); });
-    assert.equal(await storyReady(db.app), true, "the reset put the story back at its start, with the mapped rule switched off");
+    await page.getByLabel("Demo mode").getByRole("button", { name: "Start the walkthrough" }).click();
+    await arrive("Fleet", /\/$/);
+    assert.equal(await page.getByRole("dialog").count(), 0, "no confirmation: the demo is already on");
+    const steps = Number((await panel.locator("p.muted.small").first().innerText()).match(/of (\d+)/)![1]);
+    for (let i = 1; i < steps; i++) await next();
+    await arrive("A live cabinet's network", cabinet("network"), '[data-tour="diagnose"]');
+    assert.equal(await panel.getByRole("button", { name: "Next" }).count(), 0, "the live cabinet is the last step");
+    await panel.getByRole("button", { name: "Finish" }).click();
+    assert.equal(await panel.count(), 0);
     assert.deepEqual(simulatorProblems, []);
     assert.deepEqual(problems, []);
   } finally {

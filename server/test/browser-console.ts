@@ -22,7 +22,7 @@ export interface Console {
   addUser(username: string, role: "tier1" | "tier2" | "admin", canApproveFixes?: boolean): Promise<string>;
   /** Signs in and stops at what the person sees first: the welcome tour, if they have not had it. Returns once the sign-in is complete. */
   signInAs(page: Page, username: string): Promise<void>;
-  /** From the signed-in Fleet page: sets the guided demo up (the simulated fleet) and closes its panel. */
+  /** From the signed-in Fleet page: turns the demo on through the walkthrough (the simulated fleet) and closes its panel. */
   startDemo(page: Page): Promise<void>;
   /** Confirms the open dialog with a fresh authenticator code. */
   confirmWithCode(page: Page): Promise<void>;
@@ -93,9 +93,9 @@ export async function startConsole(staticDir: string, options?: Pick<ConsoleApiO
     async startDemo(page) {
       await page.getByRole("link", { name: "Admin", exact: true }).click();
       await page.locator("ul.tiles").getByRole("link", { name: /Setup/ }).click();
-      await page.getByRole("button", { name: "Start the guided demo" }).click();
+      await page.getByRole("button", { name: "Start the walkthrough" }).click();
       await confirmWithCode(page);
-      await page.locator("aside.demo-tour").getByRole("heading", { name: "Site overview" }).waitFor({ timeout: DEMO_ON_LIMIT_MS });
+      await page.locator("aside.demo-tour").getByRole("heading", { name: "Fleet" }).waitFor({ timeout: DEMO_ON_LIMIT_MS });
       await page.locator("aside.demo-tour").getByRole("button", { name: "Stop" }).click();
     },
     async close() { await app.close(); await stream.stop(); await db.drop(); },

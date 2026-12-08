@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
 | [D199](#d199-the-architecture-is-drawn-containers-deployment-trust-boundaries-and-the-main-flows-as-diagrams-kept-in-the-repository-2026-12-07) | 2026-12-07 | The architecture is drawn: containers, deployment, trust boundaries and the main flows, as diagrams kept in the repository |
 | [D198](#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07) | 2026-12-07 | The specs describe what is built; milestone and roadmap specs retire, and a link check holds every reference |
 | [D197](#d197-the-plan-cache-tests-survive-another-tests-database-work-the-lock-test-waits-for-its-holder-the-claim-race-waits-for-the-claim-and-the-signing-test-reports-what-happened-when-one-admin-signs-two-waiting-versions-at-the-same-moment-2026-12-07) | 2026-12-07 | The plan-cache tests survive another test's database work, the lock test waits for its holder, the claim race waits for the claim, and the signing test reports what happened when one Admin signs two waiting versions at the same moment |
@@ -203,6 +204,74 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D8](#d8-database-setup-waits-up-to-300-seconds-per-statement-pr-132) |  | Database setup waits up to 300 seconds per statement (PR #132) |
 | [D9](#d9-result-outbox-each-pending-result-gets-a-strictly-later-write-time-pr-132) |  | Result outbox: each pending result gets a strictly later write time (PR #132) |
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
+
+---
+
+## D201. The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it (2026-12-08)
+
+**Decision.** Plan PR 13, with the owner's change of 2026-12-08: demo data is no longer a story to show features; it is a normal
+demo, and the guided demo becomes a walkthrough that teaches the console. Turned on, the demo's 121 cabinets show an ordinary Monday
+morning: 15 have something open, 6 of them major, and nothing is fleet-wide (the plan's budget is 15% and 5%). The conditions are the
+plan's list: a lost drawer link, an offline cabinet, the kept scanner service that will not start, a firewall policy a clinic group
+policy keeps undoing, two low drives (a warning and a major), a blue screen, the scanner dropping since a driver update, a failing
+Windows update, a wrong time zone and a clock 7 minutes off, one site's DNS drift on three cabinets, and errors waiting to be mapped.
+- *No stories.* The Midtown story, the overnight crash, the problem showcase and the scenario library are gone from the product, with
+  the "story ready" check and the reset it forced before the guided demo. The demo-mode contract and the console are as they were
+  before: on, off and reset, which rebuilds the ordinary day.
+- *The walkthrough.* About twenty steps, one area of the console at a time: Fleet, Alerts, a site and its diagnosis (Dallas Uptown's
+  DNS drift), one cabinet's diagnosis, the drawer check, the scanner, services, standards and enforcement, time, a low drive,
+  unrecognized errors, event logs, known fixes, Incidents, Fleet operations, then enrolling a real cabinet and reading its network.
+  `GET /api/demo/walkthrough` (it replaces `/api/demo/scenarios`) resolves each stop to the ordinary-day cabinet that has something to
+  show there. Nothing has to be done to go on, so nothing tried on the way can spoil a later step, and there is nothing to reset.
+- *Tests.* A test that checks a condition the ordinary day does not have names the cabinets that show it (`enableDemo`'s
+  conditions, kept in `test/demo-conditions.ts`). The console and the API never pass them. The browser test of the old guided demo now
+  opens the same pages directly and still checks every fix and screen it did; a new one walks the walkthrough from a fresh install.
+- *The clock.* Event dates were already relative; now the Windows update is named for the current month, the operation examples' dates
+  are moved by whole days from the day they were written (timestamps, install dates and update months), and software install dates are
+  counted back from today.
+- *The agent version.* Every simulated cabinet reports the version the agent projects build (0.4.0, held equal to the project file by
+  a test) instead of a made-up 1.4.2; three Hartford cabinets report the release before it, as if a rollout had not reached them yet.
+- *Two new conditions* go through the real paths: the drawer link is lost by a second configuration report without the drawer address
+  (so the drawer check raises it), and the failed firewall policy is the broker's own enforcement event. The low drives are raised by
+  the demo, since the disk check leaves simulated cabinets out on purpose.
+- Turning demo mode off now also deletes the simulated cabinets' enforcement records, which blocked it once one existed, and the
+  per-cabinet settings the console left on them.
+
+**Why.** The demo is what people judge the platform by. At rest it showed 78 open major alerts and blue screens on 62 of 121
+cabinets, with dates and versions fixed in October: a disaster, not a support desk's Monday. The owner then asked for no stories at
+all: a story teaches one path through a staged fault, while a support person needs to learn the console they will use every day.
+
+**Considered.**
+- *Stories staged on top of the ordinary day* (the first version of this PR). Replaced by the owner's decision above.
+- *Deleting the crash and the network-fault scenarios from the simulator.* Rejected: tests of incidents and the network diagnosis use
+  them, and kept out of the product they cost nothing.
+- *Two offline alerts, as the plan's list has.* Not done: the platform raises an offline alert after 5 days by default, so Harbor's
+  cabinet quiet since last night shows as offline with no alert, as it would for a real cabinet. Denver's Step-down, moved six days
+  ago, has the major alert.
+- *Shifting every example date to "now".* Rejected: whole days keep each example's time of day and the gaps between its dates.
+
+**Costs.** The walkthrough no longer performs the fixes itself (the firewall repair, mapping an error, approving a fix): the browser
+test performs them, and a presenter tries them on the pages the walkthrough opens. The resting fleet has a budget a later condition can
+break; the test below fails when it does.
+
+**Proven.**
+- At rest, 15 of 121 cabinets have an open alert and 6 a major one, a fleet-pattern sweep opens nothing, and each listed condition is
+  there on the cabinet the fleet names, with the titles a support person would read.
+- Every simulated cabinet reports the built version except the three behind; every update in the events is this month's; the oldest
+  event is under 8 days old.
+- The example dates move by whole days and months; malformed dates (month 13, day 99, a date with a prefix) are left as they are, and
+  every operation's output examples pass through without error.
+- The walkthrough's stops resolve to the cabinets that show each part (the drawer on Portland East's Cabinet 08, the scanner on
+  Procedure Room, the low drive on Charting, the errors on ICU Sync, the DNS drift at Dallas Uptown), and there are none with the demo
+  off.
+- A test's conditions go onto the 80 Harbor cabinets it names; turning the demo off leaves no per-cabinet setting behind.
+- From a fresh install, the walkthrough turns the demo on with an authenticator code, opens every step's page and outlines its control
+  with Next never waiting, finds the lost drawer address when Check drawer is tried, ends on enrolling a cabinet, and started again
+  needs no confirmation and ends on the new cabinet's network page.
+- The support workflows the guided demo used to drive still pass with the pages opened directly: the one-click firewall fix and the
+  clean recheck, a saved and an approved fix, the scanner drops and USB ports, a start type change, an error mapped to an issue,
+  enrollment, and a site with no baseline.
+- Contracts pass unchanged; the console builds and its 165 tests pass.
 
 ---
 

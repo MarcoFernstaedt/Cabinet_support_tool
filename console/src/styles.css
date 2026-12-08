@@ -358,7 +358,7 @@ details > summary { cursor: pointer; color: var(--accent); margin: var(--s-2) 0;
 .meter.ok > span { background: var(--ok); } .meter.warn > span { background: var(--warn); } .meter.crit > span { background: var(--crit); }
 .volumes td .meter { width: 120px; margin-right: var(--s-1); }
 
-/* The guided demo: a side panel, not a popup; the page stays usable */
+/* The demo walkthrough: a side panel, not a popup; the page stays usable */
 .demo-tour { position: fixed; right: var(--s-4); bottom: var(--s-4); z-index: 40; width: min(380px, calc(100vw - var(--s-8)));
   background: var(--surface); border: 1px solid var(--accent); border-radius: var(--r-lg); padding: var(--s-4); box-shadow: var(--shadow); }
 .demo-tour.left { right: auto; left: var(--s-4); }
@@ -397,7 +397,7 @@ details > summary { cursor: pointer; color: var(--accent); margin: var(--s-2) 0;
 .timeline li { display: grid; grid-template-columns: 12rem 1fr; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-left: 3px solid var(--line); }
 .timeline .when { color: var(--text-2); font-size: var(--fs-sm); }
 
-/* The control the guided demo's "Show me" points at. */
+/* The control a walkthrough step points at. */
 .tour-target { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--r-md); animation: tour-pulse 1.4s ease-in-out 4; }
 @keyframes tour-pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 0 10px var(--accent-soft); } }
 @media (prefers-reduced-motion: reduce) { .tour-target { animation: none; } }
