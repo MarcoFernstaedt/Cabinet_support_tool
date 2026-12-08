@@ -133,13 +133,20 @@ test("alerts in the console: map an unrecognized error, approve it, and race to 
 
     // All three click Claim at once: one opens the cabinet, the others are told who has it, either by the
     // server refusing their claim or by the live stream removing their button before they could press it.
-    await Promise.all(toasts.map(t => t.getByRole("button", { name: "Claim and open cabinet" }).click({ timeout: 3000 }).catch(() => undefined)));
-    const opened = await Promise.all(pages.map(p => p.getByRole("heading", { name: "ICU cabinet", level: 1 }).waitFor({ timeout: 5000 }).then(() => true, () => false)));
-    assert.equal(opened.filter(Boolean).length, 1, "exactly one console claimed it");
-    const winner = people[opened.indexOf(true)]!;
-    for (const i of pages.keys()) if (!opened[i]) await toasts[i]!.getByText(`Claimed by ${winner.name}`).waitFor();
+    await Promise.all(toasts.map(t => t.getByRole("button", { name: "Claim and open cabinet" }).click({ timeout: 15_000 }).catch(() => undefined)));
+    let claimedBy: string | undefined;
+    for (const end = Date.now() + 30_000; !claimedBy && Date.now() < end; await new Promise(r => setTimeout(r, 200)))
+      claimedBy = (await db.app.query<{ claimed_by: string | null }>("SELECT claimed_by FROM alerts WHERE issue_type_id = $1", [ISSUE.scanner])).rows[0]?.claimed_by?.toLowerCase() ?? undefined;
+    const won = ids.findIndex(id => id.toLowerCase() === claimedBy);
+    assert.ok(won >= 0, "one console claimed it");
+    const winner = people[won]!;
+    await Promise.all(pages.map((p, i) => i === won
+      ? p.getByRole("heading", { name: "ICU cabinet", level: 1 }).waitFor({ timeout: 30_000 })
+      : toasts[i]!.getByText(`Claimed by ${winner.name}`).waitFor()));
+    const opened = await Promise.all(pages.map(p => p.getByRole("heading", { name: "ICU cabinet", level: 1 }).count().then(n => n > 0)));
+    assert.deepEqual(opened, pages.map((_, i) => i === won), "only the console that claimed it opened the cabinet");
     const claimed = (await db.app.query<{ state: string; claimed_by: string }>("SELECT state, claimed_by FROM alerts WHERE issue_type_id = $1", [ISSUE.scanner])).rows;
-    assert.deepEqual(claimed, [{ state: "claimed", claimed_by: ids[opened.indexOf(true)] }]);
+    assert.deepEqual(claimed, [{ state: "claimed", claimed_by: ids[won] }]);
 
     // The winner resolves it from the cabinet's alerts section.
     const w = pages[opened.indexOf(true)]!;

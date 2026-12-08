@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { listAlerts } from "../src/services/alerts.js";
 import { createPool } from "../src/db/db.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
+import { cachedPlans, ownerStatement } from "./plan-cache.js";
 
 let db: TestDatabase;
 test.before(async () => { db = await createTestDatabase(); });
@@ -44,14 +45,10 @@ test("the resolved list seeks its index in order instead of sorting every resolv
       SELECT k.id, CASE WHEN n % 3 = 0 THEN 'major' ELSE 'minor' END, CONCAT('s', n), 't', 'resolved', DATEADD(minute, -n, SYSUTCDATETIME()), DATEADD(minute, -n, SYSUTCDATETIME())
         FROM cabinets k CROSS JOIN (SELECT TOP (500) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects) x WHERE k.name LIKE 'K%'`);
     // Only this call's plan in this database's cache, read as its owner.
-    await owner.query("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
-    assert.equal((await listAlerts(db.app, { state: "resolved" } as never, randomUUID())).length, 500);
+    await ownerStatement(owner, "ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
     const name = (await db.app.query<{ n: string }>("SELECT DB_NAME() AS n")).rows[0]!.n;
-    const plans = (await owner.query<{ p: string }>(
-      `SELECT CAST(qp.query_plan AS nvarchar(max)) AS p FROM sys.dm_exec_query_stats qs CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) st
-         CROSS APPLY sys.dm_exec_query_plan(qs.plan_handle) qp
-        WHERE CHARINDEX('FROM alerts a JOIN cabinets k', st.text) > 0 AND CHARINDEX('FETCH NEXT 500 ROWS ONLY', st.text) > 0
-          AND CHARINDEX($1, CAST(qp.query_plan AS nvarchar(max))) > 0`, [`[${name}]`])).rows.map(r => r.p);
+    const plans = await cachedPlans(owner, name, ["FROM alerts a JOIN cabinets k", "FETCH NEXT 500 ROWS ONLY"],
+      async () => assert.equal((await listAlerts(db.app, { state: "resolved" } as never, randomUUID())).length, 500));
     assert.equal(plans.length, 1, "the list's one statement is in the plan cache");
     // Before D140 the plan scanned every alert and sorted the resolved ones.
     assert.doesNotMatch(plans[0]!, /PhysicalOp="Sort"/, "no sort in the list's plan");

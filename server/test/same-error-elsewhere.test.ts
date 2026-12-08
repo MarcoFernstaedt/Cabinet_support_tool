@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { sameErrorElsewhere } from "../src/services/alerts.js";
 import { createPool } from "../src/db/db.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
+import { cachedPlans } from "./plan-cache.js";
 
 let db: TestDatabase;
 test.before(async () => { db = await createTestDatabase(); });
@@ -39,16 +40,12 @@ test("the answer counts the same log, source and event ID on other cabinets in t
 test("both statements seek events_error_key rather than read every event in the window", async () => {
   const [me] = await cabinets(1);
   await event(me!, { log: "System", source: "Disk", eventId: 7 });
-  await sameErrorElsewhere(db.app, me!, "System", "Disk", 7);
   // The plans SQL Server cached for the two statements of this database, read as its owner (the server's plan cache).
   const name = (await db.app.query<{ n: string }>("SELECT DB_NAME() AS n")).rows[0]!.n;
   const owner = await createPool(db.ownerUrl, { max: 1 });
   try {
     for (const fragment of ["COUNT(DISTINCT CASE WHEN cabinet_id <>", "SELECT TOP (1) t.name FROM events e"]) {
-      const plans = (await owner.query<{ p: string }>(
-        `SELECT CAST(qp.query_plan AS nvarchar(max)) AS p FROM sys.dm_exec_query_stats qs CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) st
-           CROSS APPLY sys.dm_exec_query_plan(qs.plan_handle) qp
-          WHERE CHARINDEX($1, st.text) > 0 AND CHARINDEX($2, CAST(qp.query_plan AS nvarchar(max))) > 0`, [fragment, `[${name}]`])).rows.map(r => r.p);
+      const plans = await cachedPlans(owner, name, [fragment], () => sameErrorElsewhere(db.app, me!, "System", "Disk", 7));
       assert.ok(plans.length > 0, `a cached plan for "${fragment}"`);
       for (const p of plans) assert.match(p, /PhysicalOp="Index Seek"[^]*?Index="\[events_error_key\]"/, `an index seek on events_error_key for "${fragment}"`);
     }
