@@ -66,6 +66,30 @@ def version_order(left, right):
     return (len(lp.split('.')) > len(rp.split('.'))) - (len(lp.split('.')) < len(rp.split('.')))
 
 
+def write_installer(downloads, architecture, source, files, empty_dirs):
+    """Wrap the signed publish in the layout used by the console installer."""
+    downloads.mkdir(parents=True, exist_ok=True)
+    name = f'CabinetAgent-{architecture}.zip'
+    with tempfile.TemporaryDirectory(prefix='installer-', dir=downloads) as temp:
+        archive = Path(temp) / name
+        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
+            for directory in empty_dirs:
+                z.write(directory, 'CabinetAgent/out/' + directory.relative_to(source).as_posix() + '/')
+            for f in files:
+                if f.suffix.lower() != '.pdb':
+                    z.write(f, 'CabinetAgent/out/' + f.relative_to(source).as_posix())
+            for script in ('Install-CabinetAgent.ps1', 'Uninstall-CabinetAgent.ps1', 'Test-CabinetAgent.ps1'):
+                z.write(REPO / 'agent/install' / script, f'CabinetAgent/install/{script}')
+            z.write(REPO / 'deploy/agent-README.txt', 'CabinetAgent/README.txt')
+        with archive.open('rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        checksum = archive.with_suffix('.zip.sha256')
+        checksum.write_text(digest + '\n', encoding='ascii')
+        os.replace(archive, downloads / archive.name)
+        os.replace(checksum, downloads / checksum.name)
+    return downloads / name
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--publish-dir', type=Path, required=True)
@@ -74,6 +98,7 @@ def main():
     p.add_argument('--minimum-version', required=True)
     p.add_argument('--out-dir', type=Path, required=True)
     p.add_argument('--notes')
+    p.add_argument('--installer-dir', type=Path, help='Also stage a signed console installer in this download directory.')
     p.add_argument('--signing-dir', type=Path, default=KEY_HOME)
     p.add_argument('--release-key', type=Path, default=RELEASE_KEY)
     p.add_argument('--osslsigncode', default='osslsigncode')
@@ -88,6 +113,12 @@ def main():
     output = a.out_dir.resolve()
     if output == source or source in output.parents:
         p.error('The output directory must be outside the publish directory.')
+    downloads = a.installer_dir.resolve() if a.installer_dir is not None else None
+    if downloads is not None:
+        if downloads == source or source in downloads.parents:
+            p.error('The installer directory must be outside the publish directory.')
+        if (downloads / 'UNSIGNED-DEVELOPMENT-BUILD').exists():
+            p.error('Use a separate signed installer directory without the unsigned build marker.')
     pins = json.loads((TRUST / 'upgrade-keys.json').read_text())
     publisher, = pins['publishers']
     root = a.signing_dir / 'publisher-root.cert.pem'
@@ -167,6 +198,9 @@ def main():
         (temp / 'signature.json').write_bytes(compact(dict(keyId=key_id, algorithm='ecdsa-p256-sha256', signature=base64.b64encode(signature).decode())))
         for f in (archive, manifest_file, temp / 'signature.json'):
             os.replace(f, output / f.name)
+    if downloads is not None:
+        installer = write_installer(downloads, a.architecture, source, files, empty_dirs)
+        print(f'Signed console installer: {installer}')
     print(f'Release {a.version} ({a.architecture}): {len(binaries)} signed and verified binaries; {output}')
 
 

@@ -15,9 +15,13 @@ param(
     [string] $Architecture = 'win-x64',
     # A test build only: an upgrade trust folder from New-UpgradeTrust.ps1 (a throwaway release key and test code-signing root).
     [string] $UpgradeTrustDir,
-    [ValidateSet('production')] [string] $CabinetReleaseChannel
+    [ValidateSet('production')] [string] $CabinetReleaseChannel,
+    [switch] $DevelopmentSshTransport
 )
 $ErrorActionPreference = 'Stop'
+if ($DevelopmentSshTransport -and $CabinetReleaseChannel -eq 'production') {
+    throw 'CAB0003: DevelopmentSshTransport cannot be used for a production release.'
+}
 # Resolved in the body rather than in the parameter default: Windows PowerShell 5.1 binds the default before the
 # script's own scope exists, so a -Output default built from $PSScriptRoot is empty under -File.
 $here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $PSCommandPath }
@@ -26,6 +30,7 @@ $root = Resolve-Path (Join-Path $here '..')
 $dotnet = (Get-Command dotnet -CommandType Application).Source
 
 $extra = @()
+if ($DevelopmentSshTransport) { $extra += "-p:DevelopmentSshTransport=true" }
 if ($CabinetReleaseChannel) { $extra += "-p:CabinetReleaseChannel=$CabinetReleaseChannel" }
 if ($Version) { $extra += "-p:Version=$Version" }
 if ($UpgradeTrustDir) {

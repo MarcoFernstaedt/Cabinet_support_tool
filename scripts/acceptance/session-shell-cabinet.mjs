@@ -223,6 +223,8 @@ async function containerPlatform() {
             throw new Error(`SSH transport endpoint is outside the published loopback range: ${host}:${port}`);
           const relay = createTcpServer(client => {
             if (client.remoteAddress !== config.bridgeGateway) {
+              console.error('SSH acceptance bridge rejected peer', { transportId: body.transportId, endpoint: body.endpoint,
+                peer: client.remoteAddress, expected: config.bridgeGateway });
               client.destroy();
               return;
             }
@@ -230,7 +232,10 @@ async function containerPlatform() {
             relay.close();
             const transport = createConnection({ host, port });
             client.on('error', () => transport.destroy());
-            transport.on('error', () => client.destroy());
+            transport.on('error', error => {
+              console.error('SSH acceptance bridge could not relay', { transportId: body.transportId, endpoint: body.endpoint, reason: error.code });
+              client.destroy();
+            });
             client.pipe(transport).pipe(client);
           });
           await new Promise((resolve, reject) => {
@@ -532,6 +537,7 @@ try {
       reportPrimaryFailure(error);
     }
   }
+  if (offNetwork && primaryFailed && sshAvailable) await agentDiagnostics();
   if (agentProcess && remote && sshAvailable) {
     await cleanup(() => ps(`New-Item -ItemType File -Path ${quote(remote + '\\delete-key')} -Force | Out-Null; New-Item -ItemType File -Path ${quote(remote + '\\stop')} -Force | Out-Null`, { stage: 'request cabinet agent cleanup' }));
   }

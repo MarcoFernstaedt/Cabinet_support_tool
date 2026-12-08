@@ -350,7 +350,9 @@ public sealed class AgentApiClient : IDisposable
     internal async Task<JsonElement> SshTransportRequestAsync(HttpMethod method, string path, string? data, string schema, CancellationToken token)
     {
         byte[]? body = data is null ? null : JsonSerializer.SerializeToUtf8Bytes(new { data });
-        using JsonDocument response = await SendBytesAsync(method, path, body, null, schema, TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+        // The platform holds a claim for up to 20 seconds. Leave time for authentication and delivery.
+        TimeSpan timeout = schema == "ssh-transport-claim" ? PollMargin : TimeSpan.FromSeconds(15);
+        using JsonDocument response = await SendBytesAsync(method, path, body, null, schema, timeout, token).ConfigureAwait(false);
         return response.RootElement.Clone();
     }
 #endif

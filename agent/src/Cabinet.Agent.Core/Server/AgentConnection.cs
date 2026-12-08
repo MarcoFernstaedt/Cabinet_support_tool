@@ -323,7 +323,7 @@ public sealed class AgentConnection(AgentConnectionOptions o)
             }, stop.Token),
 #if DEVELOPMENT_SSH_TRANSPORT
             Supervise("SSH transport", async t => {
-                await DevelopmentSshTransport.RunAsync(s.Api, o.Config, t).ConfigureAwait(false);
+                await DevelopmentSshTransport.RunAsync(s.Api, o.Config, s.Identity.CabinetId, o.Log, t).ConfigureAwait(false);
                 return Ended.Cancelled;
             }, stop.Token),
 #endif

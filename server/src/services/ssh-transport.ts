@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type Socket } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
 import { transaction, audit, type Pool } from "../db/db.js";
 import { insertCompletedSshSessionRecord, type SessionEnd } from "./session-records.js";
 import { consumeStepUpToken } from "../auth/stepup.js";
@@ -11,18 +11,7 @@ const chunkBytes = 16_384;
 
 class Transport {
   readonly id = randomUUID();
-  readonly listener = createServer({ pauseOnConnect: true }, socket => {
-    if (!this.endpoint || this.socket || this.closed) {
-      socket.destroy();
-      return;
-    }
-    this.socket = socket;
-    socket.setNoDelay(true);
-    socket.on("error", () => socket.destroy());
-    socket.once("close", () => this.onClose("client_disconnected"));
-    this.listener.close();
-    this.onReady?.();
-  });
+  readonly listener: Server;
   endpoint?: { host: string; port: number };
   openedAt!: Date;
   socket?: Socket;
@@ -35,7 +24,28 @@ class Transport {
   /** Fired once the operator's socket connects, so a long-polling claim is released at once instead of on the agent's next poll. */
   onReady?: () => void;
 
-  constructor(readonly cabinetId: string, readonly operatorId: string, readonly onClose: (reason: string) => void) {}
+  constructor(readonly cabinetId: string, readonly operatorId: string, readonly onClose: (reason: string) => void,
+    makeListener: typeof createServer) {
+    this.listener = makeListener({ pauseOnConnect: true }, socket => {
+      const reason = this.closed ? "closed" : this.socket ? "client_already_connected" : !this.endpoint ? "open_pending" : null;
+      if (reason) {
+        this.log("connection_rejected", reason);
+        socket.destroy();
+        return;
+      }
+      this.socket = socket;
+      socket.setNoDelay(true);
+      socket.on("error", error => this.onClose(`client_socket_error:${(error as NodeJS.ErrnoException).code ?? "unknown"}`));
+      socket.once("close", () => this.onClose("client_disconnected"));
+      this.listener.close();
+      this.log("connected", "operator_socket_accepted");
+      this.onReady?.();
+    });
+  }
+
+  log(event: string, reason: string): void {
+    console.info("ssh.transport", { event, transportId: this.id, cabinetId: this.cabinetId, reason });
+  }
 }
 
 /** Process-local, single-client relay for the development SSH operation. */
@@ -45,14 +55,15 @@ export class SshTransport {
   private readonly ready = new Map<string, Set<() => void>>();
   private stopping = false;
 
-  constructor(private readonly pool: Pool, private readonly reportError: (error: unknown) => void = console.error, readonly bypass = false) {}
+  constructor(private readonly pool: Pool, private readonly reportError: (error: unknown) => void = console.error, readonly bypass = false,
+    private readonly makeListener: typeof createServer = createServer) {}
 
   async open(operatorId: string, cabinetId: string, stepUpToken: string) {
     if (this.stopping || this.cabinets.size >= 8 || this.cabinets.has(cabinetId))
       throw new Refused("ssh_transport_busy", 409, "SSH transport is unavailable or already open");
     const session = new Transport(cabinetId, operatorId, reason => {
       void this.close(session, reason).catch(this.reportError);
-    });
+    }, this.makeListener);
     session.onReady = () => this.signalReady(cabinetId);
     this.cabinets.set(cabinetId, session);
     try {
@@ -65,7 +76,14 @@ export class SshTransport {
         if (!cabinet.rows.length) throw new Refused("ssh_transport_unavailable", 403, "a writable real cabinet is required");
         await new Promise<void>((resolve, reject) => {
           session.listener.once("error", reject);
-          session.listener.listen({ host, port: 0 }, resolve);
+          session.listener.listen({ host, port: 0 }, () => {
+            session.listener.off("error", reject);
+            session.listener.on("error", error => {
+              this.reportError(error);
+              if (session.endpoint) session.onClose("listener_error");
+            });
+            resolve();
+          });
         });
         const address = session.listener.address();
         if (!address || typeof address === "string") throw new Error("SSH transport listener has no TCP address");
@@ -77,6 +95,7 @@ export class SshTransport {
       });
       session.openedAt = openedAt;
       session.endpoint = endpoint;
+      session.log("opened", "authorization_committed");
       session.timer = setTimeout(() => session.onClose("expired"), 60_000);
       if (this.stopping) {
         await this.close(session, "platform_shutdown");
@@ -84,8 +103,11 @@ export class SshTransport {
       }
       return { transportId: session.id, endpoint };
     } catch (error) {
-      session.listener.close();
-      this.cabinets.delete(cabinetId);
+      if (!session.closed) {
+        session.log("closed", error instanceof Refused ? error.code : "open_failed");
+        session.listener.close();
+        this.cabinets.delete(cabinetId);
+      }
       throw error;
     }
   }
@@ -95,19 +117,22 @@ export class SshTransport {
    * request is held open until it does (or waitMs elapses), so the agent begins relaying the moment a session opens instead of on its
    * next poll. waitMs 0 keeps the old immediate behaviour (used by tests and any non-polling caller).
    */
-  async claim(cabinetId: string, waitMs = 0): Promise<string | null> {
+  async claim(cabinetId: string, waitMs = 0, signal?: AbortSignal): Promise<string | null> {
     const deadline = Date.now() + waitMs;
-    for (;;) {
+    while (!this.stopping && !signal?.aborted) {
       const id = this.claimReady(cabinetId);
       if (id || Date.now() >= deadline) return id;
-      await this.waitForReady(cabinetId, deadline - Date.now());
+      await this.waitForReady(cabinetId, deadline - Date.now(), signal);
     }
+    if (signal?.aborted) this.cabinets.get(cabinetId)?.log("claim_cancelled", "agent_request_closed");
+    return null;
   }
 
   private claimReady(cabinetId: string): string | null {
     const session = this.cabinets.get(cabinetId);
-    if (!session?.socket || session.claimed || session.closed) return null;
+    if (!session?.socket || session.socket.destroyed || session.claimed || session.closed) return null;
     session.claimed = true;
+    session.log("claimed", "operator_socket_ready");
     clearTimeout(session.timer);
     session.timer = setTimeout(() => session.onClose("expired"), 30 * 60_000);
     session.lease = setTimeout(() => session.onClose("agent_timeout"), 20_000);
@@ -115,22 +140,20 @@ export class SshTransport {
   }
 
   /** Resolves when a socket-ready signal arrives for the cabinet, or after timeoutMs; the claim loop then re-checks and bounds itself. */
-  private waitForReady(cabinetId: string, timeoutMs: number): Promise<void> {
+  private waitForReady(cabinetId: string, timeoutMs: number, abort?: AbortSignal): Promise<void> {
     return new Promise<void>(resolve => {
       const set = this.ready.get(cabinetId) ?? new Set<() => void>();
       this.ready.set(cabinetId, set);
-      let done = false;
       const finish = () => {
-        if (done) return;
-        done = true;
         clearTimeout(timer);
-        set.delete(signal);
+        abort?.removeEventListener("abort", finish);
+        set.delete(finish);
         if (set.size === 0) this.ready.delete(cabinetId);
         resolve();
       };
-      const signal = () => finish();
       const timer = setTimeout(finish, Math.max(0, timeoutMs));
-      set.add(signal);
+      set.add(finish);
+      abort?.addEventListener("abort", finish, { once: true });
     });
   }
 
@@ -197,12 +220,14 @@ export class SshTransport {
 
   async shutdown(): Promise<void> {
     this.stopping = true;
+    for (const cabinetId of this.ready.keys()) this.signalReady(cabinetId);
     await Promise.all([...this.cabinets.values()].filter(session => session.endpoint)
       .map(session => this.close(session, "platform_shutdown")));
   }
 
   private close(session: Transport, reason: string, flush = false): Promise<void> {
     if (session.closed) return session.closed;
+    session.log("closed", reason);
     clearTimeout(session.timer);
     clearTimeout(session.lease);
     if (session.listener.listening) session.listener.close();
