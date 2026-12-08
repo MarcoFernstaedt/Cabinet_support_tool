@@ -969,3 +969,21 @@ Open, with the default built:
   internal hosts set at install time, not from the console.
 - **The digest goes out after 07:00 UTC.** One fixed time for every route, chosen so it lands in the European morning. Suggested:
   per-route time zone when the settings table (PRs 29 to 30) takes routes over.
+
+## The owner's direction for the console and the agent (2026-12-08)
+
+The owner's notes, as given, on how the system should work. Not yet built; each needs its own change and some reverse earlier
+decisions. Recorded here so the work that follows builds toward it rather than away from it.
+
+- **Firewall.** The firewall is not set automatically the way the owner needs. What "the way I need it" is, per role (sync,
+  satellite, standalone), is to be confirmed before it is built.
+- **Enrollment.** Enrolling an agent should not ask for services or fingerprint settings. Enrollment stays the approval of a
+  cabinet; what it should run is set by the baseline afterwards.
+- **No diagnose buttons on a cabinet.** When something is wrong the platform alerts; nobody has to press a button to find out. The
+  Diagnose network buttons in the cabinet views go. Whether the Troubleshooting entry in the sidebar is still needed is open.
+- **The baseline is enforced.** Anything set in a baseline is kept that way on the cabinet (put back when it drifts), not only
+  compared and alerted on.
+- **Network configuration, shown and kept.** A cabinet's view shows its network as it is: DHCP or fixed address, address, gateway,
+  DNS, for every adapter including the drawer link, and what each adapter is used for. The configuration is kept over time, so when
+  an agent goes offline because of a site's network policy, the last configuration that worked can be seen, and put back or set
+  another way that works.
