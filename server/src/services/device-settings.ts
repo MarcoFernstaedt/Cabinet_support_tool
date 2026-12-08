@@ -64,11 +64,21 @@ export async function syncPortsForSite(db: Queryable, siteId: string): Promise<S
   const row = (await db.query<{ s: string | null; c: string | null }>(
     `SELECT s.sync_ports AS s, c.sync_ports AS c FROM sites s JOIN clients c ON c.id = s.client_id WHERE s.id = $1`, [siteId])).rows[0];
   if (!row) return null;
-  const r = { s: parseJson<number[]>(row.s), c: parseJson<number[]>(row.c) };
-  const fleet = await fleetSyncPorts(db);
-  // A site or client with an explicit empty list means "no ports here", which still overrides what is above it.
-  const pick = r.s !== null ? [r.s, "site"] : r.c !== null ? [r.c, "client"] : fleet !== null ? [fleet, "fleet"] : [[], "none"];
-  return { site: r.s, client: r.c, fleet, effective: pick[0] as number[], source: pick[1] as PortsSource };
+  return resolveSyncPorts({ site: parseJson<number[]>(row.s), client: parseJson<number[]>(row.c), fleet: await fleetSyncPorts(db) });
+}
+
+export async function syncPortsForClient(db: Queryable, clientId: string): Promise<SyncPorts> {
+  const row = (await db.query<{ ports: unknown }>("SELECT sync_ports AS ports FROM clients WHERE id = $1", [clientId])).rows[0];
+  return resolveSyncPorts({ site: null, client: parseJson<number[]>(row?.ports), fleet: await fleetSyncPorts(db) });
+}
+
+export function resolveSyncPorts(levels: Pick<SyncPorts, "site" | "client" | "fleet">): SyncPorts {
+  // An explicit empty list still overrides the level above.
+  for (const source of ["site", "client", "fleet"] as const) {
+    const ports = levels[source];
+    if (ports !== null) return { ...levels, effective: ports, source };
+  }
+  return { ...levels, effective: [], source: "none" };
 }
 
 /** What a cabinet's sync tests use: a satellite's live sync cabinet's address (none for any other role), and its site's ports. */

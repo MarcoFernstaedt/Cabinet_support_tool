@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { PortsEditor } from "../../components/DeviceSettings";
+import { CabinetSyncLine, type CabinetSync } from "../../components/SyncCabinets";
 import { Breadcrumbs } from "../../components/Layout";
 import { ConfirmDialog, StepUpDialog } from "../../components/ui";
 import { api, ApiError, describeError } from "../../lib/api";
@@ -20,17 +22,20 @@ type Category = keyof typeof categories;
 type Value = boolean | string[] | Record<typeof profiles[number], boolean>;
 type Mode = "hold" | "observe";
 type Standard = { category: Category; desired: Value; source: string; mode?: Mode; modeSource?: string };
-type EditorStandard = Standard & { own: Value | null; editable: boolean };
+type EditorStandard = Standard & { own: Value | null; editable: boolean; inherited?: Pick<Standard, "desired" | "source"> };
+type SyncPorts = { site: number[] | null; client: number[] | null; fleet: number[] | null;
+  effective: number[]; source: "site" | "client" | "fleet" | "none" };
 type Cabinet = { id: string; name: string; hostname: string | null; role: string; readOnly: boolean; syncCabinet: boolean;
+  siteId: string; sync: CabinetSync | null; syncPorts: SyncPorts | null;
   conflicts: string[]; correctionCount: number; corrections: { failed: number }[]; standards: Standard[];
   signedRevision: string | null; pendingRevision: string | null; ackedRevision: string | null; currentRevision: string };
-type Standards = { standards: EditorStandard[]; cabinets: Cabinet[]; next: string | null;
+type Standards = { syncPorts: SyncPorts | null; standards: EditorStandard[]; cabinets: Cabinet[]; next: string | null;
   summary: { cabinets: number; current: number; pending: number; lagging: number; readOnly: number } };
 type Level = Scope["level"];
 type Change = { path: string; body: Record<string, unknown>; description: string; action?: string; confirm?: boolean };
 const levels: { level: Level; label: string }[] = [
-  { level: "fleet", label: "Fleet" }, { level: "role", label: "Role" }, { level: "client", label: "Client" },
-  { level: "site", label: "Site" }, { level: "cabinet", label: "Cabinet" },
+  { level: "fleet", label: "Fleet baseline" }, { level: "role", label: "Role exceptions" }, { level: "client", label: "Client exceptions" },
+  { level: "site", label: "Site exceptions" }, { level: "cabinet", label: "Cabinet exceptions" },
 ];
 
 function standardsPath(scope: Scope, after?: string | null) {
@@ -58,12 +63,12 @@ export function FleetStandards() {
     <h1>Fleet standards</h1>
     <fieldset className="panel row gap wrap" disabled={saving}>
       <label className="field"><span>Scope</span>
-        <select value={level} onChange={event => setLevel(event.target.value as Level)}>
+        <select aria-label="Scope" value={level} onChange={event => setLevel(event.target.value as Level)}>
           {levels.map(({ level, label }) => <option key={level} value={level}>{label}</option>)}
         </select>
       </label>
       {level === "role" && <label className="field"><span>Role</span>
-        <select value={role} onChange={e => setRole(e.target.value)}>
+        <select aria-label="Role" value={role} onChange={e => setRole(e.target.value)}>
           <option value="sync">Sync</option><option value="satellite">Satellite</option><option value="standalone">Standalone</option>
         </select>
       </label>}
@@ -129,16 +134,19 @@ function ScopeStandards({ scope, data, saving, onSaving }: {
   const target = scope.id ?? "fleet";
   return <>
     <section className="panel stack">
-      <h2>Standards for this scope</h2>
-      <p>Network settings are observe-only. A service on both lists is left alone. Sync cabinets skip the kept-disabled list. Read-only cabinets never put settings back.</p>
+      <h2>{scope.level === "fleet" ? "Fleet baseline" : `${scope.level === "role" ? `role:${scope.id}` : scope.level} exceptions`}</h2>
+      <p>Network settings are observe-only. Kept-running services have no hold or observe mode. A service on both lists is left alone. Sync cabinets skip the kept-disabled list. Read-only cabinets never put settings back.</p>
       {data.problem && <p className="error" role="alert">{data.problem}</p>}
       {!data.data && !data.problem && <p role="status">Loading standards…</p>}
       {data.data?.standards.map(standard =>
-        <StandardEditor key={`${standard.category}-${JSON.stringify(standard.own ?? standard.desired)}`}
+        <StandardEditor key={`${standard.category}-${JSON.stringify([standard.own, standard.desired])}`}
           scope={scope} standard={standard} disabled={saving} onChange={requestSave} />)}
       {report && <p className={report.problem ? "error" : "ok"} role={report.problem ? "alert" : "status"}>{report.text}</p>}
     </section>
-    {data.data && <CabinetState data={data.data} />}
+    {data.data && <>
+      <SyncPoint scope={scope} ports={data.data.syncPorts} disabled={saving} onSaved={data.reload} />
+      <CabinetState data={data.data} disabled={saving} onChanged={data.reload} />
+    </>}
     {change?.confirm && <ConfirmDialog open confirmLabel="Confirm"
       description={<p>{change?.description} The affected policies will be prepared for offline signing.</p>}
       onConfirm={() => save(change)} onClose={() => setChange(null)} />}
@@ -148,7 +156,7 @@ function ScopeStandards({ scope, data, saving, onSaving }: {
   </>;
 }
 
-function standardText(standard: Standard): string {
+function standardText(standard: Omit<Standard, "category">): string {
   const { desired } = standard;
   const value = Array.isArray(desired) ? desired.join(", ") || "No services"
     : typeof desired === "boolean" ? desired ? "Keep off" : "Allow"
@@ -185,7 +193,12 @@ function StandardEditor({ scope, standard, disabled, onChange }: {
 
   return <fieldset className="stack" disabled={disabled}>
     <legend><strong>{label}</strong></legend>
-    <p>{standardText(standard)}</p>
+    <p><strong>{scope.level === "fleet" ? "Baseline" : standard.own !== null &&
+      standard.source === (scope.level === "role" ? `role:${scope.id}` : scope.level) ? "Exception" : "Inherited"}</strong> · {standardText(standard)}</p>
+    {scope.level !== "fleet" && standard.own !== null && standard.inherited && (standard.source === standard.inherited.source
+      ? <p>Role approval supplies {standardText({ desired: standard.own, source: `role:${scope.id}` })} when no fleet list is set.</p>
+      : <p>Overrides {standardText(standard.inherited)}.</p>)}
+    {scope.level === "role" && standard.category === "services.watched" && <p>Manage the role list by approving the role baseline.</p>}
     {standard.editable && <div className="row gap wrap">
       {Array.isArray(value) ? <>
         <label className="field"><span>Service key names (one per line)</span>
@@ -208,7 +221,7 @@ function StandardEditor({ scope, standard, disabled, onChange }: {
         <button className="btn" onClick={() => edit(value)}>Save policy</button>
       </>}
       {standard.own !== null && !(scope.level === "fleet" && standard.category === "firewall.policy")
-        && <button className="btn ghost" onClick={() => edit(null)}>Clear override</button>}
+        && <button className="btn ghost" onClick={() => edit(null)}>{scope.level === "fleet" ? "Reset baseline" : "Clear exception"}</button>}
     </div>}
     {standard.mode && scope.level !== "role" && <div className="row gap wrap" aria-label={`${label} enforcement mode`}>
       <button className="btn" onClick={() => setMode("hold")} disabled={standard.mode === "hold" && standard.modeSource === scope.level}>Hold</button>
@@ -216,6 +229,34 @@ function StandardEditor({ scope, standard, disabled, onChange }: {
       {standard.modeSource === scope.level && <button className="btn ghost" onClick={() => setMode(null)}>Clear mode override</button>}
     </div>}
   </fieldset>;
+}
+
+function portsText(ports: number[]) {
+  return ports.join(", ") || "No TCP ports";
+}
+
+function SyncPoint({ scope, ports, disabled, onSaved }: {
+  scope: Scope; ports: SyncPorts | null; disabled: boolean; onSaved: () => void;
+}) {
+  const { level, id } = scope;
+  const editor = level === "fleet" ? { endpoint: "/api/settings/sync-ports", action: "settings.sync" }
+    : level === "client" ? { endpoint: `/api/clients/${id}/sync-ports`, action: "client.sync" }
+    : level === "site" ? { endpoint: `/api/sites/${id}/sync`, action: "site.sync" } : null;
+  const current = level === "fleet" || level === "client" || level === "site" ? ports?.[level] ?? null : null;
+  const clientPorts = level === "site" ? ports?.client ?? null : null;
+  const fallback = clientPorts ?? ports?.fleet;
+  const inherited = level === "fleet" ? "No TCP ports are configured fleet-wide."
+    : fallback != null ? `${portsText(fallback)} (from ${clientPorts !== null ? "client" : "fleet"})` : "No TCP ports configured above this scope";
+  return <section className="panel stack">
+    <h2>Sync point</h2>
+    {ports
+      ? <p><strong>{level === "fleet" ? "Baseline" : current !== null ? "Exception" : "Inherited"}</strong> · {portsText(ports.effective)} (from {ports.source === "none" ? "no configured scope" : ports.source})</p>
+      : <p>Sync ports resolve by site. See each cabinet below.</p>}
+    {current !== null && level !== "fleet" && <p>Overrides {inherited}.</p>}
+    {ports && editor && <PortsEditor {...editor} key={JSON.stringify(current)} current={current}
+      inherited={<>{inherited}</>} target={id ?? "fleet"} what={level === "fleet" ? "the fleet" : `this ${level}`}
+      editable={!disabled} onSaved={onSaved} />}
+  </section>;
 }
 
 const groups = ["Waiting for your signature", "Lagging", "Read-only", "Current", "Awaiting assembly"] as const;
@@ -226,7 +267,9 @@ function cabinetGroup(cabinet: Cabinet): typeof groups[number] {
   return cabinet.signedRevision === cabinet.currentRevision ? "Current" : "Awaiting assembly";
 }
 
-function CabinetState({ data: { cabinets, summary } }: { data: Standards }) {
+function CabinetState({ data: { cabinets, summary }, disabled, onChanged }: {
+  data: Standards; disabled: boolean; onChanged: () => void;
+}) {
   return <section className="panel stack">
     <h2>Affected cabinets</h2>
     <p>{summary.cabinets} cabinets · {summary.current} current · {summary.pending} pending signatures · {summary.lagging} lagging · {summary.readOnly} read-only</p>
@@ -239,6 +282,14 @@ function CabinetState({ data: { cabinets, summary } }: { data: Standards }) {
           {rows.map(cabinet => <li key={cabinet.id}>
             <Link to={`/cabinets/${cabinet.id}/standards`}>{cabinet.hostname || cabinet.name}</Link> · {cabinet.role} · {cabinet.correctionCount} correction records in the last 24 hours
             {cabinet.corrections.some(item => item.failed) && ` (${cabinet.corrections.reduce((sum, item) => sum + item.failed, 0)} failed)`}
+            <div>
+              <strong>Sync point</strong>{" "}
+              <CabinetSyncLine cabinet={{ id: cabinet.id, name: cabinet.name, site: { id: cabinet.siteId } }}
+                sync={cabinet.sync} admin={!disabled && cabinet.sync?.role === "satellite" && cabinet.sync.state === "unassigned"}
+                onChanged={onChanged} />
+              {cabinet.syncPorts && cabinet.role !== "standalone" &&
+                <p>Sync ports: {portsText(cabinet.syncPorts.effective)} (from {cabinet.syncPorts.source === "none" ? "no configured scope" : cabinet.syncPorts.source})</p>}
+            </div>
             <details>
               <summary>Revisions and effective standards</summary>
               <dl>

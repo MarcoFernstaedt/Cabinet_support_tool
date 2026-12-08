@@ -96,7 +96,7 @@ test("the console end to end: install, approve, find a cabinet, browse logs, run
 
     // ---- Creates an installer in the console; the cabinet installs with the token inside it ---------
     await nav("Admin").click();
-    await page.getByRole("link", { name: /Install a cabinet/ }).click();
+    await page.getByRole("link", { name: /Install an agent/ }).click();
     await page.getByRole("button", { name: "Create installer" }).click();
     await confirmCode();
     const download = page.waitForEvent("download");

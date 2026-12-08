@@ -16,7 +16,6 @@ const CabinetPage = lazy(() => import("./pages/cabinet/CabinetPage").then(m => (
 const ClientPage = lazy(() => import("./pages/Fleet").then(m => ({ default: m.ClientPage })));
 const SitePage = lazy(() => import("./pages/Fleet").then(m => ({ default: m.SitePage })));
 const AdminHome = lazy(() => import("./pages/admin/Admin").then(m => ({ default: m.AdminHome })));
-const InstallTokens = lazy(() => import("./pages/admin/Admin").then(m => ({ default: m.InstallTokens })));
 const PendingCabinets = lazy(() => import("./pages/admin/Admin").then(m => ({ default: m.PendingCabinets })));
 const ScannerDefault = lazy(() => import("./pages/admin/Admin").then(m => ({ default: m.ScannerDefault })));
 const Setup = lazy(() => import("./pages/admin/Setup").then(m => ({ default: m.Setup })));
@@ -117,9 +116,8 @@ function Pages({ onTour }: { onTour: () => void }) {
   // half a page of refusals.
   if ((path === "/admin" || path.startsWith("/admin/") || path.startsWith("/admin?")) && !atLeast(me, "admin")) return <NotFound admin />;
   if (match("/admin", path)) return <AdminHome />;
-  if (match("/admin/setup", path)) return <Setup />;
+  if (match("/admin/setup", path) || match("/admin/tokens", path)) return <Setup />;
   if (match("/admin/pending", path)) return <PendingCabinets />;
-  if (match("/admin/tokens", path)) return <InstallTokens />;
   if (match("/admin/scanner", path)) return <ScannerDefault />;
   if (match("/admin/fleet-standards", path)) return <FleetStandards />;
   if (match("/admin/approved-apps", path)) return <ApprovedApps />;

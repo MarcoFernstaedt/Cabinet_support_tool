@@ -70,7 +70,7 @@ test("the walkthrough from a fresh install: it turns the demo on, every step ope
 
     // The only navigation the test does: from the Admin page, where a new Admin looks for it, to the button that starts the walkthrough.
     await page.getByRole("link", { name: "Admin", exact: true }).click();
-    await page.locator("ul.tiles").getByRole("link", { name: /Setup/ }).click();
+    await page.locator("ul.tiles").getByRole("link", { name: /Install an agent/ }).click();
     await page.getByRole("button", { name: "Start the walkthrough" }).click();
     await page.getByRole("dialog").getByText(/The walkthrough uses the simulated fleet\. This adds it/).waitFor();
     await confirmWithCode();
@@ -119,7 +119,7 @@ test("the walkthrough from a fresh install: it turns the demo on, every step ope
     await next(); await arrive("Fleet operations", /\/fleet-operations$/);
 
     // Onboarding is the last part: install, approve, check, read the network.
-    await next(); await arrive("Enrollment: install the agent", /\/admin\/setup$/, '[data-tour="create-token"]');
+    await next(); await arrive("Install an agent", /\/admin\/setup$/, '[data-tour="create-token"]');
     await outlined('[data-tour="create-token"]').click();
     await confirmWithCode();
     await page.getByRole("link", { name: "Download Install-CabinetAgent.cmd" }).waitFor();
@@ -144,7 +144,7 @@ test("the walkthrough from a fresh install: it turns the demo on, every step ope
 
     // Starting it again needs no reset, and ends on the live cabinet too.
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Admin", exact: true }).click();
-    await page.locator("ul.tiles").getByRole("link", { name: /Setup/ }).click();
+    await page.locator("ul.tiles").getByRole("link", { name: /Install an agent/ }).click();
     await page.getByLabel("Demo mode").getByRole("button", { name: "Start the walkthrough" }).click();
     await arrive("Fleet", /\/$/);
     assert.equal(await page.getByRole("dialog").count(), 0, "no confirmation: the demo is already on");

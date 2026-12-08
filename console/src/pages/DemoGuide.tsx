@@ -28,7 +28,7 @@ export function DemoGuide() {
       <p>The walkthrough goes through the console one area at a time, on the demo cabinets that have something to show there. Every
         step is a real page: try anything it points at, or skip ahead.</p>
       <h2 style={{ marginTop: "var(--space-4, 1.5rem)" }}>Live agent</h2>
-      <p>For real Windows data, enroll a test computer from <Link to="/admin/setup">Admin → Setup</Link>. Independent of demo mode.</p>
+      <p>For real Windows data, enroll a test computer from <Link to="/admin/setup">Admin → Install an agent</Link>. Independent of demo mode.</p>
     </div>
   );
 }

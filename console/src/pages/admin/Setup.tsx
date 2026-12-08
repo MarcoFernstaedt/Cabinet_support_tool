@@ -1,6 +1,4 @@
-// Setup (docs/platform/demo.md): the Admin's path from an empty platform to a working one. Add the support
-// team, install the agent on a computer, approve it, see it work, and turn demo mode on to show the platform at fleet
-// scale. Every step is an existing, server-checked action; this page only puts them in order.
+// Keep the installer, approval and live verification together for the first cabinet.
 import { useEffect, useState } from "react";
 import { api, describeError } from "../../lib/api";
 import { withBase } from "../../lib/base";
@@ -9,7 +7,6 @@ import { fullTime } from "../../lib/time";
 import { Breadcrumbs } from "../../components/Layout";
 import { Badge, StepUpDialog } from "../../components/ui";
 import { useLoad } from "../../lib/useLoad";
-import { NewAccount } from "./Users";
 import { PendingCard, type KnownClient, type Pending } from "./Admin";
 import { LiveCheck } from "../../components/LiveCheck";
 import { DemoMode } from "./DemoMode";
@@ -31,7 +28,6 @@ export function Setup() {
   const state = useLoad<SetupState>("/api/admin/setup");
   const pending = useLoad<Pending[]>("/api/admin/enrollments");
   const clients = useLoad<KnownClient[]>("/api/admin/clients");
-  const [done, setDone] = useState<string | null>(null);
   // While a computer is being installed, look for it every 5 seconds.
   useEffect(() => {
     const t = setInterval(() => { pending.reload(); state.reload(); }, 5000);
@@ -40,34 +36,30 @@ export function Setup() {
   const s = state.data;
   return (
     <div className="page narrow">
-      <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Setup" }]} />
-      <h1>Setup</h1>
-      <p className="muted">Add your team, install the agent on a cabinet, approve it, and check that it reports.</p>
-      {done && <p className="notice ok" role="status">{done}</p>}
+      <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Install an agent" }]} />
+      <h1>Install an agent</h1>
+      <p>Install the agent on a cabinet, approve it, then check that it reports. Manage support accounts in <Link to="/admin/users">Users</Link>.</p>
       {state.problem && <p className="error" role="alert">{state.problem}</p>}
 
-      <Step n={1} title="Add your support team" done={(s?.otherUsers ?? 0) > 0}>
-        {s && <p>{s.otherUsers === 0 ? "Only you so far." : `${s.otherUsers} other ${s.otherUsers === 1 ? "account" : "accounts"}.`} <Link to="/admin/users">Manage all accounts</Link></p>}
-        <NewAccount heading="New support account" onCreated={t => { setDone(t); state.reload(); }} />
-      </Step>
-
-      <Step n={2} title="Install the agent" done={(s?.realCabinets ?? 0) > 0 || (s?.pendingCabinets ?? 0) > 0}>
+      <Step n={1} title="Install the agent" done={(s?.realCabinets ?? 0) > 0 || (s?.pendingCabinets ?? 0) > 0}>
         {s && <InstallAgent setup={s} />}
       </Step>
 
-      <Step n={3} title="Approve it" done={(s?.realCabinets ?? 0) > 0}>
+      <Step n={2} title="Approve it" done={(s?.realCabinets ?? 0) > 0}>
+        <p>Review all requests under <Link to="/admin/pending">Pending cabinets</Link>.</p>
+        {pending.problem && <p className="error" role="alert">{pending.problem}</p>}
         {pending.data && pending.data.length === 0 && <p className="muted">Nothing is waiting yet. This list refreshes by itself.</p>}
         {pending.data?.map(p => <PendingCard key={p.id} p={p} clients={clients.data ?? []} onDone={() => { pending.reload(); state.reload(); clients.reload(); }} />)}
       </Step>
 
-      <Step n={4} title="See it work" done={false}>
+      <Step n={3} title="See it work" done={false}>
         {s?.newestCabinetId && s.newestCabinetName && <LiveCheck key={s.newestCabinetId} cabinetId={s.newestCabinetId} cabinetName={s.newestCabinetName} />}
         {s?.newestCabinetId ? (
           <ul className="links">
             <li><Link to={`/cabinets/${s.newestCabinetId}/events`}>Event logs</Link>: browse System and Application errors, open any entry in full.</li>
             <li><Link to={`/cabinets/${s.newestCabinetId}/services`}>Services</Link>: every Windows service; watch one so the agent keeps it running.</li>
             <li><Link to={`/cabinets/${s.newestCabinetId}/scanner`}>Fingerprint scanner</Link>: the standard scanner checklist in one click.</li>
-            <li><Link to={`/cabinets/${s.newestCabinetId}/firewall`}>Firewall</Link>: profiles, rules and the firewall policy, with one-click apply.</li>
+            <li><Link to={`/cabinets/${s.newestCabinetId}/firewall`}>Firewall</Link>: reported profiles and rules alongside the firewall policy.</li>
             <li><Link to={`/cabinets/${s.newestCabinetId}/network`}>Network</Link>: adapters, DNS and connection tests.</li>
           </ul>) : <p className="muted">Links to the cabinet's event logs, services, scanner and firewall appear here once it is approved.</p>}
       </Step>

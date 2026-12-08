@@ -92,7 +92,7 @@ export async function startConsole(staticDir: string, options?: Pick<ConsoleApiO
     confirmWithCode,
     async startDemo(page) {
       await page.getByRole("link", { name: "Admin", exact: true }).click();
-      await page.locator("ul.tiles").getByRole("link", { name: /Setup/ }).click();
+      await page.locator("ul.tiles").getByRole("link", { name: /Install an agent/ }).click();
       await page.getByRole("button", { name: "Start the walkthrough" }).click();
       await confirmWithCode(page);
       await page.locator("aside.demo-tour").getByRole("heading", { name: "Fleet" }).waitFor({ timeout: DEMO_ON_LIMIT_MS });

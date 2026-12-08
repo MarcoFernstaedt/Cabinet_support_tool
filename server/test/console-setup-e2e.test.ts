@@ -1,5 +1,5 @@
-// The demo journey in a real browser (docs/platform/demo.md): an Admin opens Setup, adds a support member,
-// creates an installer there, a real agent (the agent's own connection code) enrols with it, the Admin approves it on
+// The demo journey in a real browser (docs/platform/demo.md): an Admin creates a support member in Users,
+// creates an installer on Install an agent, a real agent (the agent's own connection code) enrols with it, the Admin approves it on
 // the same page, opens its event logs, then turns demo mode on: the simulated clients appear next to the real one, marked
 // Demo, and a simulated cabinet answers. Runs when TEST_AGENT_DLL is set and the console is built.
 import test from "node:test";
@@ -101,10 +101,11 @@ test("set up and demo: add a support member, enrol a real agent from the setup p
     await p.getByRole("button", { name: "Continue" }).click();
     await p.getByRole("heading", { name: "Fleet", level: 1 }).waitFor();
     // An empty platform points the Admin to the setup page.
-    await p.getByRole("link", { name: "Admin → Setup" }).click();
-    await p.getByRole("heading", { name: "Setup", level: 1 }).waitFor();
+    await p.getByRole("link", { name: "Admin → Install an agent" }).click();
+    await p.getByRole("heading", { name: "Install an agent", level: 1 }).waitFor();
 
     // 1. A support member, with a temporary password shown once.
+    await p.getByRole("link", { name: "Users", exact: true }).click();
     await p.getByLabel("Username").fill("sam.support");
     await p.getByLabel("Full name").fill("Sam Support");
     await p.getByRole("button", { name: "Create account" }).click();
@@ -115,15 +116,21 @@ test("set up and demo: add a support member, enrol a real agent from the setup p
     await p.getByRole("button", { name: "I have passed it on" }).click();
 
     // 2. The agent package, then an installer for this cabinet, both downloaded from the page.
+    await p.goto(`${origin}/admin/setup`);
     const pkg = p.waitForEvent("download");
     await p.getByRole("link", { name: /64-bit Windows/ }).click();
     assert.equal((await pkg).suggestedFilename(), "CabinetAgent-win-x64.zip");
     assert.equal(await p.getByText("32-bit Windows: not published on this server.").count(), 1, "a missing package is named, never swapped");
+    const created = p.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/admin/installer");
     await p.getByRole("button", { name: "Create installer" }).click();
     await confirmCode();
     const installerDownload = p.waitForEvent("download");
     await p.getByRole("link", { name: "Download Install-CabinetAgent.cmd" }).click();
-    const installer = readFileSync(await (await installerDownload).path()!, "utf8");
+    const file = await installerDownload;
+    const offered = await (await created).json() as { fileName: string; script: string };
+    assert.equal(file.suggestedFilename(), offered.fileName);
+    const installer = readFileSync((await file.path())!, "utf8");
+    assert.ok(installer === offered.script, "the downloaded launcher exactly matches the console response");
     // The installer carries what the cabinet needs: this server's address, the CA and a token, nothing to type.
     assert.match(installer, new RegExp(`\\$serverHost = 'localhost'\r\n\\$serverPort = ${agentPort}\r\n`));
     const token = /\$token = '([A-Za-z0-9_-]+)'/.exec(installer)![1]!;
@@ -143,6 +150,17 @@ test("set up and demo: add a support member, enrol a real agent from the setup p
     // 3. It appears on the same page (which refreshes by itself); the Admin files it and approves it.
     const request = p.getByRole("region", { name: /Request from / });
     await request.waitFor({ timeout: 60_000 });
+    const requestName = await request.getAttribute("aria-label");
+    assert.ok(requestName);
+    const pendingId = (await db.app.query<{ id: string }>("SELECT id FROM enrollment_requests WHERE status = 'pending'")).rows[0]!.id;
+    await p.getByRole("link", { name: "Pending cabinets", exact: true }).click();
+    await p.getByRole("heading", { name: "Pending cabinets", level: 1 }).waitFor();
+    const listed = await p.evaluate(async () => (await fetch("/api/admin/enrollments")).json()) as { id: string }[];
+    assert.deepEqual(listed.map(row => row.id.toLowerCase()), [pendingId.toLowerCase()]);
+    const pending = p.getByRole("region", { name: requestName, exact: true });
+    await pending.waitFor();
+    await p.goto(`${origin}/admin/setup`);
+    await p.getByRole("region", { name: requestName, exact: true }).waitFor();
     await request.getByLabel("Client").fill("Mashura Office");
     await request.getByLabel("Site").fill("Support desk");
     await request.getByLabel("Cabinet name").fill("Marco's HP");
@@ -151,6 +169,8 @@ test("set up and demo: add a support member, enrol a real agent from the setup p
     await request.getByLabel("Capture this cabinet's configuration as the site baseline draft").check();
     await request.getByRole("button", { name: "Approve" }).click();
     await confirmCode();
+    const decided = (await db.app.query<{ status: string }>("SELECT status FROM enrollment_requests WHERE id = $1", [pendingId])).rows[0];
+    assert.equal(decided?.status, "issued");
     await until("the first heartbeat", async () => (await db.app.query("SELECT 1 FROM cabinets WHERE name = $1 AND last_heartbeat_at IS NOT NULL", ["Marco's HP"])).rows.length > 0);
 
     // 4. Its event logs, one click from the setup page.

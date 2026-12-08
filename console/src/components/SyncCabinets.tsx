@@ -1,7 +1,7 @@
 // Sync cabinets and satellites (docs/spec/05-server-spec.md "Sync cabinets and satellites"). A site may have several sync cabinets;
 // each satellite reaches the one it is linked to. A sync cabinet's address comes from its own report unless an Admin set one.
 // The server checks every assignment and address; these controls only collect what an Admin chose.
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api } from "../lib/api";
 import { Link } from "../lib/router";
 import { useLoad } from "../lib/useLoad";
@@ -62,6 +62,7 @@ function SatelliteLink({ cabinet, sync, admin, onChanged }: {
 }) {
   const [editing, setEditing] = useState(false);
   const site = useLoad<{ sync: SiteSyncInfo }>(editing ? `/api/fleet/sites/${cabinet.site.id}` : null);
+  const choiceId = useId();
   const [choice, setChoice] = useState(sync.syncCabinet?.id ?? "");
   const step = useStepUp();
   const current = sync.syncCabinet;
@@ -74,8 +75,8 @@ function SatelliteLink({ cabinet, sync, admin, onChanged }: {
       {admin && !editing && <span><button className="btn small" onClick={() => setEditing(true)}>{current ? "Change" : "Assign"}</button></span>}
       {admin && editing && (
         <span className="row gap wrap">
-          <label className="sr-only" htmlFor="sync-cabinet-choice">Sync cabinet</label>
-          <select id="sync-cabinet-choice" value={choice} onChange={e => setChoice(e.target.value)}>
+          <label className="sr-only" htmlFor={choiceId}>Sync cabinet</label>
+          <select id={choiceId} value={choice} onChange={e => setChoice(e.target.value)}>
             <option value="">None (incomplete)</option>
             {options.map(o => <option key={o.id} value={o.id}>{o.name}{o.address ? ` (${o.address})` : ""}</option>)}
           </select>

@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D204](#d204-fleet-baseline-scoped-exceptions-and-install-an-agent-2026-12-08) | 2026-12-08 | Fleet baseline, scoped exceptions and Install an agent |
 | [D203](#d203-fleet-standards-assemble-on-save-and-admins-sign-offline-in-a-batch-2026-12-08) | 2026-12-08 | Fleet standards assemble on save and Admins sign offline in a batch |
 | [D202](#d202-a-testing-guide-and-every-console-page-must-be-opened-by-a-browser-test-which-ci-proves-from-the-addresses-the-tests-open-2026-12-08) | 2026-12-08 | A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open |
 | [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
@@ -209,6 +210,20 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
 
 ---
+
+## D204. Fleet baseline, scoped exceptions and Install an agent (2026-12-08)
+
+**Decision.** Present the fleet-wide value as the baseline and show what a narrower exception replaces before it is cleared.
+Keep the existing resolution rules, including the watched-services list derived from role approval as the fallback below fleet.
+Use the existing sync port settings and live sync-cabinet assignment. Keep persistent assignment to a chosen sync cabinet and
+general cabinet-to-cabinet pointing for later.
+
+**Enrollment.** Admin → Install an agent owns the package and installer flow, with approval and live verification. Users owns
+support account creation. Old installer bookmarks resolve to the same page.
+
+**Removal review.** Keep the diagnosis and repair surfaces while the owner reviews the
+[ranked removal list](../codex-tasks/ux-and-trim-removal-list.md). Signed put-back does not replace how the platform diagnoses
+a problem, records an incident or verifies a repair.
 
 ## D203. Fleet standards assemble on save and Admins sign offline in a batch (2026-12-08)
 

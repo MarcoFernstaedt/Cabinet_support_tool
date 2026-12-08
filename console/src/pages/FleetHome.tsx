@@ -24,7 +24,7 @@ export function FleetHome() {
       <h1>Fleet</h1>
       {problem && <p className="error" role="alert">{problem}</p>}
       {data && data.length === 0 && <Empty>No cabinets have been approved yet. {atLeast(me, "admin")
-        ? <>Set up from <Link to="/admin/setup">Admin → Setup</Link>: create your team, install the agent on a cabinet, then approve it.</>
+        ? <>Set up from <Link to="/admin/setup">Admin → Install an agent</Link> to enroll and approve your first cabinet.</>
         : "An admin approves new cabinets under Admin → Pending cabinets."}</Empty>}
       {data && data.length > 0 && (
         <div className="table-wrap">

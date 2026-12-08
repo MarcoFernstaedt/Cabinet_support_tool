@@ -1,4 +1,4 @@
-// Admin home, pending cabinets, installing a cabinet and the scanner default. The other admin screens are in their own files.
+// Admin home, pending cabinets, installing an agent and the scanner default. The other admin screens are in their own files.
 import { PolicyEditor, type Policy } from "../../components/FirewallPolicy";
 import { useEffect, useMemo, useState } from "react";
 import { DiskThresholdsEditor, DrawerAddressesEditor, PortsEditor, ScannerIdsEditor, type DiskThresholds } from "../../components/DeviceSettings";
@@ -12,7 +12,6 @@ import { useLoad } from "../../lib/useLoad";
 import { refusalText, type BatchOutcome } from "../../lib/error-explanations";
 import { WatchListEditor, DisabledListEditor } from "../cabinet/Services";
 import { CLOCK_TOLERANCE_DEFAULT, ClockToleranceEditor, TimeZoneEditor, UsbPowerEditor } from "../Fleet";
-import { InstallAgent, type SetupState } from "./Setup";
 import type { SyncCabinetRef } from "../../components/SyncCabinets";
 import { choiceFrom, EMPTY_FIELDS, ScannerServiceFields, type ScannerFields } from "../../components/ClientScanner";
 import { BaselineFields, useBaselinePreview } from "../../components/ApprovalBaseline";
@@ -30,7 +29,7 @@ export function AdminHome() {
     <div className="page">
       <h1>Admin</h1>
       <ul className="tiles">
-        <li><Link to="/admin/setup"><strong>Setup</strong><span>Team, agent, install</span></Link></li>
+        <li><Link to="/admin/setup"><strong>Install an agent</strong><span>Agent packages and installers</span></Link></li>
         <li><Link to="/fixes"><strong>Known fixes</strong><span>Review saved fixes</span></Link></li>
         <li><Link to="/admin/security"><strong>Security alerts</strong><span>Security events</span></Link></li>
         <li><Link to="/admin/users"><strong>Users</strong><span>Accounts and roles</span></Link></li>
@@ -38,7 +37,6 @@ export function AdminHome() {
         <li><Link to="/admin/audit"><strong>Audit log</strong><span>Search and verify</span></Link></li>
         <li><Link to="/admin/safety"><strong>Fleet safety</strong><span>Pause and resume changes</span></Link></li>
         <li><Link to="/admin/pending"><strong>Pending cabinets</strong><span>{data ? `${data.length} waiting` : "Approve or reject"}</span></Link></li>
-        <li><Link to="/admin/tokens"><strong>Install a cabinet</strong><span>Agent packages and installers</span></Link></li>
         <li><Link to="/admin/clients"><strong>Clients and sites</strong><span>Clients and sites</span></Link></li>
         <li><Link to="/admin/issues"><strong>Issue types and suppressions</strong><span>Types and suppressions</span></Link></li>
         <li><Link to="/admin/baselines"><strong>Baselines</strong><span>How cabinets should be set up</span></Link></li>
@@ -68,7 +66,7 @@ export function PendingCabinets() {
       <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Pending cabinets" }]} />
       <h1>Pending cabinets</h1>
       {problem && <p className="error" role="alert">{problem}</p>}
-      {data && data.length === 0 && <Empty>No cabinets are waiting. A cabinet appears here after its installer has run.</Empty>}
+      {data && data.length === 0 && <Empty>No cabinets are waiting. To enroll a cabinet, <Link to="/admin/setup">install an agent</Link>. The request appears here after the installer runs.</Empty>}
       {data && data.length > 1 && <BatchApproval pending={data} onDone={reload} />}
       {data?.map(p => <PendingCard key={p.id} p={p} clients={clients.data ?? []} onDone={reload} />)}
     </div>
@@ -303,20 +301,6 @@ export function PendingCard({ p, clients, onDone }: { p: Pending; clients: Known
           } catch (e) { setProblem(describeError(e)); }
         }} />
     </section>
-  );
-}
-
-/** The install step of Setup on its own page, for installing more cabinets later. */
-export function InstallTokens() {
-  const state = useLoad<SetupState>("/api/admin/setup");
-  return (
-    <div className="page narrow">
-      <Breadcrumbs items={[{ label: "Admin", to: "/admin" }, { label: "Install a cabinet" }]} />
-      <h1>Install a cabinet</h1>
-      {state.problem && <p className="error" role="alert">{state.problem}</p>}
-      {state.data && <section className="panel"><InstallAgent setup={state.data} /></section>}
-      <p className="muted">New cabinets wait under <Link to="/admin/pending">Pending cabinets</Link> for approval.</p>
-    </div>
   );
 }
 

@@ -11,6 +11,7 @@ test("fleet standards resolve at each scope and count cabinets beyond the displa
   const db = await createTestDatabase();
   t.after(() => db.drop());
   const admin = { userId: randomUUID(), role: "admin" };
+  await db.app.query("INSERT INTO users (id, username, name, role) VALUES ($1, 'standards.admin', 'Standards Admin', 'admin')", [admin.userId]);
   const [client, site, otherSite, first, second, third] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   await db.app.query("INSERT INTO clients (id,name) VALUES ($1,'Client')", [client]);
   await db.app.query("INSERT INTO sites (id,client_id,name) VALUES ($1,$3,'First'),($2,$3,'Second')", [site, otherSite, client]);
@@ -28,6 +29,22 @@ test("fleet standards resolve at each scope and count cabinets beyond the displa
   assert.deepEqual((await disabled({ level: "site", id: site })).desired, ["SiteSvc"]);
   assert.equal((await disabled({ level: "site", id: site })).source, "site");
   assert.equal((await disabled({ level: "site", id: otherSite })).source, "fleet");
+
+  assert.deepEqual((await disabled({ level: "site", id: site })).inherited, { desired: ["FleetSvc"], source: "fleet" });
+  await setDisabled(db.app, admin.userId, "site", site, null);
+  assert.equal((await disabled({ level: "site", id: site })).own, null);
+  assert.deepEqual((await disabled({ level: "site", id: site })).desired, ["FleetSvc"]);
+
+  await db.app.query("UPDATE clients SET sync_ports = $2 WHERE id = $1", [client, [1433]]);
+  await db.app.query("UPDATE sites SET sync_ports = $2 WHERE id = $1", [site, []]);
+  await db.app.query("UPDATE cabinets SET sync_cabinet_id = $2 WHERE id = $1", [first, second]);
+  const siteStandards = await enforcementStandards(db.app, { level: "site", id: site });
+  assert.deepEqual(siteStandards.syncPorts?.effective, []);
+  assert.equal(siteStandards.syncPorts?.source, "site");
+  assert.deepEqual(siteStandards.syncPorts?.client, [1433]);
+  assert.equal(siteStandards.cabinets.find(row => row.id.toLowerCase() === first)?.sync?.role, "satellite");
+  const link = siteStandards.cabinets.find(row => row.id.toLowerCase() === first)?.sync;
+  assert.equal(link?.role === "satellite" && link.syncCabinet?.id.toLowerCase(), second);
 
   // Model the cabinet whose signed policy is already current before another is stamped.
   const signed = (await enforcementPolicy(db.app, second)).revision;

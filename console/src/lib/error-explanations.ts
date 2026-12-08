@@ -869,7 +869,7 @@ const messageRules: ReadonlyArray<{ pattern: RegExp; explanation: Explanation }>
     explanation: {
       title: "Installer file damaged",
       detail: "Windows PowerShell could not parse the installer, which happens when the file is opened and re-saved or altered in transit.",
-      fix: "Create a new installer in Admin → Setup and run it without opening it.",
+      fix: "Create a new installer in Admin → Install an agent and run it without opening it.",
     },
   },
   {

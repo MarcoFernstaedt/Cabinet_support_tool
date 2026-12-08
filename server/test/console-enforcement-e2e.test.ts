@@ -99,14 +99,21 @@ test("Fleet standards saves and stamps the affected role, then uploads an offlin
       await c.signIn(page);
       await page.goto(`${c.origin}/admin/fleet-standards`);
       await page.getByRole("heading", { name: "Fleet standards" }).waitFor();
-      await page.getByText(/2 cabinets · 0 current · 0 pending signatures/).waitFor();
+      await page.getByRole("heading", { name: "Affected cabinets" }).waitFor();
+      assert.match(await page.getByText(/2 cabinets · 0 current · 0 pending signatures/).innerText(), /2 cabinets/);
       assert.deepEqual((await c.db.app.query("SELECT cabinet_id FROM enforcement_policies")).rows, []);
-      await page.getByLabel("Scope", { exact: true }).selectOption("role");
-      await page.getByLabel("Role", { exact: true }).selectOption("satellite");
-      await page.getByLabel("Service key names").fill("ExampleSvc");
-      await page.getByRole("button", { name: "Save list" }).click();
+      const scope = page.getByRole("combobox", { name: "Scope", exact: true });
+      await scope.selectOption("role");
+      assert.equal(await scope.inputValue(), "role");
+      await page.getByRole("combobox", { name: "Role", exact: true }).selectOption("satellite");
+      const disabledList = page.getByRole("group", { name: "Services kept disabled" });
+      await disabledList.getByText("Inherited", { exact: true }).waitFor();
+      await disabledList.getByLabel("Service key names").fill("ExampleSvc");
+      await disabledList.getByRole("button", { name: "Save list" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
       await page.getByText(/1 stamped, 0 already current/).waitFor();
+      await disabledList.getByText("Exception", { exact: true }).waitFor();
+      await disabledList.getByText(/Overrides No services/).waitFor();
 
       const download = page.waitForEvent("download");
       await page.getByRole("button", { name: "Download the batch to sign" }).click();

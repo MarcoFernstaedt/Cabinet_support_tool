@@ -68,7 +68,7 @@ export function welcomeSteps(me: TourPerson, cabinetId: string | null): TourStep
     { id: "issues", title: "Issues", path: "/issues", target: nav("/issues"), quick: false, body: ["Issue types and the rules that map events to them. Rules match fields and phrases, not patterns."] },
     ...(me.canApproveFixes ? [{ id: "fixes", title: "Fixes", path: "/fixes", target: nav("/fixes"), quick: false, body: ["Fixes submitted by the team. Once approved, a fix is offered wherever the same fault recurs."] } satisfies TourStep] : []),
     ...(admin ? [{ id: "admin", title: "Admin", path: "/admin", target: nav("/admin"), quick: true, body: [
-      "Setup, enrollment approval, users, audit log, software library, agent upgrades, approved programs, clients and sites, and platform settings. On a new installation, start with Setup."], needs: "Admin only." } satisfies TourStep] : []),
+      "Agent installation, enrollment approval, users, audit log, software library, agent upgrades, approved programs, clients and sites, and platform settings. On a new installation, start with Install an agent."], needs: "Admin only." } satisfies TourStep] : []),
   ];
   if (cabinetId) {
     const path = (k: SectionId) => `/cabinets/${cabinetId}/${k}`;
@@ -87,7 +87,7 @@ export function welcomeSteps(me: TourPerson, cabinetId: string | null): TourStep
     "Sign-in history (new devices are flagged), authenticator, and this tour. Changes you confirm are recorded under your name."] });
   steps.push({ id: "done", title: "That is the tour", path: null, quick: true, body: [
     "Typical path: Jump to the cabinet, then Troubleshoot or Alerts. Every reading shows when it was taken.",
-    ...(admin ? ["New installation: Admin → Setup to add the team and enroll the first cabinet."] : [])] });
+    ...(admin ? ["New installation: Admin → Install an agent to enroll the first cabinet. Add support accounts in Users."] : [])] });
   return steps;
 }
 
