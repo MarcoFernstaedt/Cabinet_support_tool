@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D205](#d205-a-poll-sent-away-for-load-waits-on-its-own-the-heartbeat-results-and-events-go-on-2026-12-08) | 2026-12-08 | A poll sent away for load waits on its own: the heartbeat, results and events go on. |
 | [D203](#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08) | 2026-12-08 | The platform moves to SQL Server 2025: Express holds 50 GB, the server refuses an older version, and databases run at compatibility level 170 |
 | [D202](#d202-a-testing-guide-and-every-console-page-must-be-opened-by-a-browser-test-which-ci-proves-from-the-addresses-the-tests-open-2026-12-08) | 2026-12-08 | A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open |
 | [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
@@ -207,6 +208,43 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D8](#d8-database-setup-waits-up-to-300-seconds-per-statement-pr-132) |  | Database setup waits up to 300 seconds per statement (PR #132) |
 | [D9](#d9-result-outbox-each-pending-result-gets-a-strictly-later-write-time-pr-132) |  | Result outbox: each pending result gets a strictly later write time (PR #132) |
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
+
+---
+
+## D205. A poll sent away for load waits on its own: the heartbeat, results and events go on (2026-12-08)
+
+**Decision.** Plan PR 17, from #297. The poll's own shed answer, a `200` with `reconnectAfterMs`, used to take the agent's shared
+connection down for that long, so the heartbeat stopped with it; on a loaded server that is the request that keeps a cabinet
+current (offline detection, the session freshness check). Now only the poll waits. The heartbeat, results and events go on, and
+each meets the server's own answer: sent normally, or turned away with a `503` and a `Retry-After` that only that loop waits out
+(Protocol 1.1 already worked that way for a `503` or `429`). The parser refuses a value out of range; the wait is also clamped to 0 to 10 minutes where it is
+applied. Only a network failure, no answer at all, still holds every loop.
+- The load simulator (`server/test/load/agent-sim.ts`) now behaves as the agent does in both cases: `reconnectAfterMs` holds the
+  poll only, and a `502`, `503` or `504` is local to the loop that got it. Before, the simulator put every loop on hold on either,
+  so a load run showed a shed fleet going quiet where real agents would have kept heartbeating.
+
+The issue's other two questions are answered as they stand: a heartbeat is not sheltered from the shed on the server (the shed is
+what protects the database, and the heartbeat is a database write), and enrollment status already retries a `503` after its
+`Retry-After` with its own backoff.
+
+**Why.** A cabinet must not read as stale or offline because the server is busy, and the poll is the one request that can be sent
+away cheaply for a while: it carries no state the server needs.
+
+**Considered.**
+- *Sheltering the heartbeat on the server.* Rejected: it is the most frequent write, and exempting it would make the shed protect
+  least where the load is.
+- *Sending `reconnectAfterMs` on more routes.* Not needed: every other route already answers `503` with `Retry-After`, which the agent
+  honours per loop.
+
+**Costs.** While the server sheds, heartbeats still arrive and each may be turned away on its own; the shed's `Retry-After` paces
+them. On shutdown the other loops meet the server's `503` and wait it out each on their own instead of together.
+
+**Proven.**
+- A poll answered with `reconnectAfterMs` of 1,500 ms: the next poll comes at least 1.4 s later, and at least two heartbeats are sent
+  in that window. On main the same scenario was asserted to send none, and passed; that test is replaced by this one.
+- The poll's wait: -1 and 0 give 0, 1,500 ms gives 1,500 ms, and 600,001 ms and the largest long give 10 minutes.
+- The whole agent core suite passes (932, one skipped; the SQL Server test run with an endpoint); the load simulator's own tests pass, with a `503`
+  now leaving the shared state connected and a wait sent with a network failure still capped at 10 minutes.
 
 ---
 

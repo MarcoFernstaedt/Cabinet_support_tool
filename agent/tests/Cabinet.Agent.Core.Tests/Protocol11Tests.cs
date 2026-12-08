@@ -110,22 +110,21 @@ public sealed class ConnectivityTests
         Assert.Equal(TimeSpan.FromSeconds(45), capped);
     }
 
-    [Fact]
-    public async Task The_server_asking_to_reconnect_later_holds_every_loop()
-    {
-        var link = new Connectivity(new Backoff(TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(10)));
-        link.Reached();
-        link.ServerAskedToWait(TimeSpan.FromMilliseconds(600));
-        TimeSpan took = await Timed(async () => { using var _ = await link.EnterAsync(CancellationToken.None); });
-        Assert.True(took >= TimeSpan.FromMilliseconds(500), $"{took}");
-    }
+    [Theory]
+    [InlineData(-1L, 0L)]
+    [InlineData(0L, 0L)]
+    [InlineData(1500L, 1500L)]
+    [InlineData(600_000L, 600_000L)]
+    [InlineData(600_001L, 600_000L)]
+    [InlineData(long.MaxValue, 600_000L)]
+    public void A_polls_wait_is_never_negative_and_never_more_than_ten_minutes(long ms, long expected) =>
+        Assert.Equal(TimeSpan.FromMilliseconds(expected), AgentConnection.PollWait(ms));
 
     [Fact]
     public async Task A_hostile_wait_is_capped()
     {
         var link = new Connectivity(new Backoff(TimeSpan.FromMilliseconds(5)));
         link.Failed(new AgentApiException(null, "unreachable", "cut", TimeSpan.FromDays(365)));
-        link.ServerAskedToWait(TimeSpan.FromDays(365));
         using var cts = new CancellationTokenSource(200);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => link.EnterAsync(cts.Token));
         Assert.Equal(TimeSpan.FromMinutes(10), Connectivity.MaxServerWait);

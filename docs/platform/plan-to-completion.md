@@ -825,7 +825,8 @@ and which diffs as text, so no new dependency. From here on, every PR updates th
     retention budget (PR 82) is held to 10 GB instead. (Confirmed on 2026-12-08: 50 GB on Microsoft's page, so the platform moves, D203.)
 16. **Resumable downloads with server download slots**, so a fleet rollout never starves the heartbeats. A cabinet refused a slot is
     told when to come back, and the rollout view shows it as waiting, not failed.
-17. **A shed request backs off only its own loop** on the agent, so load shedding never stops the heartbeat (#297).
+17. **A shed request backs off only its own loop** on the agent, so load shedding never stops the heartbeat (#297). (Built: the poll's
+    `reconnectAfterMs` holds the poll only, and the load simulator matches the agent, D205.)
 18. **First contact is cheap.** A cabinet's first heartbeat no longer opens a batch of alerts. Fixes the measured tail latency and the
     shedding that continued after the ramp.
 19. **Metrics endpoint** for external monitoring: heartbeat rate, shed rate, queue depth, database size and growth, backup age and

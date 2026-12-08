@@ -156,23 +156,22 @@ export class Connectivity {
     this.onConnected?.(reconnected);
   }
 
-  /** Returns the classification; network and 502/503/504 put every loop on hold, quota and other answers do not. */
+  /** Returns the classification; only a network failure (no answer) puts every loop on hold. Any answer, 502/503/504 and 429 among
+   *  them, proves the server was reached, and the loop that got it waits on its own, as the agent does. */
   failed(kind: FailureKind, retryAfterMs: number | null): FailureKind {
-    if (kind === "answered" || kind === "quota") this.reached();
-    else if (kind === "network" || kind === "unavailable") this.down(kind === "network", retryAfterMs);
+    if (kind === "network") this.down(retryAfterMs);
+    else if (kind !== "certificate") this.reached();
     return kind;
   }
 
-  serverAskedToWait(ms: number): void { this.down(false, ms); }
-
-  private down(networkReset: boolean, serverWaitMs: number | null): void {
+  private down(serverWaitMs: number | null): void {
     const now = this.now();
     const lost = this.connected;
     this.connected = false;
     this.failedAt = now;
     let b = this.backoff.next();
     // A live connection that was reset: everyone behind the same failure sees it at once, so the first retry is spread.
-    if (lost && networkReset) b = this.rand() * this.resetJitterMs;
+    if (lost) b = this.rand() * this.resetJitterMs;
     this.backoffUntil = now + b;
     if (serverWaitMs !== null) this.serverWaitUntil = Math.max(this.serverWaitUntil, now + Math.min(MAX_SERVER_WAIT_MS, Math.max(0, serverWaitMs)));
     this.changed();
@@ -370,7 +369,7 @@ export class SimAgent {
       const body = this.pollAnswer(r);
       if (!body) {
         const kind = this.failed11(r);
-        if (kind === "network" || kind === "unavailable") continue;
+        if (kind === "network") continue;
         await sleep(this.localWait(r, local));
         continue;
       }
@@ -381,7 +380,8 @@ export class SimAgent {
       const ps = clamp(body.pollSeconds, 15, 110);
       if (ps !== null) { if (!this.server11) this.hooks.count("server11.detected"); this.server11 = true; this.pollSeconds = ps; }
       const ra = clamp(body.reconnectAfterMs, 0, 600_000);
-      if (ra !== null) { this.hooks.count("poll.reconnectAfterMs"); this.link11.serverAskedToWait(ra); }
+      // Only the poll comes back later; the heartbeat and the other loops go on (#297).
+      if (ra !== null) { this.hooks.count("poll.reconnectAfterMs"); await this.sleepOrStop(ra); }
       else if (body.commands.length === 0 && Date.now() - started < 1_000) await sleep(1_000);
     }
   }
@@ -459,7 +459,7 @@ export class SimAgent {
       const kind = this.failed11(r);
       if (!(r instanceof NetError) && r.status === 409) { settle("already"); continue; }
       if (kind === "answered" && !(r instanceof NetError) && r.status >= 400 && r.status < 500) { settle("refused"); continue; }
-      if (kind === "answered" || kind === "quota") await sleep(this.localWait(r, local));
+      if (kind !== "network") await sleep(this.localWait(r, local));
     }
   }
 
@@ -482,7 +482,7 @@ export class SimAgent {
         next = this.heartbeatMs;
       } else {
         const kind = this.failed11(r);
-        if (kind === "network" || kind === "unavailable") continue; // the shared state paces the retry
+        if (kind === "network") continue; // the shared state paces the retry
         next = this.localWait(r, local, this.heartbeatMs);
       }
       await this.sleepOrStop(next);
@@ -529,7 +529,7 @@ export class SimAgent {
         if (this.queued > 0 && this.eventsPaceMs > 0) wait = this.eventsPaceMs;
       } else {
         const kind = this.failed11(r);
-        if (kind === "quota") wait = this.localWait(r, local);
+        if (kind === "quota" || kind === "unavailable") wait = this.localWait(r, local);
         else if (kind === "answered") {
           maxCount = Math.max(1, Math.floor(batch.length / 2));
           if (batch.length === 1) {

@@ -350,6 +350,9 @@ public sealed class AgentConnection(AgentConnectionOptions o)
     /// backoff, or the server's Retry-After when that is longer. A Retry-After is never trusted past <see cref="Connectivity.MaxServerWait"/>
     /// (the client already clamps it; this keeps the wait bounded whatever reaches here) and a negative or missing one counts as none.
     /// </summary>
+    /// <summary>How long the poll waits for a reconnectAfterMs: never negative, never more than <see cref="Connectivity.MaxServerWait"/>.</summary>
+    internal static TimeSpan PollWait(long ms) => TimeSpan.FromMilliseconds(Math.Clamp(ms, 0, (long)Connectivity.MaxServerWait.TotalMilliseconds));
+
     internal static TimeSpan LocalWait(AgentApiException e, Backoff backoff, TimeSpan? cap = null)
     {
         TimeSpan wait = backoff.Next();
@@ -453,7 +456,7 @@ public sealed class AgentConnection(AgentConnectionOptions o)
                     {
                         case FailureKind.CertificateRefused: return Ended.CertificateRefused;
                         case FailureKind.Network: continue;
-                        default: wait = LocalWait(e, local); break; // the poll's own shed answer is a 200 with reconnectAfterMs; a bare 503 or 429 pauses only this loop
+                        default: wait = LocalWait(e, local); break; // a 503 or 429 pauses only this loop, like the poll's own shed answer (a 200 with reconnectAfterMs)
                     }
                     await Delay(wait, token).ConfigureAwait(false);
                     continue;
@@ -465,8 +468,11 @@ public sealed class AgentConnection(AgentConnectionOptions o)
             s.Api.GzipAllowed = _pacing.Server11;
             if (batch.ReconnectAfterMs is { } ms)
             {
-                o.Log($"The platform server asked the agent to reconnect in {ms / 1000.0:0.#} s.");
-                s.Link.ServerAskedToWait(TimeSpan.FromMilliseconds(ms));
+                // A poll turned away for load or shutdown: only the poll comes back later. The heartbeat, results and events go on
+                // and each meets the server's own answer (#297): the heartbeat is what keeps the cabinet current.
+                TimeSpan wait = PollWait(ms);
+                o.Log($"The platform server asked the command poll to come back in {wait.TotalSeconds:0.#} s; the other loops carry on.");
+                await Delay(wait, token).ConfigureAwait(false);
             }
             else if (batch.Commands.Count == 0 && DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(1))
                 await Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false); // a server that does not hold the poll cannot make the agent spin

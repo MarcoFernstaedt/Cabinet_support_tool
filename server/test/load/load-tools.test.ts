@@ -95,7 +95,7 @@ test("decorrelated jitter grows from 2 s and is capped at 5 minutes", () => {
   assert.ok(b.next() <= 6_000, "starts small again after a reset");
 });
 
-test("shared connectivity: one probe while down, everyone after a success; 429 is local; Retry-After capped at 10 min", async () => {
+test("shared connectivity: one probe while down, everyone after a success; 429 and 503 are local; a server wait capped at 10 min", async () => {
   let now = 1_000_000;
   const c = new Connectivity(new Backoff(2_000, 300_000, seeded(5)), seeded(6), 30_000, () => now);
   const stopped = () => false;
@@ -112,11 +112,14 @@ test("shared connectivity: one probe while down, everyone after a success; 429 i
   c.reached();
   probe!();
   assert.ok(await other);
-  // A quota refusal leaves the shared state connected.
+  // A quota refusal and a shed (503) leave the shared state connected: only the loop that got them waits.
   c.failed("quota", 60_000);
   assert.equal(c.connected, true);
-  // 503 with Retry-After of a day is honoured for 10 minutes only.
-  c.failed("unavailable", 86_400_000);
+  c.failed("unavailable", 60_000);
+  assert.equal(c.connected, true);
+  assert.equal(c.serverWaitUntil, 0);
+  // A wait sent with a failure is honoured for 10 minutes only.
+  c.failed("network", 86_400_000);
   assert.equal(c.serverWaitUntil - now, 600_000);
   // A reset of a live connection retries within 0-30 s, not after the backoff step.
   const d = new Connectivity(new Backoff(2_000, 300_000, () => 0.99), () => 0.5, 30_000, () => now);
