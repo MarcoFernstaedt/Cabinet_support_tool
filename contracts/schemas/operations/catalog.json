@@ -1,5 +1,5 @@
 {
-  "$comment": "The agent operation catalog (docs/spec/04-agent-spec.md, 12-milestones-8-to-12.md). The agent compiles this list in; the server cannot add to it. expirySeconds follows docs/spec/02-security-model.md control 5. rateClass maps to the agent's local limits. confirm is how a person confirms a write: click (a confirmation dialog) or code (a fresh authenticator code bound to the exact parameters); reads need none.",
+  "$comment": "The agent operation catalog (docs/spec/04-agent-spec.md, 02-security-model.md control 8). The agent compiles this list in; the server cannot add to it. expirySeconds follows docs/spec/02-security-model.md control 5. rateClass maps to the agent's local limits. confirm is how a person confirms a write: click (a confirmation dialog) or code (a fresh authenticator code bound to the exact parameters); reads need none.",
   "version": 1,
   "operations": [
     {"name": "system.info", "kind": "read", "minimumRole": "tier1", "confirm": "none", "expirySeconds": 300, "rateClass": "read"},

@@ -35,6 +35,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
+      - name: Links between the repository's files (docs, code comments, the decision log's index)
+        run: node scripts/check-links.mjs
       - name: Contracts (schemas, examples, generated types)
         working-directory: contracts
         run: npm ci --ignore-scripts && npm test && npm run check-generated && npm audit --audit-level=low && npm audit signatures

@@ -1,4 +1,4 @@
-// Triage (docs/spec/12-milestones-8-to-12.md "Triage queue" and "Error trends"): what needs attention first across the fleet, grouped by likely
+// Triage (docs/spec/05-server-spec.md "The troubleshooting workflow"): what needs attention first across the fleet, grouped by likely
 // cause and ranked with the reasons shown, the unrecognized errors to map, and how each error is trending. The ranking is the server's.
 import { useState } from "react";
 import { api, describeError } from "../lib/api";

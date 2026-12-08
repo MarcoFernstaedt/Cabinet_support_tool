@@ -1,5 +1,5 @@
 // Milestone 10 on the server: watched-services lists per level (roles, hostile input, inheritance), service events
-// turned into alerts, and service.control as a click-level write (docs/spec/12-milestones-8-to-12.md).
+// turned into alerts, and service.control as a click-level write (docs/spec/04-agent-spec.md, 05-server-spec.md "Watched services").
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";

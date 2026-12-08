@@ -1,4 +1,4 @@
-// Time zone and clock (docs/spec/13-roadmap.md module 21): what the cabinet reports against its site's zone, Windows
+// Time zone and clock (docs/spec/05-server-spec.md "Time zone and clock"): what the cabinet reports against its site's zone, Windows
 // Time's own status read on demand, and the two fixes, each with a confirmation click (Tier 1 and up): set the site's
 // zone (tzutil) and sync the clock (w32tm). The time source is never changed, so Group Policy stays in charge of it.
 import { useEffect } from "react";

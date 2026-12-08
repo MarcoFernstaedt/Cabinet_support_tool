@@ -1,6 +1,6 @@
 // The canonical JSON of a value: object keys sorted at every level, no spaces. A confirmation token is bound to
 // sha256(canonical JSON of the parameters the person saw), so it works for those exact parameters only
-// (docs/spec/12-milestones-8-to-12.md "Confirmation levels"). The console computes the same hash.
+// (docs/spec/02-security-model.md control 8). The console computes the same hash.
 import { createHash } from "node:crypto";
 
 export function canonicalJson(value: unknown): string {

@@ -1,4 +1,4 @@
-// The network diagnosis checks (docs/spec/12-milestones-8-to-12.md "Automatic network diagnosis"): fixed rules, written as
+// The network diagnosis checks (docs/spec/16-network-troubleshooting.md): fixed rules, written as
 // code with tests, that read the results of the cabinet's own network reads and tests and say what is wrong, the evidence,
 // how sure they are, and the fix. A check whose evidence is missing says "could not check"; nothing is guessed. Pure
 // functions: no database, no network, no regular expressions.

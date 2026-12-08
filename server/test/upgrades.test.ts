@@ -31,7 +31,7 @@ import { agentPackage, keysFolder, makeRelease, releaseKey, type Release } from 
 import { TestPki } from "./package-pki.js";
 
 const ORIGIN = "https://console.test";
-/** The two Windows the store knows (docs/spec/18-built-designs.md §1): a release, a rollout and the cabinets it may reach
+/** The two Windows the store knows (docs/spec/01-architecture.md "The second Windows architecture (32-bit)"): a release, a rollout and the cabinets it may reach
  *  are all one of these. x64 is the one the fleet runs today, so it is what every test means unless it says otherwise. */
 const X64 = "windows-x64";
 const X86 = "windows-x86";
@@ -441,7 +441,7 @@ test("done-when on the real agent code: a release that fails Authenticode is ref
   });
 });
 
-// ---- The second architecture (docs/spec/18-built-designs.md §1) -----------------------------------------------
+// ---- The second architecture (docs/spec/01-architecture.md "The second Windows architecture (32-bit)") -----------------------------------------------
 
 test("a release is one version for one architecture: each architecture has its own versions, and they only go up on their own", async () => {
   // The x86 line is empty: nothing has ever been built for it, so its first release can be any version.

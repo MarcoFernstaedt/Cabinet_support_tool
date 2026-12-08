@@ -8,7 +8,7 @@ namespace Cabinet.Agent.Core.Services;
 public sealed record ApprovedApp(string Key, ApprovedAppKind Kind, string Name, string Program, string? ServiceName);
 
 /// <summary>
-/// The approved list this cabinet enforces (docs/spec/13-roadmap.md, milestone 10): the programs a start, stop, restart or
+/// The approved list this cabinet enforces (docs/spec/10-decided-questions.md "Approved applications"): the programs a start, stop, restart or
 /// end may be aimed at, held as the agent's own copy of the list the server sent it. The list is never taken from a
 /// request, and nothing is approved until the server has sent it, so an empty or unreadable copy approves nothing at all.
 ///

@@ -1,4 +1,4 @@
-// Fleet operations (docs/spec/13-roadmap.md modules 21 and 45): list and choose cabinets, preview, start a job, follow it,
+// Fleet operations (docs/spec/05-server-spec.md "Fleet operations"): list and choose cabinets, preview, start a job, follow it,
 // cancel it. Tier 1 and up, as the operation's catalog role allows; every query and body is checked against its contract.
 import type { FastifyInstance } from "fastify";
 import { consoleBodies } from "../contracts.js";

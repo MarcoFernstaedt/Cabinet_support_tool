@@ -90,7 +90,7 @@ export async function endOtherSessions(db: Queryable, userId: string, keepSessio
 }
 
 /** The next stage a signed-in user must pass before using the console. An Admin setting can require an authenticator for every account. */
-/** Every account, of every role, needs an authenticator at sign-in (docs/spec/12-milestones-8-to-12.md). */
+/** Every account, of every role, needs an authenticator at sign-in (docs/spec/02-security-model.md control 6). */
 export function nextStage(u: { totpEnabled: boolean; role: string; mustChangePassword: boolean }, passedTotp: boolean): Stage {
   if (u.totpEnabled && !passedTotp) return "totp";
   if (!u.totpEnabled) return "totp_setup";

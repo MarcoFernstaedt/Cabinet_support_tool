@@ -1,4 +1,4 @@
-// The firewall policy (docs/spec/12-milestones-8-to-12.md, milestone 9; site level: 05-server-spec.md "Site policies"). A policy
+// The firewall policy (docs/spec/05-server-spec.md "Client firewall policy"; site level: 05-server-spec.md "Site policies"). A policy
 // says, for each profile, on or off. The most specific level with one applies: the site's, else the client's, else the fleet
 // default, which is all off unless an Admin changes it.
 // Cabinets report their profiles with every heartbeat; one that differs gets a minor alert that closes once it

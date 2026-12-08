@@ -31,7 +31,7 @@ public static class ApprovedLists
 }
 
 /// <summary>
-/// The approved list itself (docs/spec/13-roadmap.md, milestone 10): the programs a start, stop, restart or end may be
+/// The approved list itself (docs/spec/10-decided-questions.md "Approved applications"): the programs a start, stop, restart or end may be
 /// aimed at. The list is the cabinet's own copy, it is deny-by-default, and every entry is checked against the program on
 /// the machine now, so the tests below aim at the ways round that: an empty list, a different program, a lookalike path,
 /// and entries the contract would not allow.

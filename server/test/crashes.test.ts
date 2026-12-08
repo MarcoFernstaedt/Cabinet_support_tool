@@ -1,4 +1,4 @@
-// Crash investigation (docs/spec/13-roadmap.md phase 2): stop codes read from BugCheck messages without patterns, boots
+// Crash investigation (docs/spec/05-server-spec.md "Crashes, restarts and incidents"): stop codes read from BugCheck messages without patterns, boots
 // from heartbeats and change events, reboot loops (and not every quiet cabinet), the timeline of what changed before a
 // crash, and the fleet incident view that compares the cabinets that crashed with the ones that did not.
 import test from "node:test";

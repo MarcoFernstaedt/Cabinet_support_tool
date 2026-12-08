@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.mashura.example/cabinet-diagnostics/v1/console/approved-apps.schema.json",
   "title": "approved-apps",
-  "description": "The applications and services a cabinet may be asked to control (docs/spec/13-roadmap.md: process.end and app.restart with a per-client allowlist). One entry pins the exact program: the executable path is written by an owner and never by a Tier 1 or Tier 2 account, by the console's write path or by the agent. A server administrator sets the list for the fleet, a client, a site or a cabinet through the device-settings route, with step-up and an audit entry. entries null removes that level's list so the level above applies; an empty list means control nothing at this level.",
+  "description": "The applications and services a cabinet may be asked to control (docs/spec/10-decided-questions.md \"Approved applications\"). One entry pins the exact program: the executable path is written by an owner and never by a Tier 1 or Tier 2 account, by the console's write path or by the agent. A server administrator sets the list for the fleet, a client, a site or a cabinet through the device-settings route, with step-up and an audit entry. entries null removes that level's list so the level above applies; an empty list means control nothing at this level.",
   "type": "object",
   "additionalProperties": false,
   "required": ["level", "id", "entries", "stepUpToken"],

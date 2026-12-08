@@ -107,7 +107,7 @@ public sealed class BrokerService : ServiceBase
         }
     }
 
-    /// <summary>The service watcher: every 30 seconds, starts any watched service that stopped (docs/spec/12-milestones-8-to-12.md).</summary>
+    /// <summary>The service watcher: every 30 seconds, starts any watched service that stopped (docs/spec/05-server-spec.md "Watched services").</summary>
     private async Task WatchAsync(ServiceWatcher watcher, CancellationToken token)
     {
         while (!token.IsCancellationRequested)

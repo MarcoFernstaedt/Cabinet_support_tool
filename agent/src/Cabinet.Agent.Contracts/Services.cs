@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Cabinet.Agent.Contracts;
 
-// Services and processes (docs/spec/12-milestones-8-to-12.md, milestone 10): services.list, processes.list,
+// Services and processes (docs/spec/04-agent-spec.md): services.list, processes.list,
 // service.control, and the watched-services list the broker keeps running.
 
 public enum ServiceState { Running, Stopped, StartPending, StopPending, Paused, PausePending, ContinuePending, Unknown }

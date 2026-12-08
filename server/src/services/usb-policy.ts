@@ -11,7 +11,7 @@
 //
 // The contract is contracts/schemas/usb/usb-watch-policy.schema.json and it is checked before any other code here runs
 // (CLAUDE.md). The field-by-field design and its bounds are in
-// docs/spec/18-built-designs.md §5.
+// docs/spec/01-architecture.md "USB device watch".
 //
 // Nothing here touches the database or the SQL driver: the data layer (usb-store.ts) reads the rows and calls in, so
 // every rule below is exercised by test/usb-policy.test.ts without a live server.

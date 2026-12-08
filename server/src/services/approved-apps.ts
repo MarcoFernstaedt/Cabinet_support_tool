@@ -1,5 +1,5 @@
-// The applications and services a cabinet may be asked to control (docs/spec/13-roadmap.md: "process.end and app.restart with a
-// per-client allowlist"). This is the list the owner puts in so that nothing else can be aimed at: a control request names one of
+// The applications and services a cabinet may be asked to control (docs/spec/10-decided-questions.md "Approved applications").
+// This is the list the owner puts in so that nothing else can be aimed at: a control request names one of
 // these entries, and the agent holds the same list and refuses anything that is not in it.
 //
 // The list is a configuration, so it is stored the way every other setting that follows a scope is stored (the file-facts paths

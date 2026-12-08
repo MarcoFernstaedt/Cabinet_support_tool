@@ -1,4 +1,4 @@
-// One control request from the console (docs/spec/13-roadmap.md milestone 10): a Tier 2 names one entry of the cabinet's
+// One control request from the console (docs/spec/10-decided-questions.md "Approved programs"): a Tier 2 names one entry of the cabinet's
 // approved-applications list and an action, and nothing else.
 //
 // Why the target is looked up and never sent: the whole point of the list is that only the owner decides which programs the
@@ -12,7 +12,7 @@
 //
 // Why step-up is bound to the request and not to the route: a token bought to confirm one entry would otherwise be spendable on
 // another. Every request must carry a token confirmed for this exact entry, this action and this cabinet - the canonical hash
-// of the body without the token - and a token that does not match is refused. See docs/spec/09-open-decisions.md.
+// of the body without the token - and a token that does not match is refused. See docs/spec/10-decided-questions.md "Approved programs".
 //
 // One audit row per request, refusals included: the actor, the cabinet, the entry key and action as they were sent, the
 // outcome, the reason when refused, and the same before/after pair the platform's writes record. `before` is the state the

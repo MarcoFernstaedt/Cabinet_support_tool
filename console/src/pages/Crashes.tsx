@@ -1,4 +1,4 @@
-// Crash investigation (docs/spec/13-roadmap.md phase 2): on a cabinet, its blue screens, unexpected restarts and what changed
+// Crash investigation (docs/spec/05-server-spec.md "Crashes, restarts and incidents"): on a cabinet, its blue screens, unexpected restarts and what changed
 // in the 72 hours before the first; on the Incidents page, a fleet crash incident with the cabinets that crashed compared
 // with the ones that did not. What is shown is evidence and correlation; the page says so and never names a root cause.
 import { attributeLine, standingAttributes, type SharedAttribute } from "../lib/crash-incident";

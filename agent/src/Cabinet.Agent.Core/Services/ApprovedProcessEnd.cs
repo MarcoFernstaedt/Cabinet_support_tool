@@ -17,7 +17,7 @@ public interface IOpenedProcess : IDisposable
 }
 
 /// <summary>
-/// process.end as the broker runs it (docs/spec/13-roadmap.md, milestone 10): the program running under that process ID
+/// process.end as the broker runs it (docs/spec/10-decided-questions.md "Approved programs"): the program running under that process ID
 /// must be on this cabinet's approved list, its whole path re-checked against the entry before anything is ended. The
 /// check is made here, in the privileged process, against the program read from the process itself and never from the
 /// request, and a process whose program cannot be read is refused rather than ended.

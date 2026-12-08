@@ -4,29 +4,37 @@ These files are the build specification for the Mashura cabinet diagnostics plat
 
 ## Order to go through them
 
-Read them in number order. Files 01 and 02 give the shape and the security rules everything else follows; 03 through 07 are the component specs; 08 is the build order; 09 lists choices to confirm; 11 is the summary for your head of development. 12 and 13 are the later milestone specifications, and 14, 15 and 16 cover work specified after them.
+Read them in number order. Files 01 and 02 give the shape and the security rules everything else follows; 03 through 07 are the
+component specs, and 14, 15 and 16 cover areas specified later. 09 lists the questions still open, 10 the ones already answered, and
+11 is the summary for your head of development.
 
-The platform as it actually is — what is proven, what is left, and how it runs — is documented separately, starting at [../platform/README.md](../platform/README.md). **What is left lives in [../platform/plan-to-completion.md](../platform/plan-to-completion.md).**
+The specs describe what the platform does. What is left to build is in
+[../platform/plan-to-completion.md](../platform/plan-to-completion.md), and why each thing is as it is, decision by decision, is in
+the [decision log](../platform/decision-log.md).
 
 ## Files
 
-- 01-architecture.md: the three components, request flow, cabinet roles, what is in and out of scope
-- 02-security-model.md: the threat model and every security control, in one place
-- 03-protocol.md: the contract between agent and server: message formats, polling, replay protection
-- 04-agent-spec.md: the Windows service on each cabinet, with the full operation catalog
-- 05-server-spec.md: the Node server: agent API, console API, enrollment, alerts engine, audit log, the platform database
-- 06-console-spec.md: the React web console: navigation, views, alerts, admin screens
-- 07-upgrade-channel.md: signed remote agent upgrades and staged rollout
-- 08-build-plan.md: milestones in build order, with what "done" means for each
-- 09-open-decisions.md: choices still to make, each with a recommended default
-- 11-security-review-brief.md: what the platform can and cannot do to a cabinet, worst cases, remaining risks and rollout gates, written for approval
-- 12-milestones-8-to-12.md: confirmation levels, the client firewall policy and bulk apply, services and watched services, network diagnostics and automatic diagnosis, health snapshots, trends, triage, runbooks and resolution notes
-- 13-roadmap.md: the October 2026 module list (modules 1 to 47) mapped to what exists, the phase that builds the rest, and how each fits the security rules
-- 14-emergency-access.md: the local console on the cabinet for when it cannot reach the platform, and the short single-use authorization that unlocks it (milestone 14, not built yet)
-- 15-baselines-and-config.md: configuration baselines and snapshots, and how a cabinet's settings are compared against them
-- 16-network-troubleshooting.md: finding a network problem on one cabinet, several, or a whole site, and fixing it
-- 17-phase-7-and-beyond.md: fleet correlation, known errors and self-healing, proposed and not approved
-- 18-built-designs.md: the built designs code cites for its reasons: the 32-bit build, the diagnostic engine, network targets, the USB watch, the server side of a control request
+- [01-architecture.md](01-architecture.md): the components, request flow, cabinet roles, scope, the repository layout, and the
+  designs code cites for its reasons (the 32-bit build, the diagnostic engine, network targets, the USB watch, the server side of a
+  control request)
+- [02-security-model.md](02-security-model.md): the threat model and every security control, in one place, including the
+  confirmation levels
+- [03-protocol.md](03-protocol.md): the contract between agent and server: message formats, polling, replay protection
+- [04-agent-spec.md](04-agent-spec.md): the Windows service on each cabinet: its operations, monitors and enforcement
+- [05-server-spec.md](05-server-spec.md): the Node server: agent API, console API, enrollment, alerts, the firewall policy,
+  watched services, time, crashes, fleet operations, the troubleshooting workflow, audit log and the platform database
+- [06-console-spec.md](06-console-spec.md): the React web console: navigation, views, alerts, admin screens, visual design
+- [07-upgrade-channel.md](07-upgrade-channel.md): signed remote agent upgrades and staged rollout
+- [09-open-decisions.md](09-open-decisions.md): questions still open, each with a recommended default
+- [10-decided-questions.md](10-decided-questions.md): questions the owner has answered, as they were written
+- [11-security-review-brief.md](11-security-review-brief.md): what the platform can and cannot do to a cabinet, worst cases,
+  remaining risks and rollout gates, written for approval
+- [14-emergency-access.md](14-emergency-access.md): the local console on the cabinet for when it cannot reach the platform (not
+  built)
+- [15-baselines-and-config.md](15-baselines-and-config.md): configuration baselines and snapshots, and how a cabinet's settings are
+  compared against them
+- [16-network-troubleshooting.md](16-network-troubleshooting.md): finding a network problem on one cabinet, several, or a whole
+  site, and fixing it
 
 ## Stack
 
@@ -55,3 +63,17 @@ No genuine benefit here, and a real cost. Next.js earns its keep with search eng
 - External programs the agent calls are launched with argument arrays, never a composed command string.
 - Every security decision is enforced on the server or the agent, never only in the console.
 - Anything not specified here is a question, not a guess. Add it to 09-open-decisions.md.
+
+## Requirements the owner added (27 October 2026)
+
+These hold for all work and are checked in each pull request.
+
+- **Troubleshoot without remoting in.** The support team must be able to diagnose a wide range of Windows problems from the console
+  alone, including ones nobody has written a rule for yet. Remote screen control stays out of scope.
+- **Drivers belong to their hardware.** Every driver the platform shows is shown on the device it drives (scanner, network adapter,
+  storage controller, USB hub and so on), with its version, date, signer and provider, not only in a separate driver list.
+- **Professional copy.** The console reads as a technical tool for a support team: short, precise and neutral, and not
+  over-explained. This applies to every page, demo mode, the first-sign-in tour and the setup wizard.
+- **The fingerprint scanner is a per-client choice at enrollment** ([05-server-spec.md](05-server-spec.md#fingerprint-scanner-per-client)).
+- **Engineering standards.** Secure first, scalable, modular and reusable, and clean code that follows best practice. A change that
+  does not meet these is not finished.

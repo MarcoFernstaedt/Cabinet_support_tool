@@ -3,7 +3,7 @@ using Cabinet.Agent.Contracts;
 namespace Cabinet.Agent.Core.Monitoring;
 
 /// <summary>
-/// The change watcher (docs/spec/13-roadmap.md phase 2): system changes become <c>change</c> events as they happen, so the
+/// The change watcher (docs/spec/05-server-spec.md "Crashes, restarts and incidents"): system changes become <c>change</c> events as they happen, so the
 /// platform knows what changed on a cabinet before it crashed, even when the cabinet can no longer boot afterwards.
 /// Updates installed, drivers and services installed, software installed or removed, Windows starting and shutting down,
 /// and restarts with who asked for them. Only the fixed list below (log, source, event ID) is read; Error and Critical

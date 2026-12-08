@@ -1,6 +1,6 @@
 // The operations that touch a running program or decide whether one runs - service.control, service.setStartType and process.end -
-// aim only at what the cabinet's approved-applications list names, whichever route asked for them (docs/spec/13-roadmap.md milestone
-// 10). A start type decides what Windows starts at the next boot, so changing one (raising or lowering it) is control too.
+// aim only at what the cabinet's approved-applications list names, whichever route asked for them (docs/spec/10-decided-questions.md
+// "Approved programs"). A start type decides what Windows starts at the next boot, so changing one (raising or lowering it) is control too.
 //
 // Why the server checks this for every route and not only for the control route: an agent built before the list existed enforces
 // nothing, so a generic command naming any service or any process ID would be carried out. The server is the one place every request

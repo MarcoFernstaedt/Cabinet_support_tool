@@ -1,4 +1,4 @@
-// Crash investigation (docs/spec/13-roadmap.md phase 2): boots and reboot loops, blue screens with their stop codes, a
+// Crash investigation (docs/spec/05-server-spec.md "Crashes, restarts and incidents"): boots and reboot loops, blue screens with their stop codes, a
 // timeline of what changed on a cabinet before it crashed, and the fleet view of a crash incident that compares the
 // cabinets that crashed with the ones that did not. Everything here reads what the agents already sent (their change,
 // error and service events, and heartbeats), so it still works when the cabinets that crashed can no longer boot.
@@ -212,7 +212,7 @@ export function changeKey(category: Category, message: string): string {
 export interface TimelineItem { at: string; category: Category; title: string; detail: string; stopCode?: ReturnType<typeof describeStopCode>; cause?: ShutdownCause }
 
 /**
- * Why a cabinet restarted without shutting down cleanly (13-roadmap.md, phase 2 "power-loss classification"):
+ * Why a cabinet restarted without shutting down cleanly (docs/spec/05-server-spec.md "Crashes, restarts and incidents"):
  * - bug_check: Windows stopped with a blue screen (Kernel-Power 41 names a bug-check code, or a blue screen was logged within minutes);
  * - forced_off: someone held the power button (Kernel-Power 41 records when the button was pressed);
  * - power_loss_or_hang: neither: the power went, or Windows froze and was reset. The event cannot tell these two apart.

@@ -1,5 +1,5 @@
-// Case notes: who did what to a cabinet, in the person's words, on the cabinet and optionally tied to one of its alerts (docs/spec/13-roadmap.md
-// module 16). Append-only: a note is never edited (the database refuses it); an Admin can remove the text of one, with a reason, when a
+// Case notes: who did what to a cabinet, in the person's words, on the cabinet and optionally tied to one of its alerts (docs/spec/05-server-spec.md
+// "The troubleshooting workflow"). Append-only: a note is never edited (the database refuses it); an Admin can remove the text of one, with a reason, when a
 // password or personal data was pasted into it, and the note, its author and the redaction stay. Resolving an alert writes one too (alerts.ts).
 import { randomUUID } from "node:crypto";
 import { audit, type Pool, type Queryable, type Tx } from "../db/db.js";

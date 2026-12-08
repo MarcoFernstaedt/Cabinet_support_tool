@@ -57,7 +57,7 @@
       }
     },
     "watchedServices": {
-      "description": "The services this cabinet must keep running: the cabinet's own list, else its site's, else its client's, else the fleet's (docs/spec/12-milestones-8-to-12.md). Empty when none is set.",
+      "description": "The services this cabinet must keep running: the cabinet's own list, else its site's, else its client's, else the fleet's (docs/spec/05-server-spec.md \"Watched services\"). Empty when none is set.",
       "type": "object",
       "additionalProperties": false,
       "required": [

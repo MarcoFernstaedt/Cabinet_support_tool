@@ -1,4 +1,4 @@
-// Load test of the agent API (docs/spec/08-build-plan.md "Testing to keep throughout"; method and thresholds in
+// Load test of the agent API (docs/spec/01-architecture.md "Testing to keep throughout"; method and thresholds in
 // docs/platform/performance.md). Each simulated agent has its own cabinet and client certificate, behaves like the
 // real agent (Protocol 1.1 by default, `--protocol 1.0` for the agent before it), and talks to the server over a
 // simulated link (fiber, DSL, 4G, bad) applied in-process. A command source issues commands through the real issuing
