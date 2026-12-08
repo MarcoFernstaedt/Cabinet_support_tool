@@ -29,7 +29,7 @@ export type LauncherInput = {
   /** Where the agent API answers, and the port it answers on. */
   host: string | null;
   port: number | null;
-  /** The platform CA certificate (PEM) and its upper-case hex SHA-256. */
+  /** The platform CA certificate (PEM). The SHA-256 the installer receives is computed from these bytes. */
   caPem: string;
   caSha256?: string;
   /** The one-time install token this file is made for. */
