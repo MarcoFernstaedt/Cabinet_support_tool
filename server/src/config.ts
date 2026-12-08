@@ -11,7 +11,7 @@ export interface Config {
   /** sqlserver://user:password@host:1433/database?encrypt=true&trustServerCertificate=false (Microsoft SQL Server). */
   databaseUrl: string;
   /** longPollSeconds: how long a poll is held; unset, it follows the platform's pacing setting (default 25). */
-  agentApi: { host: string; port: number; hostnames: string[]; longPollSeconds?: number; http2: boolean; workers: number; admission: { newConnectionsPerSecond: number; requestsPerSecond: number; maxConnectionsPerSource: number } };
+  agentApi: { host: string; port: number; hostnames: string[]; longPollSeconds?: number; http2: boolean; workers: number; admission: { newConnectionsPerSecond: number; requestsPerSecond: number; maxConnectionsPerSource: number; downloadSlots: number } };
   /** Separate connection pools, so console work and background jobs can never take the connections agents need. */
   database: { agentPoolMax: number; consolePoolMax: number; jobsPoolMax: number };
   tls: { certFile?: string; keyFile?: string };
@@ -80,7 +80,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       workers: whole("AGENT_API_WORKERS"),
       admission: { newConnectionsPerSecond: whole("AGENT_NEW_CONNECTIONS_PER_SECOND"), requestsPerSecond: whole("AGENT_REQUESTS_PER_SECOND"),
         // Open connections from one address (an IPv4 address or IPv6 /64). Raise it only where many cabinets share one address.
-        maxConnectionsPerSource: whole("AGENT_MAX_CONNECTIONS_PER_SOURCE") } },
+        maxConnectionsPerSource: whole("AGENT_MAX_CONNECTIONS_PER_SOURCE"), downloadSlots: whole("AGENT_DOWNLOAD_SLOTS") } },
     database: { agentPoolMax: whole("AGENT_DB_POOL_MAX"), consolePoolMax: whole("CONSOLE_DB_POOL_MAX"), jobsPoolMax: whole("JOBS_DB_POOL_MAX") },
     tls: {},
     packages: { dir: env.PACKAGE_DIR ?? fileURLToPath(new URL("../../../data/packages", import.meta.url)), maxBytes: whole("PACKAGE_MAX_MB") * 1024 * 1024 },

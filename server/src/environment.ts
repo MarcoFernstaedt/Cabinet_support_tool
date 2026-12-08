@@ -45,6 +45,8 @@ export const ENVIRONMENT: readonly Variable[] = [
     what: "New agent connections admitted per second, with a burst of three times this." },
   { name: "AGENT_REQUESTS_PER_SECOND", readBy: "server", default: "2000", min: 10, max: 100_000,
     what: "Agent requests admitted per second, with a burst of twice this." },
+  { name: "AGENT_DOWNLOAD_SLOTS", readBy: "server", default: "16", min: 1, max: 1_000,
+    what: "Package and agent release downloads one agent API process streams at once. Past it a cabinet is told when to come back." },
   { name: "AGENT_MAX_CONNECTIONS_PER_SOURCE", readBy: "server", default: "256", min: 1, max: 100_000,
     what: "Open connections from one IPv4 address or IPv6 /64. Raise it only where many cabinets share one address." },
   { name: "AGENT_DB_POOL_MAX", readBy: "server", default: "20", min: 4, max: 200, what: "Database connections for the agent API." },

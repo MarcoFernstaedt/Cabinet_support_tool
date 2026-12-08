@@ -155,12 +155,16 @@ export async function retirePackage(pool: Pool, adminId: string, packageId: stri
  * The agent API's download (docs/spec/03-protocol.md): served only while a package.install command for that
  * package and that cabinet is open, and only while the package is approved.
  */
-export async function downloadablePath(db: Queryable, store: PackageStore, cabinetId: string, packageId: string): Promise<{ path: string; size: number } | null> {
+/** A file the agent API streams, with a tag that changes whenever its content could have (so a resumed download never splices two files). */
+export interface Download { path: string; size: number; tag: string }
+
+export async function downloadablePath(db: Queryable, store: PackageStore, cabinetId: string, packageId: string): Promise<Download | null> {
   const r = (await db.query<{ sha256: string }>(
     `SELECT p.sha256 FROM packages p WHERE p.id = TRY_CAST($2 AS uniqueidentifier) AND p.state = 'approved' AND EXISTS (
        SELECT 1 FROM commands c WHERE c.cabinet_id = $1 AND c.operation = 'package.install' AND JSON_VALUE(c.params, '$.packageId') = $2
           AND c.status = 'delivered' AND c.delivered_at > DATEADD(minute, -30, SYSUTCDATETIME()))`, [cabinetId, packageId])).rows[0];
   if (!r) return null;
   const path = join(store.dir, `${r.sha256}.pkg`);
-  try { return { path, size: (await stat(path)).size }; } catch { return null; }
+  // The file is named by its own hash, so the hash is its tag.
+  try { return { path, size: (await stat(path)).size, tag: r.sha256.toLowerCase() }; } catch { return null; }
 }

@@ -19,6 +19,8 @@ public sealed class UpgradeCoordinator(string downloads, string runningVersion, 
     private readonly HashSet<string> _attempted = new(StringComparer.Ordinal);
     private readonly Queue<UpgradeStatus> _unsent = new();
     private Task _current = Task.CompletedTask;
+    /// <summary>Refused a download slot, the next offer is not taken before this time (the server's Retry-After).</summary>
+    private DateTimeOffset _notBefore = DateTimeOffset.MinValue;
 
     /// <summary>The attempt in progress (tests wait on it).</summary>
     public Task Current { get { lock (_gate) return _current; } }
@@ -76,7 +78,7 @@ public sealed class UpgradeCoordinator(string downloads, string runningVersion, 
         if (!SemVersion.TryParse(version, out SemVersion offered) || offered <= SemVersion.Parse(runningVersion)) return;
         lock (_gate)
         {
-            if (!_current.IsCompleted || _attempted.Contains(offered.ToString())) return;
+            if (!_current.IsCompleted || _attempted.Contains(offered.ToString()) || clock.GetUtcNow() < _notBefore) return;
             // Busy, or this version already ended here without succeeding (a rolled-back release is not tried again; the server stops offering it).
             // A version offered while busy is not marked attempted, so the next offer after the earlier upgrade ends still counts.
             if (journal.Read() is { } last && (!last.Final || (last.Version == offered.ToString() && last.Phase != UpgradePhase.Succeeded))) return;
@@ -91,15 +93,28 @@ public sealed class UpgradeCoordinator(string downloads, string runningVersion, 
         string folder = ReleaseVerifier.DownloadFolder(downloads, version);
         try
         {
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            // A part of the package kept from a download cut off or refused a slot is resumed; everything else is fetched again.
+            string package = Path.Combine(folder, ReleaseVerifier.PackageFile);
+            var (part, tag) = AgentApiClient.PartFiles(package);
             Directory.CreateDirectory(folder);
+            foreach (string f in Directory.EnumerateFiles(folder))
+                if (f != part && f != tag) File.Delete(f);
+            foreach (string d in Directory.EnumerateDirectories(folder)) Directory.Delete(d, recursive: true);
             UpdateResponse release = await api.GetUpdateAsync(version, token).ConfigureAwait(false);
             byte[] manifest;
             try { manifest = Convert.FromBase64String(release.Manifest); } catch (FormatException) { manifest = []; }
             await File.WriteAllBytesAsync(Path.Combine(folder, ReleaseVerifier.ManifestFile), manifest, token).ConfigureAwait(false);
             await File.WriteAllBytesAsync(Path.Combine(folder, ReleaseVerifier.SignatureFile),
                 System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(release.Signature, ContractJson.Options), token).ConfigureAwait(false);
-            await api.DownloadUpdateAsync(version, Path.Combine(folder, ReleaseVerifier.PackageFile), ReleaseVerifier.MaxPackageBytes, token).ConfigureAwait(false);
+            await api.DownloadUpdateAsync(version, package, ReleaseVerifier.MaxPackageBytes, token).ConfigureAwait(false);
+        }
+        catch (AgentApiException e) when (e.Code == "busy")
+        {
+            // Not a failure: the server is busy with other downloads and said when to come back. The next offer after that resumes it.
+            TimeSpan wait = e.RetryAfter ?? TimeSpan.FromMinutes(2);
+            lock (_gate) { _attempted.Remove(version); _notBefore = clock.GetUtcNow() + wait; }
+            log($"No download slot was free for agent {version}; asking again in {(int)wait.TotalSeconds} seconds.");
+            return;
         }
         catch (Exception e) when (e is AgentApiException or IOException or UnauthorizedAccessException)
         {

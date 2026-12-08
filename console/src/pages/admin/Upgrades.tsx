@@ -24,7 +24,7 @@ interface Rollout { id: string; version: string; architecture: string | null; st
   startedBy: { id: string; name: string }; startedAt: string; pausedReason: string | null; finishedAt: string | null; batches: BatchCount[]; target?: RolloutScope }
 type RolloutScope = { kind: "fleet" } | { kind: "client" | "site"; id: string } | { kind: "cabinets"; cabinetIds: string[] };
 interface Target { cabinetId: string; cabinet: string; site: string; client: string; batch: number; state: string; fromVersion: string | null; agentVersion: string | null;
-  offeredAt: string | null; finishedAt: string | null; outcome: string | null; check: string | null; message: string | null; inOffice: boolean }
+  offeredAt: string | null; finishedAt: string | null; outcome: string | null; check: string | null; message: string | null; inOffice: boolean; downloadWaitUntil: string | null }
 const MAX_CANARIES = 20;
 
 interface Candidate { id: string; name: string; site: string; client: string; architecture: string | null; agentVersion: string | null; inOffice: boolean; online: boolean }
@@ -288,7 +288,7 @@ export function RolloutDetail({ id }: { id: string }) {
                 <th scope="row"><Link to={`/cabinets/${t.cabinetId}`}>{t.cabinet}</Link> <span className="muted small">{t.client} / {t.site}</span></th>
                 <td>{t.batch}: {batchLabel(t.batch, data.batches.find(b => b.batch === t.batch)?.label)}</td>
                 <td><Badge tone={targetBadge(t)[0]}>{targetBadge(t)[1]}</Badge>
-                  {targetNote(t, c => CHECK[c] ?? c) && <div className="small">{targetNote(t, c => CHECK[c] ?? c)}</div>}</td>
+                  {targetNote(t, c => CHECK[c] ?? c, fullTime) && <div className="small">{targetNote(t, c => CHECK[c] ?? c, fullTime)}</div>}</td>
                 <td>{t.fromVersion ?? "unknown"} → now {t.agentVersion ?? "unknown"}</td>
                 <td className="small">{t.finishedAt ? fullTime(t.finishedAt) : t.offeredAt ? `offered ${fullTime(t.offeredAt)}` : "—"}</td>
               </tr>))}

@@ -1,0 +1,10 @@
+{
+  "commandId": "3f2504e0-4f89-41d3-9a0c-0305e82c3303",
+  "status": "rejected",
+  "startedAt": "2026-12-08T09:00:00Z",
+  "finishedAt": "2026-12-08T09:00:00Z",
+  "error": {
+    "code": "busy",
+    "message": "busy is a failure code, never a rejection: the command was accepted and started."
+  }
+}

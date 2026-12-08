@@ -24,19 +24,26 @@ public sealed class PackageDownloads(string downloads)
             try
             {
                 try { await client.DownloadPackageAsync(p.PackageId, path, PackageInstaller.MaxPackageBytes, token).ConfigureAwait(false); }
+                catch (AgentApiException e) when (e.Code == "busy")
+                {
+                    // Nothing was changed: the server offers the install again once the wait it gave is over, and the part kept so far is resumed.
+                    string again = e.RetryAfter is { } wait ? $" in {(int)wait.TotalSeconds} seconds" : " later";
+                    throw new OperationFailedException("busy", $"The platform server had no download slot free; it will send the install again{again}.");
+                }
                 catch (AgentApiException e) { throw new OperationFailedException("unavailable", e.Message); }
                 return await broker(Catalog.PackageInstall, raw, token).ConfigureAwait(false);
             }
             finally { TryDelete(path); } // the broker has its own copy by now (or never will), so the download is never kept
         });
 
-    /// <summary>Removes downloads a crash or restart left behind. Called when the network service starts.</summary>
+    /// <summary>Removes downloads, and parts of downloads, a crash or restart left behind. Called when the network service starts.</summary>
     public void Sweep()
     {
         try
         {
             if (!Directory.Exists(downloads)) return;
-            foreach (string f in Directory.EnumerateFiles(downloads, "*.pkg")) TryDelete(f);
+            foreach (string pattern in new[] { "*.pkg", "*.pkg.part", "*.pkg.part.tag" })
+                foreach (string f in Directory.EnumerateFiles(downloads, pattern)) TryDelete(f);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

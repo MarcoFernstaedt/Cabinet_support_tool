@@ -263,12 +263,67 @@ public sealed class AgentApiClient : IDisposable
     public Task<ServerAck> PostUpgradeStatusAsync(UpgradeStatus status, CancellationToken token) =>
         SendAsync<ServerAck>(HttpMethod.Post, "/agent/v1/upgrade-status", status, "server-ack", token);
 
+    /// <summary>How often a download cut off part way is asked for again, from where it stopped, before the attempt fails.</summary>
+    public const int DownloadAttempts = 3;
+
+    /// <summary>The wait before asking again for a download that was cut off: this, then twice this (shorter in tests).</summary>
+    public TimeSpan DownloadRetryDelay { get; init; } = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// Streams a download to disk with a size cap, resuming where an earlier attempt stopped. The part received so far is kept beside
+    /// the destination with the server's tag for the file, and the rest is asked for with Range and If-Range, so a file that changed in
+    /// between is sent whole rather than spliced. A cut-off is tried again from where it stopped; a server with no download slot free
+    /// answers 503, which is thrown at once as "busy" with the server's Retry-After, keeping the part for the next attempt.
+    /// </summary>
     private async Task DownloadAsync(string path, string destination, long maxBytes, string what, CancellationToken token)
     {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await DownloadOnceAsync(path, destination, maxBytes, what, token).ConfigureAwait(false);
+                return;
+            }
+            catch (AgentApiException e) when (e.Code == "unreachable" && attempt < DownloadAttempts && !token.IsCancellationRequested)
+            {
+                await Task.Delay(DownloadRetryDelay * attempt, token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>The paths of a download's kept part and of the tag that part was sent under.</summary>
+    public static (string Part, string Tag) PartFiles(string destination) => (destination + ".part", destination + ".part.tag");
+
+    /// <summary>Removes a download's kept part, so the next attempt starts from the beginning.</summary>
+    public static void DiscardPart(string destination)
+    {
+        var (part, tag) = PartFiles(destination);
+        foreach (string f in new[] { part, tag })
+            try { if (File.Exists(f)) File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private async Task DownloadOnceAsync(string path, string destination, long maxBytes, string what, CancellationToken token)
+    {
+        var (part, tagFile) = PartFiles(destination);
+        long have = 0;
+        EntityTagHeaderValue? tag = null;
+        try
+        {
+            if (File.Exists(part) && File.Exists(tagFile) && EntityTagHeaderValue.TryParse(File.ReadAllText(tagFile), out var kept) && !kept.IsWeak)
+                (have, tag) = (new FileInfo(part).Length, kept);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (tag is null || have <= 0 || have > maxBytes) { DiscardPart(destination); have = 0; tag = null; }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         Prepare(request);
         request.Headers.Accept.Clear();
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
+        if (tag is not null)
+        {
+            request.Headers.Range = new RangeHeaderValue(have, null);
+            request.Headers.IfRange = new RangeConditionHeaderValue(tag);
+        }
         HttpResponseMessage response;
         using (var headers = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
@@ -279,31 +334,66 @@ public sealed class AgentApiClient : IDisposable
         }
         using (response)
         {
+            if (response.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.TooManyRequests)
+                throw new AgentApiException(response.StatusCode, "busy", $"The platform server had no download slot free for the {what}.", RetryAfterOf(response));
+            if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+            {
+                DiscardPart(destination);
+                throw new AgentApiException(response.StatusCode, "unreachable", $"The kept part of the {what} no longer matches it; starting again.");
+            }
             if (!response.IsSuccessStatusCode)
+            {
+                DiscardPart(destination);
                 throw new AgentApiException(response.StatusCode, "download_refused", $"The platform server refused the {what} download ({(int)response.StatusCode}).", RetryAfterOf(response));
-            if (response.Content.Headers.ContentLength is > 0 and var length && length > maxBytes)
+            }
+            long from = 0;
+            if (response.StatusCode == HttpStatusCode.PartialContent)
+            {
+                // Only the rest of the very file whose start is kept: from where it stopped, to its end, within the cap.
+                if (tag is null || response.Content.Headers.ContentRange is not { Unit: "bytes", From: { } start, To: { } end, Length: { } length }
+                    || start != have || end != length - 1 || length > maxBytes)
+                {
+                    DiscardPart(destination);
+                    throw new AgentApiException(response.StatusCode, "unreachable", $"The platform server sent a part of the {what} that does not follow on; starting again.");
+                }
+                from = have;
+            }
+            if (response.Content.Headers.ContentLength is > 0 and var size && from + size > maxBytes)
+            {
+                DiscardPart(destination);
                 throw new AgentApiException(response.StatusCode, "too_large", $"The {what} is larger than allowed.");
-            string temp = destination + ".part";
+            }
             try
             {
+                // A whole file replaces any kept part; its tag is kept with it, so a cut-off can be resumed (a weak or missing tag cannot).
+                if (from == 0)
+                {
+                    DiscardPart(destination);
+                    if (response.Headers.ETag is { IsWeak: false } sent && sent.Tag.Length <= 200) await File.WriteAllTextAsync(tagFile, sent.ToString(), token).ConfigureAwait(false);
+                }
                 await using (Stream body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
-                await using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                await using (var file = new FileStream(part, from == 0 ? FileMode.Create : FileMode.Append, FileAccess.Write, FileShare.None))
                 {
                     byte[] buffer = new byte[81920];
-                    long total = 0;
+                    long total = from;
                     int n;
                     while ((n = await body.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
                     {
                         total += n;
-                        if (total > maxBytes) throw new AgentApiException(response.StatusCode, "too_large", $"The {what} is larger than allowed.");
+                        if (total > maxBytes)
+                        {
+                            file.Close();
+                            DiscardPart(destination);
+                            throw new AgentApiException(response.StatusCode, "too_large", $"The {what} is larger than allowed.");
+                        }
                         await file.WriteAsync(buffer.AsMemory(0, n), token).ConfigureAwait(false);
                     }
                 }
-                File.Move(temp, destination, overwrite: true);
+                File.Move(part, destination, overwrite: true);
+                DiscardPart(destination);
             }
             catch (HttpRequestException e) { throw new AgentApiException(null, "unreachable", $"The {what} download was cut off ({e.HttpRequestError})."); }
             catch (IOException) when (!token.IsCancellationRequested && !File.Exists(destination)) { throw new AgentApiException(null, "unreachable", $"The {what} download was cut off."); }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
     }
 
