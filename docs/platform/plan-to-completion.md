@@ -815,7 +815,8 @@ and which diffs as text, so no new dependency. From here on, every PR updates th
     one version behind mid-rollout, and the overnight crash story becomes a guided scenario started from the demo guide, not the
     resting state. A test holds the fleet to its alert budget, so a later scenario cannot turn it back into a wall of red.
 14. **Testing guide:** each suite, what it proves, how to run it, the CI matrix, the scale runs, and the coverage map of console
-    workflows to their end-to-end tests (CI fails when a workflow has none).
+    workflows to their end-to-end tests (CI fails when a workflow has none). (D202: a workflow is held as a console page or cabinet
+    tab, read from the console's code, and CI checks each was opened by a browser test.)
 
 ### S. Scale and operations (8)
 15. **SQL Server 2025** (the owner's decision): the image, CI, the compatibility level, a migration check, and the size guard reading

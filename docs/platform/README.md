@@ -11,6 +11,8 @@ how it is run, what was decided, and what is left.
   main flows.
 - [docs/reference](../reference/operations.md): the agent's operations, the contracts, the server's environment variables and the
   console API's routes with the role each needs. Written from the code by `server/src/reference.ts`; CI fails when they differ.
+- [testing.md](testing.md): each test suite, what it proves and how to run it, what CI runs, and the check that every console page has a
+  browser test.
 - [decision-log.md](decision-log.md): every choice made while building, with why, the alternatives and the cost. Newest first,
   with an index at the top.
 - [fleet-install.md](fleet-install.md): installing the agent on a site's cabinets from a remote management tool.
