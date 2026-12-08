@@ -35,13 +35,13 @@ Every agent binary must be Authenticode-signed, and the agent checks its own fil
 
 The USB hardware IDs of each fingerprint scanner model in the fleet. Find them in Device Manager on a cabinet, under the scanner's properties, Details tab, Hardware Ids. Default: start with the model on the test cabinet and add others as they turn up.
 
-**No longer blocks anything:** they are set in the console, for the whole fleet, one client, one site or one cabinet. Until they are set, each cabinet finds its scanner automatically (the Biometric device). The scanner page lists the likely devices with a button to adopt one for the client. See "Device settings that follow the client" below.
+**No longer blocks anything:** they are set in the console, for the whole fleet, one client, one site or one cabinet. Until they are set, each cabinet finds its scanner automatically (the Biometric device). The scanner page lists the likely devices with a button to adopt one for the client. See ["Device settings that follow the client"](09-open-decisions.md#device-settings-that-follow-the-client-requested-after-milestone-7-confirm-or-change).
 
 ## Sync connection ports (needed by milestone 1)
 
 The ports cabinets use to reach the sync cabinet, so network.test can check them. Default: confirm with the dev team; until then, test only ping and DNS.
 
-**No longer blocks anything:** they are set in the console, for the whole fleet, one client, or one site, with the site's address. See "Device settings that follow the client" below.
+**No longer blocks anything:** they are set in the console, for the whole fleet, one client, or one site, with the site's address. See ["Device settings that follow the client"](09-open-decisions.md#device-settings-that-follow-the-client-requested-after-milestone-7-confirm-or-change).
 
 ## Decided
 
@@ -84,7 +84,7 @@ redesign", since retired ([D198](../platform/decision-log.md#d198-the-specs-desc
 
 - **Installing Windows updates.** Tier 1, Tier 2 and Admin, with one click; the confirmation says updates can take a long time. Security and quality updates only: never Windows version upgrades, and never drivers from Windows Update (drivers come from the software library). Updates come from Microsoft or the client's WSUS through the Windows Update Agent, never from the platform.
 - **Restart after updates.** Never automatic. The cabinet shows "restart pending" and a person restarts it now or schedules it.
-- **Restarting a cabinet.** Every role, Tier 1 included (the owner, 2026-11-04: "everyone can restart since it's a common fix"; D28); a shutdown stays Admin only. Confirmed with an authenticator code bound to the parameters, as the operations catalog and the table under "Support actions" below say. (The 2026-10-10 answer read "all tiers, one click"; the code was kept, D28.) Now or after a delay of up to an hour, one cabinet at a time. Most cabinets already restart on a routine; the platform shows the pending-reboot state alongside.
+- **Restarting a cabinet.** Every role, Tier 1 included (the owner, 2026-11-04: "everyone can restart since it's a common fix"; D28); a shutdown stays Admin only. Confirmed with an authenticator code bound to the parameters, as the operations catalog and the table under ["Support actions"](09-open-decisions.md#support-actions-and-windows-reads-october-2026-built-and-since-run-on-a-real-cabinet) say. (The 2026-10-10 answer read "all tiers, one click"; the code was kept, D28.) Now or after a delay of up to an hour, one cabinet at a time. Most cabinets already restart on a routine; the platform shows the pending-reboot state alongside.
 - **Bulk updates.** Allowed for a client or a site, confirmed with the password like the bulk firewall policy, up to 200 cabinets.
 - **No bulk restarts** (the owner's decision, 2026-10-29, replacing the earlier "bulk updates and restarts" answer): "Restarts shouldn't have bulk restarts for security." A restart is sent to one cabinet at a time from its own page, never as a fleet job or a client/site bulk action. `system.restart` stays out of the fleet job operations; `server/test/fleet-jobs-no-restart.test.ts` keeps it out. **Narrowed by the owner on 2026-11-15:** "Narrow for schedualed reboots." The prohibition is unchanged for *ad-hoc* restarts and for job operations — nobody restarts a site from a button, and the guard test stays green and keeps its meaning. What the owner added is a **schedule**: a restart window set per site, with the sync cabinet commanded first and its satellites held until it has reported back, a cap on how many restart at once, a confirmation bound to the parameters, and an audit trail naming who set it. The schedule is a facility of its own, not an entry in the job operations; its exact bounds (window, cap, ordering, what happens when a cabinet does not come back) are the schedule's spec. **Bounds chosen 2026-11-23** (decision-log D144): a window per site set by an Admin (days, a start in the site's time zone, 30 to 240 minutes); each sync cabinet first, its satellites only once it reports a new boot time, at most 5 satellites at once (1 to 10); step-up bound to the window's parameters; every restart and outcome audited; a cabinet not back within 15 minutes stops the rest at that site and raises a major alert; paused, read-only and offline cabinets are passed over.
 - **Cable or switch-port faults.** No packet capture. The diagnosis shows a physical-layer finding when the evidence supports it (no link, a gigabit port linking at 100 Mbps or less, rising receive errors, link up/down events), each paired with what to do. Every finding comes with its fix.
@@ -143,7 +143,7 @@ Decided with the owner: only programs on the approved list are watched or restar
   - A service entry also allows ending its program's process. `svchost` and the platform's own processes stay protected by the agent's refused list.
   - An unquoted service image path with spaces is matched as written. Planting `C:\Program.exe` needs administrator rights.
   - The USB policy writes are now Admin-only and need a code, but no route calls them yet.
-- **Signing the list:** decided on 2026-10-26; see "Signing the approved list" below.
+- **Signing the list:** decided on 2026-10-26; see ["Signing the approved list"](09-open-decisions.md#signing-the-approved-list-october-2026).
 
 ## Small fixes from the audit of 2026-10-26 (October 2026)
 
