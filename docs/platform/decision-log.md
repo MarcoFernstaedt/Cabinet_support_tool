@@ -217,13 +217,21 @@ limit. It does: "Editions and supported features of SQL Server 2025" (learn.micr
 maximum relational database size of 50 GB, compute of the lesser of 1 socket or 4 cores, and 1,410 MB of buffer pool.
 - *The image.* CI and the compose kit run `mssql/server:2025-CU11-ubuntu-22.04` (17.0.5065.9, built 2026-11-05), pinned by its
   digest. Same Ubuntu 22.04 base as the 2022 image it replaces.
-- *The migration check.* `migrate` reads the server's major version first and refuses anything below 17 with a sentence that says so,
-  before it touches the database, so an install cannot half-upgrade on an old server.
-- *The compatibility level.* `migrate` raises a database below 170 to 170. A database restored from a 2022 server keeps 160 until
-  raised; without this, the query optimizer of 2022 would keep running on the new engine and the plans measured in CI would not be
+- *The version check.* `migrate` reads the server's major version first and refuses anything below 17 with a sentence that says so,
+  before it touches the database. The deploy kit's `database-setup.mjs create` makes the same check before it creates the database,
+  so a new install on an old server stops with nothing created.
+- *The compatibility level.* `migrate` raises a database below 170 to 170. A database restored from an older server keeps the level it
+  had (160 for one created on 2022) until raised; without this, the query optimizer of 2022 would keep running on the new engine and the plans measured in CI would not be
   the ones in production.
 - *The size guard.* `editionLimitBytes` reads the major version with the edition: Express is 50 GB from version 17 and 10 GB before
-  it; a version it cannot read keeps the smaller limit. The System health alert at 70% and 85% therefore fires at 35 and 42.5 GB.
+  it; a version it cannot read keeps the smaller limit. The System health alert at 70% and 85% therefore fires at about 35 and 42.5 GB (the percentage is rounded to one decimal
+  before it is compared).
+- *The Windows CI job.* Its server steps run on a SQL Server 2025 Express it installs from Microsoft's own download (the Express link
+  on Microsoft's SQL Server downloads page), in place of the Chocolatey package of 2022 Express. Each file it runs (the bootstrapper,
+  the media package and its setup) is run only if Windows accepts its Authenticode signature and the signer is Microsoft
+  Corporation, and its SHA-256 is printed; the script then refuses an instance older than 17. That is the signature half of D2.
+- *The upgrade.* operations.md "Upgrading SQL Server to 2025" gives the steps and the way back (the 2022 revision and the backup taken
+  before, on a fresh volume, the upgraded one kept aside), and the update step in deploy/README.md warns before it.
 - Docs that named SQL Server 2022 or the 10 GB limit as current now say 2025 and 50 GB; measurements taken on 2022 keep saying so.
 
 **Why.** At 10,000 cabinets the first year was estimated at about 9.2 GB against Express's old 10 GB, which made a paid edition or
@@ -248,7 +256,12 @@ before it is the way back. The retention budget (PR 82) is sized against 50 GB.
 - `serverVersionProblem` accepts 17 and 18 and refuses 16, 15, 0, a negative, a fraction, an unreadable (null) and a NaN version,
   naming the version it read.
 - The size guard: Express at 17 and 18 is 50 GB, at 16 or an unreadable version 10 GB; Enterprise Developer and Standard have none.
-- On SQL Server 2022, `migrate` refuses with the upgrade's name and creates no table.
+- On SQL Server 2022, `migrate` refuses with the upgrade's name and creates no table; `database-setup.mjs create` refuses with
+  "Nothing was created" and no database appears, and on 2025 it creates the database.
+- `migrate` against a connection that reports version 16 rejects after one statement, the version query. With the check taken out
+  of the built `migrate`, that test fails.
+- The supply-chain test requires a versioned CU tag before the digest: `2025-latest@sha256:...` and `2022-latest@sha256:...` fail it,
+  the pinned `2025-CU11-ubuntu-22.04@sha256:...` passes.
 - The whole server suite on SQL Server 2025 CU11: 1,333 tests, none failing, the ten that need the agent run against the real agent
   build.
 

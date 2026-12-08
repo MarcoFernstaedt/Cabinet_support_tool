@@ -58,7 +58,7 @@ Plan a **4 vCPU, 8 GB** machine for 8,000 to 10,000 cabinets (see [cost.md](cost
 
 ## Database size
 
-Target: 10,000 cabinets in one SQL Server **Express** database (50 GB at most on SQL Server 2025, 1.4 GB buffer pool), comfortably under 6 to 7 GB in the first year.
+Target: 10,000 cabinets in one SQL Server **Express** database (50 GB at most on SQL Server 2025, 1.4 GB buffer pool). The first year is estimated at about 9.2 GB (below); the target set when Express held 10 GB was 6 to 7 GB.
 
 ### What changed (the "data diet", `server/migrations/0001_baseline.sql`)
 
@@ -99,7 +99,7 @@ Assumptions (to check against the first real months): **20 events a cabinet a da
 
 With command answers kept 30 days instead of 90 it is about 7.8 GB (see below). What grows without limit is the audit log, about 1.7 GB a year at these assumptions; see [open decisions](../spec/09-open-decisions.md) "Database at 10,000 cabinets".
 
-### Events: 90 days within 10 GB (October 2026)
+### Events: 90 days within the Express limit (October 2026)
 
 The owner wants events kept 90 days. Whole, that is about 7.7 GB of events alone, so after 30 days the `detail` and `source` JSON of events without an alert is set to NULL (`clearOldEventDetail` in `maintenance.ts`, run by the nightly job; the row, its kind, times, cabinet, device and the three indexes stay, so counts, timelines and "how often" questions still work for the whole 90 days). Alerted events, `security` events and the crash records (BugCheck, Kernel-Power 41, unexpected shutdown) stay whole. SQL Server does not give the space back by itself, so the job then runs `reorganize_events` (a procedure that runs as the owner and does only `ALTER INDEX events_seq ON events REORGANIZE`; the application's account may not alter tables).
 
@@ -114,7 +114,7 @@ Measured on SQL Server 2022 with `node dist/test/load/event-size.js 600000` (600
 
 Cost: clearing 550,000 events took 55 s (about 10,000 rows a second; a night at 10,000 cabinets is 200,000 events, so about 25 s). The reorganize of an already compact index with one new cleared day took 2.5 s for 660,000 rows, which extrapolates to about a minute for the 18 M rows of a full database; the first run after switching on takes a few minutes. The cursor (a sequence number in the settings table) means each night looks only at events it has not seen.
 
-At 10,000 cabinets and 20 events a cabinet a day: 6 M whole events (2.7 GB) + 12 M older events, of which 0.6 M are alerted and whole (0.3 GB) and 11.4 M are cleared (1.9 GB) = **4.8 GB of events** (7.7 GB without clearing, 2.6 GB at 30 days). With the other tables as in the table above (4.4 GB) the database is **about 9.2 GB in the first year: it does fit Express's 10 GB, but only just, and not in the second year** (the audit log adds about 1.7 GB a year). The `events_error_key` index (D138) adds about 0.2 to 0.3 GB on the 6.6 M events that keep their source, so about 9.4 to 9.5 GB. To leave room, in order of effect: keep command answers 30 days instead of 90 (-1.4 GB, 7.8 GB total); clear events after 14 days instead of 30 (the constant `EVENT_DETAIL_DAYS`; -0.5 GB); or SQL Server Standard, which has no 10 GB limit. The database-size guard (below, and System health) raises an alert at 70% and 85% of the limit, so the first year's growth is seen coming: at these assumptions the 70% alert appears after about eight months.
+At 10,000 cabinets and 20 events a cabinet a day: 6 M whole events (2.7 GB) + 12 M older events, of which 0.6 M are alerted and whole (0.3 GB) and 11.4 M are cleared (1.9 GB) = **4.8 GB of events** (7.7 GB without clearing, 2.6 GB at 30 days). With the other tables as in the table above (4.4 GB) the database is **about 9.2 GB in the first year**: it fitted the 10 GB that Express held then only just, and not in the second year (the audit log adds about 1.7 GB a year). On SQL Server 2025 Express holds 50 GB (D203), which leaves room for years. The `events_error_key` index (D138) adds about 0.2 to 0.3 GB on the 6.6 M events that keep their source, so about 9.4 to 9.5 GB. To leave room, in order of effect: keep command answers 30 days instead of 90 (-1.4 GB, 7.8 GB total); clear events after 14 days instead of 30 (the constant `EVENT_DETAIL_DAYS`; -0.5 GB); or SQL Server Standard, which has no 10 GB limit. The database-size guard (below, and System health) raises an alert at 70% and 85% of the limit, so the first year's growth is seen coming: at these assumptions the 70% alert appears after about eight months.
 
 The limit Express applies is to the size of the data files. The guard reads it from `sys.database_files` and `SERVERPROPERTY('Edition')` (the application's account cannot see `sys.master_files`).
 

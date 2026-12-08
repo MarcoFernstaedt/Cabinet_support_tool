@@ -57,17 +57,36 @@ USE msdb; CREATE USER [cabinet_app_login] FOR LOGIN [cabinet_app_login]; GRANT S
 
 ## Upgrading SQL Server to 2025
 
-The platform runs on SQL Server 2025 or later ([D203](decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)). On an older server, `migrate` stops
-before it changes anything and says which version it found. To move an install of the compose kit:
+The platform runs on SQL Server 2025 or later ([D203](decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)). On an older server, a new install stops
+before it creates the database, and `migrate` stops before it changes an existing one; both say which version they found.
 
-1. Take a backup and check it finished: `sudo deploy/backup.sh` (see [deploy](../../deploy/README.md)).
-2. Update the repository, so `deploy/compose.yaml` names the SQL Server 2025 image, then from `deploy/` run `docker compose pull mssql`
-   and `docker compose up -d mssql` (`cabinet-compose-local` in place of `docker compose` where `deploy/.env` is protected). On its first start the new server upgrades the databases in place. A 2022 server cannot open them
-   afterwards: the backup from step 1 is the way back.
-3. Start the platform as usual. `migrate` raises the database to compatibility level 170 and applies any new migrations.
+The upgrade cannot be undone in place: on its first start SQL Server 2025 upgrades the databases in its volume, and a 2022 server
+cannot open them afterwards. Any update that brings the 2025 image does this, including the ordinary update in
+[deploy](../../deploy/README.md) ("Update"), so read this section before updating past the release that moved to 2025.
 
-System health then shows the 50 GB limit for Express.
+To move an install of the compose kit (`cabinet-compose-local` in place of `docker compose` where `deploy/.env` is protected):
+
+1. Take a backup and check it finished: `sudo deploy/backup.sh` (see [deploy](../../deploy/README.md)). Note the file it wrote in
+   `/var/backups/cabinet`.
+2. Note the revision you are on (`git rev-parse HEAD`). Its `deploy/compose.yaml` names the 2022 image; the way back needs both.
+3. Update the repository, then from `deploy/` run `docker compose pull mssql` and `docker compose up -d mssql`. The server upgrades the
+   database in the `cabinet_mssqldata` volume.
+4. Start the platform as usual (`docker compose up -d --build`). `migrate` raises the database to compatibility level 170 and applies
+   any new migrations. System health then shows the 50 GB limit for Express.
+
+The way back, if 2025 has to be left: the upgraded volume is no use to a 2022 server, and the restore steps in
+[deploy](../../deploy/README.md) run on the `mssql` service, which is 2025 until the old revision is back.
+
+1. `docker compose down`, then keep the upgraded data aside rather than deleting it:
+   `docker volume create cabinet_mssqldata_2025` and
+   `docker run --rm -v cabinet_mssqldata:/from -v cabinet_mssqldata_2025:/to debian:bookworm-slim cp -a /from/. /to/`.
+2. `docker volume rm cabinet_mssqldata`, and `git checkout` the revision from step 2 above.
+3. `docker compose up -d --build`: SQL Server 2022 starts on an empty volume and the platform creates an empty database.
+4. Restore the backup from step 1 above with the restore steps in [deploy](../../deploy/README.md).
+
+Everything written after the backup is lost on the way back; the copy in `cabinet_mssqldata_2025` still holds it, readable by a 2025
+server only.
 
 ## Sizes
 
-See "Database size" and "Events: 90 days within 10 GB" in [performance](performance.md). `ops_counters` is small: about 100 codes x 24 hours x 90 days, well under 20 MB.
+See "Database size" and "Events: 90 days within the Express limit" in [performance](performance.md). `ops_counters` is small: about 100 codes x 24 hours x 90 days, well under 20 MB.

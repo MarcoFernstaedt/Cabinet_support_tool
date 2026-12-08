@@ -117,6 +117,9 @@ Run these in the `deploy` folder.
 
 ## Update
 
+An update that moves SQL Server to a newer major version (2022 to 2025, decision-log D203) upgrades the database in place, and it
+cannot be undone: take a backup first and follow "Upgrading SQL Server to 2025" in [operations](../docs/platform/operations.md).
+
 1. `git pull`
 2. `cd deploy && docker compose up -d --build`
 

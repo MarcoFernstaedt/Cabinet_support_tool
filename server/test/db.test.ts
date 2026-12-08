@@ -32,6 +32,14 @@ test("the platform runs on SQL Server 2025 or later, and says why it will not on
   assert.match(serverVersionProblem(null)!, /reports version unknown\./);
 });
 
+test("migrate refuses an older server before it sends anything else", async () => {
+  const sent: string[] = [];
+  const pool = { request: () => ({ query: async (text: string) => { sent.push(text); return { recordset: [{ major: 16, level: 160 }] }; } }) };
+  await assert.rejects(migrate(pool as never, []), /needs SQL Server 2025 \(version 17\) or later; this server reports version 16\./);
+  assert.equal(sent.length, 1, "only the version was asked for");
+  assert.match(sent[0]!, /ProductMajorVersion/);
+});
+
 test("migrating raises a database brought over at an older compatibility level to SQL Server 2025's, and leaves one already there", async () => {
   const level = async () => (await asOwner(db, o => o.query<{ level: number }>("SELECT compatibility_level AS level FROM sys.databases WHERE name = DB_NAME()"))).rows[0]!.level;
   assert.equal(await level(), COMPATIBILITY_LEVEL, "a database the migrations built");

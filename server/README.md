@@ -162,7 +162,7 @@ Security behaviour:
 ## Run it locally
 
 ```bash
-# SQL Server 2025 (for example: docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2025-latest)
+# SQL Server 2025 (for example: docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04)
 export DATABASE_OWNER_URL='sqlserver://sa:<password>@localhost:1433/cabinet?trustServerCertificate=true'   # creation and migrations only
 node ../deploy/database-setup.mjs create
 npm ci && npm run build && npm run admin -- migrate
