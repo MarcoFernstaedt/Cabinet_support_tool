@@ -19,6 +19,7 @@ with a message naming the variable. A secret lives in the environment or a secre
 | `AGENT_LONG_POLL_SECONDS` | server |  | 1 to 110 |  | How long a poll is held. Unset, it follows the platform's pacing setting (25 s by default). |
 | `AGENT_NEW_CONNECTIONS_PER_SECOND` | server | `300` | 1 to 10000 |  | New agent connections admitted per second, with a burst of three times this. |
 | `AGENT_REQUESTS_PER_SECOND` | server | `2000` | 10 to 100000 |  | Agent requests admitted per second, with a burst of twice this. |
+| `AGENT_DOWNLOAD_SLOTS` | server | `16` | 1 to 1000 |  | Package and agent release downloads one agent API process streams at once. Past it a cabinet is told when to come back. |
 | `AGENT_MAX_CONNECTIONS_PER_SOURCE` | server | `256` | 1 to 100000 |  | Open connections from one IPv4 address or IPv6 /64. Raise it only where many cabinets share one address. |
 | `AGENT_DB_POOL_MAX` | server | `20` | 4 to 200 |  | Database connections for the agent API. |
 | `CONSOLE_DB_POOL_MAX` | server | `10` | 4 to 100 |  | Database connections for the console API. |

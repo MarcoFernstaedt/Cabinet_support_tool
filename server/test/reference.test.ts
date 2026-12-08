@@ -40,7 +40,7 @@ test("an unset whole number takes the table's default", () => {
   assert.equal(c.agentApi.workers, d("AGENT_API_WORKERS"));
   assert.equal(c.agentApi.port, d("AGENT_API_PORT"));
   assert.deepEqual(c.agentApi.admission, { newConnectionsPerSecond: d("AGENT_NEW_CONNECTIONS_PER_SECOND"),
-    requestsPerSecond: d("AGENT_REQUESTS_PER_SECOND"), maxConnectionsPerSource: d("AGENT_MAX_CONNECTIONS_PER_SOURCE") });
+    requestsPerSecond: d("AGENT_REQUESTS_PER_SECOND"), maxConnectionsPerSource: d("AGENT_MAX_CONNECTIONS_PER_SOURCE"), downloadSlots: d("AGENT_DOWNLOAD_SLOTS") });
   assert.deepEqual(c.database, { agentPoolMax: d("AGENT_DB_POOL_MAX"), consolePoolMax: d("CONSOLE_DB_POOL_MAX"), jobsPoolMax: d("JOBS_DB_POOL_MAX") });
   assert.equal(c.console?.port, d("CONSOLE_PORT"));
   assert.equal(c.packages.maxBytes, d("PACKAGE_MAX_MB") * 1024 * 1024);

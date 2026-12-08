@@ -1,0 +1,10 @@
+{
+  "commandId": "3f2504e0-4f89-41d3-9a0c-0305e82c3302",
+  "status": "failed",
+  "startedAt": "2026-12-08T09:00:00Z",
+  "finishedAt": "2026-12-08T09:00:01Z",
+  "error": {
+    "code": "busy",
+    "message": "The platform server had no download slot free; it asked for the package again in 120 seconds."
+  }
+}

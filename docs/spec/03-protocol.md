@@ -13,6 +13,7 @@ This is the contract between agent and server. Both sides are built against the 
 - POST /agent/v1/renew: renew the agent certificate before it expires.
 - GET /agent/v1/packages/{packageId}: download an approved software library package. The server serves it only while a package.install command for that package and that cabinet is open.
 - GET /agent/v1/updates/{version}: download a signed agent update package.
+- Both downloads take one of the server's download slots (`AGENT_DOWNLOAD_SLOTS` per agent API process, 16 by default). Past them the server answers `503` with a `Retry-After` of 60 to 180 seconds and records the wait on the cabinet's rollout target, which shows as waiting, not failed. Each download carries an `ETag`; the agent resumes a cut-off download with `Range: bytes=N-` and `If-Range` naming it, and the server sends the rest (`206`) only for that form with the current tag, the whole file otherwise, and `416` for a start past the end (decision-log D204).
 
 There is no general file download endpoint.
 

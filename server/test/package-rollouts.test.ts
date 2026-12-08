@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { consoleBodies } from "../src/contracts.js";
-import { changeRollout, checkRollouts, listRollouts, offerFor, rolloutTargets, startPackageRollout, type PackageRolloutRequest } from "../src/services/rollouts.js";
+import { changeRollout, checkRollouts, listRollouts, offerFor, recordDownloadWait, rolloutTargets, startPackageRollout, type PackageRolloutRequest } from "../src/services/rollouts.js";
 import { Refused } from "../src/services/errors.js";
 import { Tx } from "../src/db/db.js";
 import { addRelease, receiveReleasePackage, ReleaseKeys } from "../src/services/releases.js";
@@ -253,4 +253,44 @@ test("a start that races past the active package pre-check gets the usual 409 re
   });
   const running = (await listRollouts(db.app)).filter(r => r.kind === "package" && (r.state === "running" || r.state === "paused"));
   assert.equal(running.length, 1);
+});
+
+test("a cabinet refused a download slot waits, shown as waiting, and is sent the install again once its wait is over", async () => {
+  const f = await fleet(2, 0);
+  const id = await start(await pkg(), f.a[0]!, { target: { kind: "site", id: f.siteA } });
+  const [first] = await installs(id);
+  await recordDownloadWait(db.app, f.a[0]!, "package", new Date(Date.now() + 120_000));
+  await recordDownloadWait(db.app, f.a[0]!, "agent", new Date(Date.now() + 999_000));
+  let canary = (await rolloutTargets(db.app, id)).find(x => x.cabinetId.toLowerCase() === f.a[0]!.toLowerCase())!;
+  assert.equal(canary.state, "offered");
+  assert.ok(canary.downloadWaitUntil && Math.abs(Date.parse(canary.downloadWaitUntil) - Date.now() - 120_000) < 5_000, "the package wait, not the agent one");
+
+  await answer(first!.id, "failed", "busy");
+  await checkRollouts(db.app);
+  canary = (await rolloutTargets(db.app, id)).find(x => x.cabinetId.toLowerCase() === f.a[0]!.toLowerCase())!;
+  assert.deepEqual([canary.state, canary.outcome, canary.message], ["pending", null, "Waiting for a download slot."], "waiting, not failed");
+  assert.equal((await rollout(id)).state, "running", "a busy canary does not pause the rollout");
+  assert.equal((await installs(id)).length, 1, "nothing is sent again during the wait");
+
+  await db.app.query("UPDATE rollout_targets SET download_wait_until = DATEADD(second, -1, SYSUTCDATETIME()) WHERE rollout_id = $1", [id]);
+  await checkRollouts(db.app);
+  const again = await installs(id);
+  assert.equal(again.length, 2, "a new install once the wait is over");
+  assert.ok(again.some(c => c.id !== first!.id), "a new command, not the old one again");
+  canary = (await rolloutTargets(db.app, id)).find(x => x.cabinetId.toLowerCase() === f.a[0]!.toLowerCase())!;
+  assert.deepEqual([canary.state, canary.downloadWaitUntil], ["offered", null]);
+});
+
+test("an agent upgrade's outcome timeout counts from the last wait for a download slot, not from the offer", async () => {
+  const f = await fleet(1, 0);
+  const id = await startRollout(db.app, admin, { version: "0.4.0", architecture: "windows-x64", pilotCabinetIds: [f.a[0]!], successRatePercent: 100, failureLimitPercent: 0 }, null);
+  assert.equal(await offerFor(db.app, f.a[0]!, "0.3.1"), "0.4.0");
+  await db.app.query("UPDATE rollout_targets SET offered_at = DATEADD(minute, -45, SYSUTCDATETIME()) WHERE rollout_id = $1", [id]);
+  await recordDownloadWait(db.app, f.a[0]!, "agent", new Date(Date.now() - 20 * 60_000));
+  await checkRollouts(db.app);
+  const target = () => rolloutTargets(db.app, id).then(t => t[0]!);
+  assert.equal((await target()).state, "offered", "waited 20 minutes ago: still within its 30");
+  await recordDownloadWait(db.app, f.a[0]!, "agent", new Date(Date.now() - 31 * 60_000));
+  await checkRollouts(db.app);
+  assert.deepEqual([(await target()).state, (await target()).outcome], ["failed", "timed_out"]);
 });

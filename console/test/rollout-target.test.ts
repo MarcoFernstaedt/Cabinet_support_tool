@@ -29,6 +29,17 @@ test("the other states read as before", () => {
   assert.equal(targetNote({ state: "pending", outcome: null, check: null, message: null }, name), null);
 });
 
+test("a cabinet refused a download slot reads as waiting for one, with when it asks again, never as failed", () => {
+  const waiting = { state: "offered", outcome: null, check: null, message: null, downloadWaitUntil: "2026-12-08T10:02:00.000Z" };
+  assert.deepEqual(targetBadge(waiting), ["info", "Waiting for a download slot"]);
+  assert.deepEqual(targetBadge({ ...waiting, state: "pending", message: "Waiting for a download slot." }), ["info", "Waiting for a download slot"]);
+  assert.equal(targetNote(waiting, name, iso => `at:${iso}`), "The server had no download slot free; this cabinet is tried again at at:2026-12-08T10:02:00.000Z.");
+  // Once it has an outcome, the wait is history: the outcome is what shows.
+  assert.deepEqual(targetBadge({ ...waiting, state: "failed", outcome: "timed_out" }), ["crit", "Failed"]);
+  assert.deepEqual(targetBadge({ ...waiting, state: "succeeded", outcome: "succeeded" }), ["ok", "Upgraded"]);
+  assert.deepEqual(targetBadge({ ...waiting, downloadWaitUntil: null }), ["info", "Offered"]);
+});
+
 test("the filter offers every state once, and calls the skipped ones Skipped, not offline", () => {
   assert.deepEqual(TARGET_FILTERS, [["pending", "Waiting"], ["offered", "Offered"], ["succeeded", "Upgraded"], ["failed", "Failed"], ["skipped", "Skipped"]]);
 });

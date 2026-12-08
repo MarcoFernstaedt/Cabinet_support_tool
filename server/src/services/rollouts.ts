@@ -309,7 +309,7 @@ const MAY_SEND = `NOT EXISTS (SELECT 1 FROM rollout_targets st JOIN cabinets ks 
                         OR EXISTS (SELECT 1 FROM commands cm WHERE cm.id = ot.command_id
                                      AND ((cm.status = 'queued' AND cm.expires_at > SYSUTCDATETIME())
                                        OR (cm.status = 'delivered' AND cm.expires_at > DATEADD(minute, -${OUTCOME_TIMEOUT_MINUTES}, SYSUTCDATETIME()))))
-                        OR (orr.kind = 'agent' AND ot.offered_at > DATEADD(minute, -${OUTCOME_TIMEOUT_MINUTES}, SYSUTCDATETIME()))))`;
+                        OR (orr.kind = 'agent' AND COALESCE(ot.download_wait_until, ot.offered_at) > DATEADD(minute, -${OUTCOME_TIMEOUT_MINUTES}, SYSUTCDATETIME()))))`;
 
 async function claimGroup(db: Queryable, rolloutId: string, cabinetId: string, wait: boolean): Promise<boolean> {
   const group = (await db.query<{ g: string }>(`SELECT LOWER(CONVERT(nvarchar(36), ${groupOf("k")})) AS g FROM cabinets k WHERE k.id = $1`, [cabinetId])).rows[0]?.g;
@@ -466,18 +466,34 @@ export async function evaluate(db: Queryable, rolloutId: string): Promise<void> 
 const offeredEarlier = async (db: Queryable, rolloutId: string, batch: number) =>
   !!(await db.query("SELECT TOP (1) 1 FROM rollout_targets WHERE rollout_id = $1 AND batch < $2 AND state = 'offered'", [rolloutId, batch])).rows[0];
 
-/** Every minute: offers with no outcome after OUTCOME_TIMEOUT_MINUTES count as failed, and running rollouts are re-evaluated. */
+/**
+ * Every minute: offers with no outcome after OUTCOME_TIMEOUT_MINUTES (counted from the offer, or from the time a cabinet refused a
+ * download slot was told to come back) count as failed, and running rollouts are re-evaluated.
+ */
 export async function checkRollouts(pool: Pool): Promise<void> {
   await transaction(pool, async c => {
     const stale = (await c.query<{ rollout_id: string; cabinet_id: string }>(
       `SELECT t.rollout_id, t.cabinet_id FROM rollout_targets t JOIN rollouts r ON r.id = t.rollout_id
-        WHERE r.kind = 'agent' AND r.state IN ('running', 'paused') AND t.state = 'offered' AND t.offered_at < DATEADD(minute, -$1, SYSUTCDATETIME())`, [OUTCOME_TIMEOUT_MINUTES])).rows;
+        WHERE r.kind = 'agent' AND r.state IN ('running', 'paused') AND t.state = 'offered'
+          AND COALESCE(t.download_wait_until, t.offered_at) < DATEADD(minute, -$1, SYSUTCDATETIME())`, [OUTCOME_TIMEOUT_MINUTES])).rows;
     for (const s of stale)
       await finish(c, s.rollout_id, s.cabinet_id, { outcome: "timed_out", check: null,
-        message: `No outcome reported within ${OUTCOME_TIMEOUT_MINUTES} minutes of the offer.` });
+        message: `No outcome reported within ${OUTCOME_TIMEOUT_MINUTES} minutes of the offer or of the last wait for a download slot.` });
     await packageOutcomes(c);
     for (const r of (await c.query<{ id: string }>("SELECT id FROM rollouts WHERE state = 'running'")).rows) { await evaluate(c, r.id); await issuePackageCommands(c, r.id); }
   });
+}
+
+/** How long a cabinet refused a download slot is told to wait before it asks again, in seconds: spread so the waiting ones do not return together. */
+export const DOWNLOAD_RETRY_SECONDS: readonly [number, number] = [60, 180];
+
+/**
+ * A cabinet was refused a download slot until `until`: its offered target in a running or paused rollout of that kind waits until then.
+ * The rollout view shows it waiting, and an upgrade's outcome timeout counts from it.
+ */
+export async function recordDownloadWait(db: Queryable, cabinetId: string, kind: "agent" | "package", until: Date): Promise<void> {
+  await db.query(`UPDATE t SET download_wait_until = $3 FROM rollout_targets t JOIN rollouts r ON r.id = t.rollout_id
+                   WHERE t.cabinet_id = $1 AND t.state = 'offered' AND r.kind = $2 AND r.state IN ('running', 'paused')`, [cabinetId, kind, until]);
 }
 
 /** One batch's counts, as the list gives them. */
@@ -517,13 +533,16 @@ export async function listRollouts(db: Queryable, scope: ClientScope = "all", on
 /** Per-cabinet results of one rollout. */
 export async function rolloutTargets(db: Queryable, rolloutId: string) {
   return (await db.query<{ cabinet_id: string; cabinet: string; site: string; client: string; batch: number; state: string; from_version: string | null;
-    agent_version: string | null; offered_at: Date | null; finished_at: Date | null; outcome: string | null; check_name: string | null; message: string | null; in_office: boolean }>(
+    agent_version: string | null; offered_at: Date | null; finished_at: Date | null; outcome: string | null; check_name: string | null; message: string | null; in_office: boolean;
+    waiting_until: Date | null }>(
     `SELECT TOP (20000) t.cabinet_id, k.name AS cabinet, s.name AS site, cl.name AS client, t.batch, t.state, t.from_version, k.agent_version, t.offered_at, t.finished_at,
-            t.outcome, t.check_name, t.message, k.in_office
+            t.outcome, t.check_name, t.message, k.in_office,
+            CASE WHEN t.state IN ('pending', 'offered') AND t.download_wait_until > DATEADD(minute, -2, SYSUTCDATETIME()) THEN t.download_wait_until END AS waiting_until
        FROM rollout_targets t JOIN cabinets k ON k.id = t.cabinet_id JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id
       WHERE t.rollout_id = $1 ORDER BY t.batch, cl.name, s.name, k.name`, [rolloutId])).rows.map(r => ({
     cabinetId: r.cabinet_id, cabinet: r.cabinet, site: r.site, client: r.client, batch: r.batch, state: r.state, fromVersion: r.from_version, agentVersion: r.agent_version,
     offeredAt: r.offered_at?.toISOString() ?? null, finishedAt: r.finished_at?.toISOString() ?? null, outcome: r.outcome, check: r.check_name, message: r.message, inOffice: r.in_office,
+    downloadWaitUntil: r.waiting_until?.toISOString() ?? null,
   }));
 }
 
@@ -637,6 +656,7 @@ async function issuePackageCommands(c: Queryable, rolloutId: string): Promise<nu
     `SELECT t.cabinet_id, t.batch
        FROM rollout_targets t JOIN cabinets k ON k.id = t.cabinet_id
       WHERE t.rollout_id = $1 AND t.batch <= $2 AND t.state = 'pending' AND t.command_id IS NULL
+        AND (t.download_wait_until IS NULL OR t.download_wait_until <= SYSUTCDATETIME())
         AND k.last_heartbeat_at >= DATEADD(second, -$3, SYSUTCDATETIME()) AND ${MAY_SEND}
       ORDER BY ${groupOf("k")}`, [rolloutId, r.current_batch, OFFLINE_AFTER_MS / 1000])).rows;
   if (waiting.length === 0) return 0;
@@ -675,7 +695,8 @@ async function issuePackageCommands(c: Queryable, rolloutId: string): Promise<nu
       }
       continue;
     }
-    await c.query("UPDATE rollout_targets SET state = 'offered', offered_at = SYSUTCDATETIME(), command_id = $3 WHERE rollout_id = $1 AND cabinet_id = $2", [rolloutId, t.cabinet_id, commandId]);
+    await c.query("UPDATE rollout_targets SET state = 'offered', offered_at = SYSUTCDATETIME(), command_id = $3, message = NULL, download_wait_until = NULL WHERE rollout_id = $1 AND cabinet_id = $2",
+      [rolloutId, t.cabinet_id, commandId]);
     sent.push({ cabinetId: t.cabinet_id, commandId });
   }
   await auditMany(c, sent.map(s => ({ actorKind: "user" as const, actorId: r.started_by, action: "command.write", targetKind: "cabinet" as const, targetId: s.cabinetId,
@@ -690,6 +711,13 @@ async function packageOutcomes(c: Queryable): Promise<void> {
        FROM rollout_targets t JOIN rollouts r ON r.id = t.rollout_id JOIN commands cm ON cm.id = t.command_id
       WHERE r.kind = 'package' AND r.state IN ('running', 'paused') AND t.state = 'offered' AND cm.status IN ('succeeded', 'failed', 'rejected', 'expired')`)).rows;
   for (const d of done) {
+    // Refused a download slot, the cabinet changed nothing: the target waits and is sent a new install once its wait is over.
+    if (d.status === "failed" && d.code === "busy") {
+      await c.query(`UPDATE rollout_targets SET state = 'pending', command_id = NULL, message = 'Waiting for a download slot.',
+                       download_wait_until = COALESCE(download_wait_until, DATEADD(second, $3, SYSUTCDATETIME()))
+                     WHERE rollout_id = $1 AND cabinet_id = $2 AND state = 'offered'`, [d.rollout_id, d.cabinet_id, DOWNLOAD_RETRY_SECONDS[1]]);
+      continue;
+    }
     const outcome = d.status === "succeeded" ? "succeeded" : d.status === "rejected" ? "refused" : d.status === "expired" ? "timed_out" : "failed";
     await finish(c, d.rollout_id, d.cabinet_id, { outcome, check: d.code ? d.code.slice(0, 64) : null,
       message: d.status === "succeeded" ? "Installed." : d.status === "expired" ? "The install was not answered before it expired." : (d.message ?? d.code ?? "The install failed.") });

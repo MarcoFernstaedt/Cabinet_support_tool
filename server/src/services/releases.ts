@@ -19,6 +19,7 @@ import { SCHEMA_DIR } from "@mashura/cabinet-contracts/load";
 import { consumeStepUpToken } from "../auth/stepup.js";
 import { ContractError, releaseFiles, type UpgradeManifest, type UpgradeSignature } from "../contracts.js";
 import { audit, lock, safeJson, transaction, type Pool, type Queryable } from "../db/db.js";
+import type { Download } from "./packages.js";
 import { Refused } from "./errors.js";
 import { isArchitecture, missingReleasePrograms, packageArchitecture, PackageArchitectureError, type Architecture } from "./package-architecture.js";
 import { raiseSecurityAlert } from "./security.js";
@@ -319,11 +320,14 @@ export async function releaseForAgent(db: Queryable, cabinetId: string, version:
   return r ? { manifest: r.manifest.toString("base64"), signature: r.signature } : null;
 }
 
-export async function releasePackageForAgent(db: Queryable, store: ReleaseStore, cabinetId: string, version: string): Promise<{ path: string; size: number } | null> {
+export async function releasePackageForAgent(db: Queryable, store: ReleaseStore, cabinetId: string, version: string): Promise<Download | null> {
   if (!isVersion(version)) return null;
   const architecture = await cabinetArchitecture(db, cabinetId);
   if (!architecture || !(await offeredTo(db, cabinetId, version, architecture))) return null;
   if (!(await db.query("SELECT 1 FROM agent_releases WHERE version = $1 AND architecture = $2 AND state = 'ready'", [version, architecture])).rows[0]) return null;
   const path = packagePath(store, version, architecture);
-  try { return { path, size: (await stat(path)).size }; } catch { return null; }
+  try {
+    const f = await stat(path);
+    return { path, size: f.size, tag: `${f.size.toString(16)}-${Math.trunc(f.mtimeMs).toString(16)}` };
+  } catch { return null; }
 }

@@ -26,14 +26,14 @@ import { evaluateTime } from "../services/time.js";
 import { evaluateDrift } from "../services/firewall-policy.js";
 import type { CommandNotifier } from "./notifier.js";
 import { createReadStream } from "node:fs";
-import { downloadablePath, type PackageStore } from "../services/packages.js";
+import { downloadablePath, type Download, type PackageStore } from "../services/packages.js";
 import { raiseSecurityAlert } from "../services/security.js";
 import { noteError, noteResponse, opsMeter, routeOf } from "../services/ops-meter.js";
 import { releaseForAgent, releasePackageForAgent, type ReleaseStore } from "../services/releases.js";
 import { knowsSignedList } from "../services/approved-list-signing.js";
 import { knowsEnforcement } from "../services/enforcement-document.js";
 import { knowsScannerWatch } from "../services/client-scanner.js";
-import { anyRolloutRunning, offerFor, recordUpgradeStatus } from "../services/rollouts.js";
+import { anyRolloutRunning, DOWNLOAD_RETRY_SECONDS, offerFor, recordDownloadWait, recordUpgradeStatus } from "../services/rollouts.js";
 import { PacingCache } from "../services/settings.js";
 import { Presence } from "./presence.js";
 import { revocationEpoch } from "./revocations.js";
@@ -72,6 +72,11 @@ export interface Admission {
   unauthenticatedDatabasePerSecond: number; unauthenticatedDatabaseBurst: number;
   /** Open connections per source (IPv4 address or IPv6 /64) and in total; past either a new connection is closed before TLS. */
   maxConnectionsPerSource: number; maxConnections: number;
+  /**
+   * Package and release downloads streamed at once. A cabinet asking past it is told when to come back (503 with Retry-After), so a
+   * fleet rollout never takes the bandwidth and file handles the heartbeats need.
+   */
+  downloadSlots: number;
 }
 
 /** The routes a caller reaches without a client certificate. Every other route requires one (requireCabinet). */
@@ -82,7 +87,7 @@ export const DEFAULT_ADMISSION: Admission = {
   maxPendingAcquires: 20, maxAcquireWaitMs: 1_000, maxEventLoopLagMs: 250, retryAfterSeconds: [30, 90], connectionRetryAfterSeconds: [3, 15],
   unauthenticatedPerSecond: 5, unauthenticatedBurst: 50, unauthenticatedTotalPerSecond: 200, unauthenticatedTotalBurst: 1_000,
   enrollStatusPerMinute: 60, maxSources: 20_000, unauthenticatedDatabasePerSecond: 10, unauthenticatedDatabaseBurst: 50,
-  maxConnectionsPerSource: 256, maxConnections: 30_000,
+  maxConnectionsPerSource: 256, maxConnections: 30_000, downloadSlots: 16,
 };
 
 export interface AgentApiOptions {
@@ -118,6 +123,18 @@ export interface AgentApiOptions {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Where a resumed download starts. Only `bytes=N-` is honoured, and only with an If-Range naming the file's current tag, so the rest
+ * can never be spliced onto part of an older file. Anything else (no range, several, a suffix, an end, junk, a stale tag) is the whole
+ * file; a start at or past the end is unsatisfiable.
+ */
+export function resumeFrom(range: string | undefined, ifRange: string | undefined, file: { size: number; tag: string }): number | "unsatisfiable" {
+  const m = /^bytes=(\d{1,15})-$/.exec(range ?? "");
+  if (!m || ifRange !== `"${file.tag}"`) return 0;
+  const from = Number(m[1]);
+  return from >= file.size ? "unsatisfiable" : from;
+}
 const serverTime = (): string => new Date().toISOString();
 /** Request bodies are capped at 1 MB (docs/spec/03-protocol.md), after decompression for gzip event batches. */
 export const BODY_LIMIT = 1024 * 1024;
@@ -725,14 +742,48 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
       return { serverTime: serverTime() };
     });
 
+    // ---- Downloads: at most admission.downloadSlots stream at once from this process ---------------------------------------------
+    let downloading = 0;
+    const takeSlot = (): (() => void) | null => {
+      if (downloading >= admission.downloadSlots) return null;
+      downloading++;
+      let held = true;
+      return () => { if (held) { held = false; downloading--; } };
+    };
+    const refuseSlot = async (request: FastifyRequest, reply: FastifyReply, kind: "agent" | "package") => {
+      const seconds = randomInt(DOWNLOAD_RETRY_SECONDS[0], DOWNLOAD_RETRY_SECONDS[1] + 1);
+      await recordDownloadWait(o.pool, request.cabinet!.id, kind, new Date(Date.now() + seconds * 1000));
+      return reply.code(503).header("retry-after", String(seconds)).send({ error: "download_busy" });
+    };
+    // The slot is given back when the response closes, finished or cut off; a resumed download sends only the rest.
+    const sendDownload = async (request: FastifyRequest, reply: FastifyReply, file: Download, release: () => void,
+                                action: "package.download" | "release.download", details: Record<string, unknown>) => {
+      const from = resumeFrom(request.headers.range, request.headers["if-range"] as string | undefined, file);
+      if (from === "unsatisfiable") { release(); return reply.code(416).header("content-range", `bytes */${file.size}`).send({ error: "range_not_satisfiable" }); }
+      await transaction(o.pool, c => audit(c, { actorKind: "agent", actorId: request.cabinet!.id, action, targetKind: "cabinet", targetId: request.cabinet!.id,
+        outcome: "succeeded", details: { ...details, size: file.size, ...(from > 0 ? { from } : {}) } }));
+      reply.raw.once("close", release);
+      reply.type("application/octet-stream").header("accept-ranges", "bytes").header("etag", `"${file.tag}"`).header("cache-control", "no-store")
+        .header("content-length", String(file.size - from));
+      if (from > 0) reply.code(206).header("content-range", `bytes ${from}-${file.size - 1}/${file.size}`);
+      return reply.send(createReadStream(file.path, { start: from }));
+    };
+    const download = async (request: FastifyRequest, reply: FastifyReply, kind: "agent" | "package", find: () => Promise<Download | null>,
+                            action: "package.download" | "release.download", details: Record<string, unknown>) => {
+      const release = takeSlot();
+      if (!release) return refuseSlot(request, reply, kind);
+      try {
+        const file = await find();
+        if (!file) { release(); return reply.code(404).send({ error: "not_found" }); }
+        return await sendDownload(request, reply, file, release, action, details);
+      } catch (e) { release(); throw e; }
+    };
+
     // The only file download on this API: an approved package, while this cabinet has an open package.install command for it.
     scoped.get<{ Params: { packageId: string } }>("/agent/v1/packages/:packageId", async (request, reply) => {
       if (!o.packages || !UUID.test(request.params.packageId)) return reply.code(404).send({ error: "not_found" });
-      const file = await downloadablePath(o.pool, o.packages, request.cabinet!.id, request.params.packageId.toLowerCase());
-      if (!file) return reply.code(404).send({ error: "not_found" });
-      await transaction(o.pool, c => audit(c, { actorKind: "agent", actorId: request.cabinet!.id, action: "package.download", targetKind: "cabinet", targetId: request.cabinet!.id,
-        outcome: "succeeded", details: { packageId: request.params.packageId.toLowerCase(), size: file.size } }));
-      return reply.type("application/octet-stream").header("Content-Length", String(file.size)).header("Cache-Control", "no-store").send(createReadStream(file.path));
+      const packageId = request.params.packageId.toLowerCase();
+      return download(request, reply, "package", () => downloadablePath(o.pool, o.packages!, request.cabinet!.id, packageId), "package.download", { packageId });
     });
 
     // A signed agent release, only to a cabinet a rollout has offered it to: the manifest exactly as signed and its signature...
@@ -745,11 +796,8 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
     // ...and its package zip. The agent's broker checks all of it against its own compiled-in key before installing anything.
     scoped.get<{ Params: { version: string } }>("/agent/v1/updates/:version/package", async (request, reply) => {
       if (!o.releases) return reply.code(404).send({ error: "not_found" });
-      const file = await releasePackageForAgent(o.pool, o.releases, request.cabinet!.id, request.params.version);
-      if (!file) return reply.code(404).send({ error: "not_found" });
-      await transaction(o.pool, c => audit(c, { actorKind: "agent", actorId: request.cabinet!.id, action: "release.download", targetKind: "cabinet", targetId: request.cabinet!.id,
-        outcome: "succeeded", details: { version: request.params.version, size: file.size } }));
-      return reply.type("application/octet-stream").header("Content-Length", String(file.size)).header("Cache-Control", "no-store").send(createReadStream(file.path));
+      const version = request.params.version;
+      return download(request, reply, "agent", () => releasePackageForAgent(o.pool, o.releases!, request.cabinet!.id, version), "release.download", { version });
     });
 
     // How an offered upgrade ended: succeeded, refused (with the exact failed check), rolled back or failed.

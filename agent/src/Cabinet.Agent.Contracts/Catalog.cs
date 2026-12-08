@@ -197,6 +197,6 @@ public static class Catalog
 
     public static IReadOnlyList<string> FailureCodes { get; } = new[]
     {
-        "execution_failed", "timeout", "not_found", "unavailable", "safety_net_rollback",
+        "execution_failed", "timeout", "not_found", "unavailable", "safety_net_rollback", "busy",
     };
 }

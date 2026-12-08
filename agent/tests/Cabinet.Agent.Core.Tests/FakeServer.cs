@@ -32,6 +32,10 @@ public sealed class FakeServer
     public Func<SeenRequest, CancellationToken, Task<HttpResponseMessage>> Events { get; set; } = (_, _) => Task.FromResult(Ack());
     public Func<SeenRequest, CancellationToken, Task<HttpResponseMessage>> Config { get; set; } = (_, _) => Task.FromResult(Ack());
     public Func<SeenRequest, CancellationToken, Task<HttpResponseMessage>> Renew { get; set; } = (_, _) => Task.FromResult(Status(HttpStatusCode.NotFound));
+    /// <summary>Package and release downloads, given the request itself so a test can read its Range and If-Range.</summary>
+    public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Download { get; set; } = (_, _) => Task.FromResult(Status(HttpStatusCode.NotFound));
+    /// <summary>An offered release's manifest and signature (the download of its package is <see cref="Download"/>).</summary>
+    public Func<SeenRequest, CancellationToken, Task<HttpResponseMessage>> Update { get; set; } = (_, _) => Task.FromResult(Status(HttpStatusCode.NotFound));
 
     public IEnumerable<SeenRequest> To(string path) => Requests.Where(r => r.Path == path);
 
@@ -74,6 +78,10 @@ public sealed class FakeServer
             Uri uri = request.RequestUri!;
             var seen = new SeenRequest(request.Method, uri.AbsolutePath, uri.Query, body, gzipped, request.Version, request.VersionPolicy, number);
             server.Requests.Enqueue(seen);
+            if (uri.AbsolutePath.StartsWith("/agent/v1/packages/", StringComparison.Ordinal)
+                || (uri.AbsolutePath.StartsWith("/agent/v1/updates/", StringComparison.Ordinal) && uri.AbsolutePath.EndsWith("/package", StringComparison.Ordinal)))
+                return await server.Download(request, token);
+            if (uri.AbsolutePath.StartsWith("/agent/v1/updates/", StringComparison.Ordinal)) return await server.Update(seen, token);
             return uri.AbsolutePath switch
             {
                 "/agent/v1/heartbeat" => await server.Heartbeat(seen, token),

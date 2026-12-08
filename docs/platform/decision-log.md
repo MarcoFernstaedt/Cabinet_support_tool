@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D204](#d204-package-and-release-downloads-take-a-slot-and-resume-where-they-stopped-a-cabinet-refused-a-slot-waits-it-does-not-fail-2026-12-08) | 2026-12-08 | Package and release downloads take a slot and resume where they stopped; a cabinet refused a slot waits, it does not fail |
 | [D202](#d202-a-testing-guide-and-every-console-page-must-be-opened-by-a-browser-test-which-ci-proves-from-the-addresses-the-tests-open-2026-12-08) | 2026-12-08 | A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open |
 | [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
 | [D200](#d200-the-reference-is-written-from-the-code-operations-contracts-server-settings-and-console-routes-and-ci-fails-when-they-differ-2026-12-07) | 2026-12-07 | The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ |
@@ -206,6 +207,68 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D8](#d8-database-setup-waits-up-to-300-seconds-per-statement-pr-132) |  | Database setup waits up to 300 seconds per statement (PR #132) |
 | [D9](#d9-result-outbox-each-pending-result-gets-a-strictly-later-write-time-pr-132) |  | Result outbox: each pending result gets a strictly later write time (PR #132) |
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
+
+---
+
+## D204. Package and release downloads take a slot and resume where they stopped; a cabinet refused a slot waits, it does not fail (2026-12-08)
+
+**Decision.** Plan PR 16.
+- *Slots.* Each agent API process streams at most `AGENT_DOWNLOAD_SLOTS` package and release downloads at once (16 by default). A
+  cabinet asking past it is answered 503 with a `Retry-After` of 60 to 180 seconds, spread so the waiting cabinets do not return
+  together. The slot is taken before anything else is checked and given back when the response closes, finished, cut off or refused.
+- *Resume.* Each download carries an `ETag`: the package's own hash, or the release file's size and time. The agent keeps the part it
+  received with that tag, and asks for the rest with `Range: bytes=N-` and `If-Range`. The server honours only that one form, and only
+  with the file's current tag; anything else (several ranges, a suffix, an end, junk, a stale tag) gets the whole file, and a start
+  past the end gets 416. The agent accepts a 206 only if it starts where its part ends, runs to the end and stays under the cap;
+  otherwise it drops the part and starts again. A cut-off is asked for again from where it stopped, up to three attempts.
+- *Waiting, not failed.* The refusal records `download_wait_until` on the cabinet's offered target in a running rollout of that kind
+  (migration 0060).
+  - An upgrade's 30-minute outcome timeout counts from that time instead of the offer. The agent takes no new offer before it and
+    reports no failure.
+  - A package install refused a slot fails with a new failure code, `busy` (09, "Failure codes"). Its target goes back to pending,
+    "Waiting for a download slot.", and gets a new install once the wait is over. A canary refused a slot does not pause the rollout.
+  - The Upgrades screen shows such a cabinet as "Waiting for a download slot", with when it is tried again.
+
+**Why.** A rollout to thousands of cabinets would otherwise open a download for each at once. Streams of up to 500 MB then compete
+with the heartbeats and polls for the server's bandwidth and file handles. A cabinet on a poor link lost the whole download at
+each cut-off, and a cabinet turned away by load was counted as a failed install. That could pause a healthy rollout.
+
+**Considered.**
+- *Holding a cabinet's install command open while it waits for a slot.* Rejected: the network service has 29 minutes for an
+  install, 20 of which belong to the broker, so a wait of more than a few minutes would fail the command anyway. A new install once
+  the wait is over keeps each command short.
+- *One slot count for the whole host, shared through the database.* Rejected: a counter in the database costs a write per download
+  and per refusal. A count per process, like the other admission limits, costs nothing, and the host's total is the count times
+  `AGENT_API_WORKERS`.
+- *Keeping the wait in memory.* Rejected: the console reads the rollout from the database, and the agent API may run in several
+  processes.
+- *Resuming across an agent restart.* Not done: the broker re-creates the downloads folder when it starts, and the network service
+  sweeps parts left behind, so a restart starts the download again.
+
+**Costs.**
+- A refusal writes one row. It is keyed by the cabinet's index, and a refused cabinet asks again only after its wait.
+- A package target can wait through several refusals in a busy rollout; each new install is a new command and audit entry.
+- The new failure code is a contract change: an agent before this one never sends it, and the server treats its other failures as
+  before.
+
+**Proven.**
+- On the agent API with one slot: a second cabinet is answered 503, `download_busy`, with a wait between 60 and 180 seconds. The slot
+  comes back after a cut-off download, a finished one, a 416, and three not-found answers.
+- A resumed download is the rest of the same file, audited with where it started. A stale tag gets the whole file, and a start at
+  the end gets 416 with the size. Fourteen hostile `Range` and `If-Range` pairs, including a header injection and a 16-digit start,
+  each get the whole file.
+- On the agent: a download cut off part way is asked for from where it stopped and arrives whole. A file that changed in between is
+  fetched whole, never spliced. A busy answer keeps the part, and the next attempt resumes it. A kept part with a broken, weak or
+  injected tag is not resumed. A 206 that starts elsewhere, stops short or exceeds the cap is dropped and the file fetched again. A
+  416 or a refusal drops the part, and a file over the cap keeps nothing.
+- A package install refused a slot fails as `busy` and never reaches the broker. An upgrade refused one reports nothing, takes no
+  offer for the 120 seconds it was told, and asks again after them.
+- In a package rollout, a canary refused a slot shows waiting with its time, not the agent rollout's. Answered `busy`, it goes back to
+  pending without pausing the rollout. Nothing is sent during the wait, and a new install goes out once it is over. An upgrade
+  offered 45 minutes ago that waited 20 minutes ago is still open; one that waited 31 minutes ago times out.
+- The Upgrades screen's wording for a waiting cabinet, and that an outcome replaces it.
+- Contracts, the agent's core and contract tests, the console's tests, and the server suites for the agent API, upgrades and
+  packages, with the real agent, pass.
 
 ---
 
