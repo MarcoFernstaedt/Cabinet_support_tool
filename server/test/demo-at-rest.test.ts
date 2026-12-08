@@ -112,3 +112,33 @@ test("a test's conditions go onto the cabinets it names, and turning the demo of
   await disableDemo(db.app, admin);
   assert.equal((await rows("SELECT [key] FROM settings WHERE [key] LIKE 'demo.%' AND [key] <> 'demo.enabled'")).length, 0);
 });
+
+test("turning the demo off removes what the demo made and keeps real cabinets' checks and rules made before it", async () => {
+  await disableDemo(db.app, admin);
+  const [client, site, real] = [randomUUID(), randomUUID(), randomUUID()];
+  await db.app.query("INSERT INTO clients (id, name) VALUES ($1, 'Real Clinic')", [client]);
+  await db.app.query("INSERT INTO sites (id, client_id, name) VALUES ($1, $2, 'Real Site')", [site, client]);
+  await db.app.query("INSERT INTO cabinets (id, site_id, name, role, status) VALUES ($1, $2, 'Real Cabinet', 'standalone', 'active')", [real, site]);
+  const rule = (state: string, createdAt: string) => db.app.query<{ id: string }>(
+    "INSERT INTO symptom_rules (kind, state, [match], created_at) OUTPUT inserted.id VALUES ('suppress', $1, $2, $3)",
+    [state, JSON.stringify({ source: "WUDFHost" }), new Date(createdAt)]).then(r => r.rows[0]!.id);
+  const before = await rule("live", "2020-01-01T00:00:00Z");
+  await enableDemo(db.app, admin);
+  const during = await rule("live", new Date().toISOString());
+  const simulated = (await rows<{ id: string }>("SELECT TOP (2) id FROM cabinets WHERE demo_scenario IS NOT NULL ORDER BY name")).map(r => r.id);
+  const [mixed, demoOnly] = [randomUUID(), randomUUID()];
+  await db.app.query("INSERT INTO diagnosis_batches (id, created_by, label, total, cabinet_ids) VALUES ($1, $2, 'mixed', 3, $3), ($4, $2, 'demo', 2, $5)",
+    [mixed, admin, [simulated[0], real, simulated[1]], demoOnly, simulated]);
+  for (const k of [real, ...simulated])
+    await db.app.query("INSERT INTO diagnoses (id, cabinet_id, kind, run_by, state, batch_id) VALUES ($1, $2, 'network', $3, 'done', $4)", [randomUUID(), k, admin, mixed]);
+  await db.app.query("INSERT INTO diagnoses (id, cabinet_id, kind, run_by, state, batch_id) VALUES ($1, $2, 'network', $3, 'done', $4)", [randomUUID(), simulated[0], admin, demoOnly]);
+
+  await disableDemo(db.app, admin);
+  const batches = await rows<{ id: string; total: number; cabinet_ids: string[] }>("SELECT id, total, cabinet_ids FROM diagnosis_batches WHERE id IN ($1, $2)", [mixed, demoOnly]);
+  assert.deepEqual(batches.map(b => [b.id, b.total, b.cabinet_ids]), [[mixed, 1, [real]]]);
+  assert.deepEqual((await rows<{ cabinet_id: string }>("SELECT cabinet_id FROM diagnoses WHERE batch_id = $1", [mixed])).map(d => d.cabinet_id), [real]);
+  const states = await rows<{ id: string; state: string }>("SELECT id, state FROM symptom_rules WHERE id IN ($1, $2)", [before, during]);
+  assert.deepEqual(Object.fromEntries(states.map(r => [r.id, r.state])), { [before]: "live", [during]: "disabled" });
+  await db.app.query("DELETE FROM diagnoses WHERE cabinet_id = $1; DELETE FROM diagnosis_batches WHERE id = $2; DELETE FROM cabinets WHERE id = $1; DELETE FROM sites WHERE id = $3; DELETE FROM clients WHERE id = $4",
+    [real, mixed, site, client]);
+});

@@ -15,7 +15,7 @@ export function DemoMode() {
   const on = demo.data?.enabled ?? false;
   const body = ask === "reset" ? { enabled: true, reset: true } : { enabled: ask === "on" };
   const text = { on: "Add the simulated clients, sites and cabinets for all users.",
-    off: "Delete all simulated clients, sites and cabinets with their alerts and history. Real cabinets are unaffected.",
+    off: "Delete all simulated clients, sites and cabinets with their alerts and history, and switch off rules made for the demo's errors while it was on. Real cabinets keep their history and results.",
     reset: "Rebuild the simulated fleet as it was: an ordinary day. Real cabinets are unaffected." };
   return (
     <section className="panel" id="demo" aria-labelledby="demo-heading">

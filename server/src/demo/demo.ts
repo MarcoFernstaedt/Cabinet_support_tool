@@ -358,13 +358,21 @@ export async function disableDemo(pool: Pool, userId: string): Promise<number> {
     // Security alerts are never deleted (the app cannot); one about a simulated cabinet keeps its record without the link.
     // Upgrade rollouts never include simulated cabinets (rollouts.ts), so there are no rollout targets to remove.
     await c.query("UPDATE security_alerts SET cabinet_id = NULL WHERE cabinet_id IN (SELECT CAST(value AS uniqueidentifier) FROM OPENJSON($1))", [ids]);
-    // A rule mapped during the guided demo is switched off (rules and their history are never deleted), so the next run starts unmapped.
-    await c.query("UPDATE symptom_rules SET state = 'disabled', updated_at = SYSUTCDATETIME() WHERE built_in = 0 AND state IN ('live', 'proposed') AND JSON_VALUE([match], '$.source') IN (SELECT value FROM OPENJSON($1))", [DEMO_ERROR_SOURCES]);
+    // A rule mapped for a demo error source while the demo was on is switched off (rules and their history are never deleted), so the
+    // next run starts unmapped. Those sources are real Windows and app names, so a rule for them made before the demo stays as it is.
+    await c.query(`UPDATE symptom_rules SET state = 'disabled', updated_at = SYSUTCDATETIME() WHERE built_in = 0 AND state IN ('live', 'proposed')
+                     AND JSON_VALUE([match], '$.source') IN (SELECT value FROM OPENJSON($1))
+                     AND created_at >= (SELECT changed_at FROM settings WHERE [key] = $2)`, [DEMO_ERROR_SOURCES, SETTING]);
     await c.query("DELETE FROM known_fixes WHERE created_by IN (SELECT id FROM users WHERE username = $1)", [DEMO_MEMBER]);
     await c.query("DELETE FROM users WHERE username = $1", [DEMO_MEMBER]);
-    // Site and cabinet checks people ran (the walkthrough runs one on Dallas Uptown) point at the demo sites.
-    await c.query(`DELETE FROM diagnosis_batches WHERE site_id IN (SELECT s.id FROM sites s JOIN clients n ON n.id = s.client_id WHERE n.demo = 1)
-                  OR EXISTS (SELECT 1 FROM OPENJSON(diagnosis_batches.cabinet_ids) b JOIN OPENJSON($1) x ON x.value = b.value)`, [ids]);
+    // Network checks people ran (the walkthrough runs one on Dallas Uptown): one of only simulated cabinets goes; one that also covered
+    // real cabinets keeps them and their results, with the simulated ones taken out of its list.
+    const simulated = "SELECT 1 FROM OPENJSON($1) x WHERE x.value = b.value";
+    await c.query(`DELETE FROM diagnosis_batches WHERE NOT EXISTS (SELECT 1 FROM OPENJSON(diagnosis_batches.cabinet_ids) b WHERE NOT EXISTS (${simulated}))`, [ids]);
+    await c.query(`UPDATE diagnosis_batches
+                      SET cabinet_ids = (SELECT '[' + STRING_AGG('"' + b.value + '"', ',') + ']' FROM OPENJSON(diagnosis_batches.cabinet_ids) b WHERE NOT EXISTS (${simulated})),
+                          total = (SELECT count(*) FROM OPENJSON(diagnosis_batches.cabinet_ids) b WHERE NOT EXISTS (${simulated}))
+                    WHERE EXISTS (SELECT 1 FROM OPENJSON(diagnosis_batches.cabinet_ids) b WHERE EXISTS (${simulated}))`, [ids]);
     await c.query("DELETE FROM cabinets WHERE id IN (SELECT CAST(value AS uniqueidentifier) FROM OPENJSON($1))", [ids]);
     await c.query("DELETE FROM error_daily WHERE client_id IN (SELECT id FROM clients WHERE demo = 1); DELETE FROM issue_daily WHERE client_id IN (SELECT id FROM clients WHERE demo = 1)");
     await c.query("DELETE FROM sites WHERE client_id IN (SELECT id FROM clients WHERE demo = 1)");

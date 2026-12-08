@@ -34,7 +34,7 @@ Demo mode adds four made-up clients and 121 cabinets next to your real ones, so 
 
 The made-up cabinets use the same server code as a real agent. They send heartbeats and events, their alerts come from the real alerts engine, and every answer they give is checked against the same output schema. Fixes work: starting the failing scanner service closes its alert, setting the drawer address or the time zone back is read back from the cabinet, and setting the site's DNS servers changes what the next network check sees. The offline cabinet never answers, so its commands stay queued, like a real offline cabinet.
 
-Only an Admin can turn it on or off. Turning it off deletes every made-up client, site, cabinet, alert, event, command and the demo teammate. Real cabinets and their history are never touched, and the audit log keeps who did it.
+Only an Admin can turn it on or off. Turning it off deletes every made-up client, site, cabinet, alert, event, command and the demo teammate. A network check that covered only simulated cabinets goes; one that also covered real cabinets keeps them and their results. A rule made while the demo was on for one of the demo's error sources is switched off, not deleted; a rule made before it stays as it is. Real cabinets and their history are never touched, and the audit log keeps who did it.
 
 ### The fleet
 
@@ -83,7 +83,7 @@ reset.
    for approval.
 4. **Across the fleet.** Incidents (none on an ordinary day) and Fleet operations.
 5. **A real cabinet, last.** Install the agent on a Windows computer, approve it, run the live test, and read its network. Once a
-   real cabinet is enrolled, the walkthrough ends on its network page.
+   real cabinet is enrolled, even partway through, the walkthrough ends on its network page.
 
 The panel can be moved to the other side, and "Focus" turns off the dimming around the outlined control. Writes to simulated cabinets
 never count toward the hourly write limit.

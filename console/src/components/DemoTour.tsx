@@ -101,11 +101,12 @@ export function DemoTour() {
     window.addEventListener("demo-tour", on);
     return () => window.removeEventListener("demo-tour", on);
   }, [me.role, start]);
+  // Read again at every step: a cabinet enrolled during the walkthrough adds its last stop. That stop comes last, so no earlier step moves.
   useEffect(() => {
     if (place === null) return;
     api<{ stops: { id: string; path: string }[] }>("GET", "/api/demo/walkthrough")
-      .then(r => setStops(Object.fromEntries(r.stops.map(x => [x.id, x.path]))), () => setStops({}));
-  }, [place?.tour]); // eslint-disable-line react-hooks/exhaustive-deps
+      .then(r => setStops(Object.fromEntries(r.stops.map(x => [x.id, x.path]))), () => setStops(s => s ?? {}));
+  }, [place?.tour, place?.step]); // eslint-disable-line react-hooks/exhaustive-deps
   // Steps whose page is not on this server (no real cabinet yet, say) are left out.
   const steps = place && stops ? TOURS[place.tour]!.steps.filter(s => pathOf(s, stops) !== null) : [];
   const go = useCallback((n: number | null) => {

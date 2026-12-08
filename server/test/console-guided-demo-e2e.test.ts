@@ -136,11 +136,13 @@ test("the walkthrough from a fresh install: it turns the demo on, every step ope
     await confirmWithCode();
     await page.getByText(/Approved\. SUPPORT-LAPTOP will come online within a minute/).waitFor();
     await next(); await arrive("Live verification", /\/admin\/setup#live-check$/, '[data-tour="live-run"]');
-    // The live cabinet's stop is known once it is enrolled: the walkthrough read its stops when it started, so start it again to see it.
-    await panel.getByRole("button", { name: "Stop" }).click();
+    // Enrolled partway through, the live cabinet is the walkthrough's last stop without starting it again.
+    await next(); await arrive("A live cabinet's network", cabinet("network"), '[data-tour="diagnose"]');
+    assert.equal(await panel.getByRole("button", { name: "Next" }).count(), 0, "the live cabinet is the last step");
+    await panel.getByRole("button", { name: "Finish" }).click();
     assert.equal(await panel.count(), 0, "the walkthrough is over");
 
-    // Starting it again needs no reset, and now ends on the live cabinet.
+    // Starting it again needs no reset, and ends on the live cabinet too.
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Admin", exact: true }).click();
     await page.locator("ul.tiles").getByRole("link", { name: /Setup/ }).click();
     await page.getByLabel("Demo mode").getByRole("button", { name: "Start the walkthrough" }).click();

@@ -235,7 +235,10 @@ Windows update, a wrong time zone and a clock 7 minutes off, one site's DNS drif
   (so the drawer check raises it), and the failed firewall policy is the broker's own enforcement event. The low drives are raised by
   the demo, since the disk check leaves simulated cabinets out on purpose.
 - Turning demo mode off now also deletes the simulated cabinets' enforcement records, which blocked it once one existed, and the
-  per-cabinet settings the console left on them.
+  per-cabinet settings the console left on them. It removes only what the demo made: a network check of only simulated cabinets goes,
+  one that also covered real cabinets keeps them and their results, and a rule for a demo error source is switched off only if it was
+  made while the demo was on (the sources are real Windows and app names, so a rule made before is someone's own).
+- The walkthrough reads its stops again at every step, so a cabinet enrolled partway through is its last stop without a restart.
 
 **Why.** The demo is what people judge the platform by. At rest it showed 78 open major alerts and blue screens on 62 of 121
 cabinets, with dates and versions fixed in October: a disaster, not a support desk's Monday. The owner then asked for no stories at
@@ -265,9 +268,12 @@ break; the test below fails when it does.
   Procedure Room, the low drive on Charting, the errors on ICU Sync, the DNS drift at Dallas Uptown), and there are none with the demo
   off.
 - A test's conditions go onto the 80 Harbor cabinets it names; turning the demo off leaves no per-cabinet setting behind.
+- Turning the demo off deletes a network check of two simulated cabinets, keeps one of a real and two simulated cabinets with only the
+  real cabinet and its result, disables a rule for `WUDFHost` made while the demo was on and leaves one made before it live. The old
+  cleanup fails this test.
 - From a fresh install, the walkthrough turns the demo on with an authenticator code, opens every step's page and outlines its control
-  with Next never waiting, finds the lost drawer address when Check drawer is tried, ends on enrolling a cabinet, and started again
-  needs no confirmation and ends on the new cabinet's network page.
+  with Next never waiting, finds the lost drawer address when Check drawer is tried, goes on from enrolling a cabinet to its network
+  page without a restart, and started again needs no confirmation and ends there too.
 - The support workflows the guided demo used to drive still pass with the pages opened directly: the one-click firewall fix and the
   clean recheck, a saved and an approved fix, the scanner drops and USB ports, a start type change, an error mapped to an issue,
   enrollment, and a site with no baseline.
