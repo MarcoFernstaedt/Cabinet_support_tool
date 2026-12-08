@@ -22,8 +22,6 @@ import { Refused } from "../services/errors.js";
 import { storeEvents } from "../services/events.js";
 import { ingestAndEvaluate } from "../services/config-service.js";
 import { resolveOfflineFor } from "../services/alerts.js";
-import { evaluateTime } from "../services/time.js";
-import { evaluateDrift } from "../services/firewall-policy.js";
 import type { CommandNotifier } from "./notifier.js";
 import { createReadStream } from "node:fs";
 import { downloadablePath, type Download, type PackageStore } from "../services/packages.js";
@@ -681,13 +679,10 @@ export async function buildAgentApi(o: AgentApiOptions): Promise<FastifyInstance
       const cabinetId = request.cabinet!.id;
       const heartbeat = envelopes.heartbeat.parse(request.body);
       // One round trip records it (and its load sample) and reads the scanner, watched-services and approved-applications settings the answer carries.
-      const { wasOffline, firewallChanged, timeCheck, scannerIds, scannerUsed, watched, approved, approvedSigned, enforcementSigned } = await recordHeartbeat(o.pool, cabinetId, heartbeat);
+      // A change the firewall and time alerts depend on only marks the cabinet; the conditions job judges it (D206).
+      const { wasOffline, scannerIds, scannerUsed, watched, approved, approvedSigned, enforcementSigned } = await recordHeartbeat(o.pool, cabinetId, heartbeat);
       if (wasOffline) await resolveOfflineFor(o.pool, cabinetId);
       const capabilitiesWanted = await noteCapabilities(o.pool, cabinetId, heartbeat.agentVersion, heartbeat.capabilityDigest, heartbeat.capabilities);
-      // Compared with its firewall policy only when the profiles changed (or were first reported).
-      if (firewallChanged) await evaluateDrift(o.pool, { cabinetId });
-      // Compared with the site's time zone and the server's clock only when the zone changed or the clock is, or was, off.
-      if (timeCheck) await evaluateTime(o.pool, { cabinetId });
       // A running rollout that has reached this cabinet's batch offers it the release (or notes that it already runs it).
       const upgrade = (await anyRolloutRunning(o.pool)) ? await offerFor(o.pool, cabinetId, heartbeat.agentVersion) : null;
       // Server-directed pacing: under load a backlog of events is drained more slowly.

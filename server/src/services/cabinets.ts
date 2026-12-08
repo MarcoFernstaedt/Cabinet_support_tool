@@ -86,7 +86,7 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
     // No table variable: on SQL Server each one declared by an ad-hoc batch is created in tempdb, and at 10,000 cabinets those creations
     // queued on tempdb's metadata pages. The previous values are read into scalar variables under an update lock instead, in one short
     // transaction (TRY/CATCH, not XACT_ABORT, so nothing is left set on the pooled connection).
-    `DECLARE @found bit = 0, @hb datetime2(3), @fw nvarchar(max), @up bigint, @upat datetime2(3), @tz nvarchar(64), @skew float;
+    `DECLARE @found bit = 0, @hb datetime2(3), @fw nvarchar(max), @up bigint, @upat datetime2(3), @tz nvarchar(64), @skew float, @tol float;
      BEGIN TRY
        BEGIN TRANSACTION;
        SELECT @found = 1, @hb = last_heartbeat_at, @fw = firewall_profiles, @up = uptime_seconds, @upat = COALESCE(uptime_at, last_heartbeat_at),
@@ -94,9 +94,15 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
          FROM cabinets WITH (UPDLOCK, ROWLOCK) WHERE id = $1;
        IF @found = 1
        BEGIN
+         -- The tolerance at the cabinet's site (D109); $9, the built-in one, only if the cabinet's row is gone.
+         SET @tol = COALESCE((SELECT ${SITE_CLOCK_TOLERANCE_SQL} FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id WHERE k.id = $1), $9);
+         -- A change the firewall and time alerts are judged on marks the cabinet for the conditions job (D206); the heartbeat judges nothing.
          UPDATE cabinets SET last_heartbeat_at = SYSUTCDATETIME(), uptime_at = SYSUTCDATETIME(), agent_version = $2, uptime_seconds = $3, read_only = $4, clock_skew_seconds = CAST($5 AS float),
                 firewall_profiles = COALESCE(CAST($7 AS nvarchar(max)), firewall_profiles), time_zone_id = COALESCE(CAST($8 AS nvarchar(64)), time_zone_id),
-                architecture = COALESCE(CAST($14 AS nvarchar(16)), architecture), unsigned_upgrades = CAST($15 AS bit)
+                architecture = COALESCE(CAST($14 AS nvarchar(16)), architecture), unsigned_upgrades = CAST($15 AS bit),
+                conditions_due = CASE WHEN (CAST($7 AS nvarchar(max)) IS NOT NULL AND @fw IS DISTINCT FROM CAST($7 AS nvarchar(max)))
+                                        OR (CAST($8 AS nvarchar(64)) IS NOT NULL AND @tz IS DISTINCT FROM CAST($8 AS nvarchar(64)))
+                                        OR ABS(COALESCE(CAST($5 AS float), 0)) > @tol OR ABS(COALESCE(@skew, 0)) > @tol THEN 1 ELSE conditions_due END
           WHERE id = $1;
          IF CAST($10 AS int) IS NOT NULL
            INSERT INTO health_samples (cabinet_id, [at], cpu_percent, memory_used_percent, disk_free_percent)
@@ -121,10 +127,7 @@ export async function recordHeartbeat(db: Queryable, cabinetId: string, h: Heart
                     CAST(CASE WHEN CAST($7 AS nvarchar(max)) IS NOT NULL AND @fw IS DISTINCT FROM CAST($7 AS nvarchar(max)) THEN 1 ELSE 0 END AS bit) AS firewall_changed,
                     @up AS prev_uptime, @upat AS prev_at,
                     CAST(CASE WHEN (CAST($8 AS nvarchar(64)) IS NOT NULL AND @tz IS DISTINCT FROM CAST($8 AS nvarchar(64)))
-                           OR ABS(COALESCE(CAST($5 AS float), 0)) > tol.seconds OR ABS(COALESCE(@skew, 0)) > tol.seconds THEN 1 ELSE 0 END AS bit) AS time_check
-               -- The tolerance at the cabinet's site (D109); $9, the built-in one, only if the cabinet's row is gone.
-               FROM (SELECT COALESCE((SELECT ${SITE_CLOCK_TOLERANCE_SQL} FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id
-                                      WHERE k.id = $1), $9) AS seconds) tol
+                           OR ABS(COALESCE(CAST($5 AS float), 0)) > @tol OR ABS(COALESCE(@skew, 0)) > @tol THEN 1 ELSE 0 END AS bit) AS time_check
               WHERE @found = 1) r
        CROSS JOIN (
          SELECT k.scanner_hardware_ids AS ks, s.scanner_hardware_ids AS ss, c.scanner_hardware_ids AS cs,

@@ -40,6 +40,7 @@ import { runJobSteps, settleJobSteps } from "./services/job-runs.js";
 import { deliverDue, pruneDeliveries, scanAlerts } from "./services/notify.js";
 import { scheduleFleetRecovery } from "./services/fleet-jobs.js";
 import { startDueReapplies } from "./services/replacement-reapply.js";
+import { judgeDueConditions } from "./services/conditions-due.js";
 
 import cluster from "node:cluster";
 import { createHmac, randomBytes } from "node:crypto";
@@ -173,6 +174,11 @@ if (runsJobs) {
     [step("replacement re-apply", startDueReapplies(jobs, undefined, message => logError(message)))], logError));
   const reapplyJob = setInterval(() => { void reapply().catch(failed("replacement re-apply")); }, 15_000);
 
+  // The firewall and time alerts of the cabinets their heartbeats marked, a batch at a time (D206).
+  const conditions = leased(jobs, "jobs.conditions", 45_000, () => settleJobSteps(jobs, "conditions",
+    [step("firewall and time check", judgeDueConditions(jobs))], logError));
+  const conditionsJob = setInterval(() => { void conditions().catch(failed("firewall and time check")); }, 15_000);
+
   // Alert notifications (D195): new and closed alerts become webhook deliveries, sent with retries. Routes are sealed with the
   // console's key, so a server without the console has none to send.
   const notifySecrets = config.console ? new SecretBox(config.console.secretKey) : null;
@@ -189,7 +195,7 @@ if (runsJobs) {
   // Database size, free disk, backup age and CA expiry: one open operations alert per kind, shown in the console (no outbound notification).
   const stopOpsChecks = scheduleOpsChecks(jobs, message => logError(message), { caCertificatePem: key.certificatePem, production: config.agentSetup.production === true }, 600_000, lease("jobs.ops-checks", 1_500_000));
   const stopTrends = scheduleTroubleshootingJobs(jobs, message => logError(message), { at: config.maintenanceAt, runIf: lease("jobs.error-trends", 6 * 3_600_000) });
-  stopServices = () => { clearInterval(offlineJob); clearInterval(reapplyJob); clearInterval(notifyJob); stopFleetRecovery(); demo.stop(); stopDaily(); stopOpsChecks(); stopTrends(); };
+  stopServices = () => { clearInterval(offlineJob); clearInterval(reapplyJob); clearInterval(conditionsJob); clearInterval(notifyJob); stopFleetRecovery(); demo.stop(); stopDaily(); stopOpsChecks(); stopTrends(); };
 }
 
 // On shutdown every held poll is answered with a reconnectAfterMs spread over a minute, so the restart does not bring every

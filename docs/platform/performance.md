@@ -314,6 +314,7 @@ Each item was measured with SQL Server's own statistics (`sys.dm_exec_query_stat
 ### Still open
 
 - The tail at 8,000: heartbeat p95 3.4 s while the median is 0.1 s. Most likely the cabinets' first heartbeats (in an 8-minute run many are; every simulated cabinet also differs from the firewall policy, so each first heartbeat opens an alert, which a real fleet rarely does). A longer run on the real server shows whether it persists.
+  Confirmed and fixed in December 2026 (decision-log D206): with the firewall and time checks moved from the heartbeat to a job, a 6-minute steady run at 8,000 on SQL Server 2025 refused 1,104 requests instead of 3,322, and heartbeat p95 fell from 2.1 s to 1.1 s (steady phase on fiber: 0.66 s to 0.25 s).
 - An agent pauses all its loops when any request gets a 503, so a shed heartbeat also delays commands. Changing that is a protocol decision (spec 03 "Admission control").
 - The other scenarios (restart, regional outage with a 3-day backlog, no-ramp, failover during commands, event storm) passed at 300 cabinets and, as of this October run, had not been run at 8,000 or 10,000. They have since run at 10,000 on a shared machine ("10,000-cabinet scenario suite" below).
 

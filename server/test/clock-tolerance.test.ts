@@ -13,12 +13,13 @@ import { NotificationFeed } from "../src/db/notifications.js";
 import { transaction, type Pool } from "../src/db/db.js";
 import { cabinetFindings, type CabinetEvidence } from "../src/diagnose/cabinet-findings.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
+import { judgeDueConditions } from "../src/services/conditions-due.js";
 import { recordHeartbeat } from "../src/services/cabinets.js";
 import { approveEnrollment, createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { verified } from "../src/services/fleet-jobs.js";
 import { ISSUE } from "../src/services/rules.js";
 import { upsertSetting } from "../src/services/settings.js";
-import { cabinetTime, evaluateTime, setClockTolerance } from "../src/services/time.js";
+import { cabinetTime, setClockTolerance } from "../src/services/time.js";
 import { ConsoleHarness, ORIGIN, type Account } from "./console-harness.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 import { csrFor, ecKey, tempDir } from "./helpers.js";
@@ -57,11 +58,12 @@ async function place() {
   const r = await approveEnrollment(db.app, key, await pending(), { clientName: `Clock ${tag}`, siteName: "North", cabinetName: "ICU 1", role: "standalone" }, ada.id);
   return { cabinet: r.cabinetId, site: r.siteId, client: (await db.app.query<{ c: string }>("SELECT client_id AS c FROM sites WHERE id = $1", [r.siteId])).rows[0]!.c };
 }
-/** A heartbeat as the agent server takes it: recorded, then the time check it asks for (agent-api/server.ts). Returns whether it asked. */
+/** A heartbeat as the agent server takes it, then the conditions job that judges what it marked (D206). Returns whether it marked the cabinet. */
 async function beat(cabinetId: string, clockSkewSeconds: number): Promise<boolean> {
-  const r = await recordHeartbeat(db.app, cabinetId, { agentVersion: "0.3.1", uptimeSeconds: 100, readOnlyMode: false, clockSkewSeconds } as never);
-  if (r.timeCheck) await evaluateTime(db.app, { cabinetId });
-  return r.timeCheck;
+  await recordHeartbeat(db.app, cabinetId, { agentVersion: "0.3.1", uptimeSeconds: 100, readOnlyMode: false, clockSkewSeconds } as never);
+  const marked = (await db.app.query<{ d: boolean }>("SELECT conditions_due AS d FROM cabinets WHERE id = $1", [cabinetId])).rows[0]!.d;
+  await judgeDueConditions(db.app);
+  return !!marked;
 }
 const clockAlerts = async (cabinetId: string) => Number((await db.app.query<{ n: number }>(
   "SELECT COUNT(*) AS n FROM alerts WHERE cabinet_id = $1 AND issue_type_id = $2 AND state <> 'resolved'", [cabinetId, ISSUE.clock])).rows[0]!.n);
