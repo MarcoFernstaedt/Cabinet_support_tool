@@ -213,7 +213,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
   into 05; `services.list`, `processes.list`, `service.control`, `system.restart` and the service watcher into 04; the visual design
   and authenticator setup into 06; the confirmation levels into 02 control 8. 18's designs, the repository layout and the standing test
   list are sections of 01. What those files still listed as to build is the plan's, not the specs'.
-- *Questions.* 09 keeps the 46 sections with anything still open; the 48 the owner has answered move, as written, to the new
+- *Questions.* 09 keeps the 50 sections with anything still open; the 45 the owner has answered move, as written, to the new
   `10-decided-questions.md`, since code and specs cite them by heading.
 - *Corrected while moving*: control 10 and 01's scope said the firewall policy was the only bulk write; fleet jobs, rollouts and action
   runs are built, so both now name the fixed set. The visual design takes its colours from `console/src/styles.css`, which has a light

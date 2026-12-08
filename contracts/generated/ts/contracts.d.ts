@@ -3524,7 +3524,7 @@ export interface CapabilityRegistry {
      */
     moduleVersion?: number;
     /**
-     * The engine phase that builds it (docs/spec/01-architecture.md "The diagnostic engine foundation" maps these onto the roadmap's phases).
+     * The engine phase that builds it (docs/spec/01-architecture.md "The diagnostic engine foundation" lists the phases).
      */
     phase: number;
     title: string;

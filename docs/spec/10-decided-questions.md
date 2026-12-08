@@ -3,6 +3,10 @@
 Questions first raised in [09-open-decisions.md](09-open-decisions.md) that the owner has answered, kept as they were
 written. Code and specs cite them by heading. Newer decisions are in the [decision log](../platform/decision-log.md).
 
+Every section here is answered. Because each is kept as written, two still carry a line from before the answer: "Signing key location"
+says the provider question is open, which its 2026-11-23 decision above it settled (offline keys), and "Operations telemetry and
+alerts" leaves the compose kit's database grants to the owner. Sections with questions still open are in 09.
+
 ## Signing key location (needed by milestone 7, decide early)
 
 Cloud KMS with hardware backing, or an offline key. Default: cloud KMS. Also decides where the agent certificate issuing key lives, needed by milestone 2.
@@ -63,7 +67,8 @@ On one 4-core development machine shared by the server, the database and the loa
 
 ## Milestones 8 to 12 (decided, October 2026)
 
-Asked of and answered by the product owner; specified in 12-milestones-8-to-12.md.
+Asked of and answered by the product owner; specified then in 12-milestones-8-to-12.md, since retired ([D198](../platform/decision-log.md#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07)). What was
+built is in the component specs, [04](04-agent-spec.md) to [06](06-console-spec.md).
 
 - **Firewall default.** Each client has a firewall policy, all three profiles off by default, because that fixes most satellite-to-sync connection problems. Drift is shown and raises a minor alert; a person applies the policy with one click. The platform never applies it on its own (the product owner chose this over automatic enforcement).
 - **Who may change the firewall.** Tier 1 and Tier 2, including no time limit. Allow-all inbound rules are no longer Admin only, since the same people may turn the firewall off.
@@ -74,7 +79,8 @@ Asked of and answered by the product owner; specified in 12-milestones-8-to-12.m
 
 ## Before milestone 11 (decided, October 2026)
 
-Asked of and answered by the product owner; specified in 12-milestones-8-to-12.md under "Milestone 11 additions" and "Console redesign".
+Asked of and answered by the product owner; specified then in 12-milestones-8-to-12.md under "Milestone 11 additions" and "Console
+redesign", since retired ([D198](../platform/decision-log.md#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07)). The console redesign is [06, "Visual design"](06-console-spec.md#visual-design).
 
 - **Installing Windows updates.** Tier 1, Tier 2 and Admin, with one click; the confirmation says updates can take a long time. Security and quality updates only: never Windows version upgrades, and never drivers from Windows Update (drivers come from the software library). Updates come from Microsoft or the client's WSUS through the Windows Update Agent, never from the platform.
 - **Restart after updates.** Never automatic. The cabinet shows "restart pending" and a person restarts it now or schedules it.
@@ -84,36 +90,6 @@ Asked of and answered by the product owner; specified in 12-milestones-8-to-12.m
 - **Cable or switch-port faults.** No packet capture. The diagnosis shows a physical-layer finding when the evidence supports it (no link, a gigabit port linking at 100 Mbps or less, rising receive errors, link up/down events), each paired with what to do. Every finding comes with its fix.
 - **Accounts.** Admin can do everything Tier 2 can, plus enrolment and user management (already so). A new account and an Admin password reset both force a new password at the next sign-in (already so; kept under test).
 - **Console redesign.** The product owner's brand: Midnight Navy and Electric Cyan, a dark interface, with status colours green, amber, red and blue, always with a text label. Tokens are centralised; existing workflows and security controls are kept.
-
-## Emergency offline access (milestone 14)
-
-Design: [14-emergency-access.md](14-emergency-access.md). To decide before it is built:
-
-1. **How the credential reaches the customer.** A signed credential is about 125 characters (about 25 groups of 5), too long to read aloud comfortably. Options: the technician texts or emails it and the customer types or pastes it (proposed), read aloud in checked groups, or a file on a USB stick. A shorter code would need a shared secret instead of a signature, which the requirement rules out.
-2. **Who may grant each level.** Proposed: Level 1 and 2 by Tier 1 and up, Level 3 by Tier 2 and up; each with an authenticator code.
-3. **Time limits.** Proposed: a challenge lasts 30 minutes; a session up to 60 minutes (Level 1 and 2) or 30 (Level 3).
-4. **When a cabinet counts as offline.** Proposed: no contact with the server for 5 minutes.
-5. **Reconnection.** Proposed: reconnecting ends the emergency session; support carries on from the central console.
-6. **The signing key.** A dedicated key on the server: held in a cloud key service (proposed) or in a file on the VPS outside the repository.
-7. **New operations for Level 3.** Renewing a DHCP lease is now in the catalog (`network.renewLease`); restarting an approved application is not, and adding it needs a signed agent upgrade. Approve or leave out.
-8. **Notifications.** Today Admins see security alerts in the console. Email or text notifications are not built; say whether they are needed.
-
-## Rolling back Windows
-
-- Added `updates.uninstall` (roll back one installed update by KB number, never restarts). It does not roll back a whole Windows version (the "Go back to the previous version" feature) or use System Restore points: those are larger, harder to undo and need a decision on which cabinets may use them. Open: do you want either, and who may run them?
-- `wusa.exe` is now on the list of programs the broker may start (`pnputil`, `msiexec`, `netsh`, `tzutil`, `w32tm`, `wusa`).
-
-## Agent communication cadence (October 2026)
-
-The owner asked for the cheapest communication that still delivers commands within seconds and detects offline cabinets within about 5 minutes. Protocol 1.1 (03-protocol.md) keeps the 25-second long poll as presence and NAT keepalive, moves the heartbeat to every 5 minutes by default (server-directed), and adds leased delivery, durable results, admission control and paced catch-up. Still open:
-
-- **Outbound proxies.** Some clinics may require one. Proposal: an explicit proxy setting in the agent's configuration (HTTP CONNECT only, no automatic discovery), with mutual TLS end to end through the tunnel. Not built until a clinic needs it.
-- **A cabinet clock that is far off** (a dead CMOS battery) fails certificate validation, so the agent can never report it. Proposal: tolerate a not-yet-valid or expired server certificate only to send a time report, never commands. A security decision; not built.
-- **Certificates of cabinets switched off for over 60 days** expire and need a new bootstrap token. The server now raises an alert a week before an unrenewed certificate expires.
-- **The poll's `ack` query string has no contract schema yet.** The server checks it strictly in code (only `ack`, at most 50 GUIDs, comma-separated, anything else 400). Proposal: add `envelopes/commands-request.schema.json` to the contracts so the agent and server share it.
-- **Pacing is set in the settings table only** (`agents.heartbeatSeconds` 60–900, default 300; `agents.pollSeconds` 15–110, default 25; `agents.eventsPaceMs` 0–60000, default 2000). The console's settings contract has no fields for them yet. Under load the server raises the events pace (×4, at least 10 s).
-- **A re-offered command answered "replayed"** by an agent without a stored result is taken as the acknowledgement, not the outcome; the command then expires as unanswered unless the real result arrives.
-- **A command acknowledged but not yet stored** is lost if the agent process crashes in between (it is not offered again because it was acknowledged); it expires on the server and the console shows it as expired. Proposal if this matters in practice: acknowledge only once the command is in the agent's durable queue.
 
 ## Operations telemetry and alerts (October 2026)
 
@@ -127,7 +103,7 @@ Decided by the owner: no email features of any kind. The platform counts its own
 
 ## Approved applications: who approves, and what an empty list means (October 2026)
 
-The control half of milestone 10 (`docs/spec/13-roadmap.md`: `process.end` and `app.restart` "with a per-client allowlist") needs a list of exact programs per scope. `contracts/schemas/console/approved-apps.schema.json`, migration `0006_approved_apps.sql` and `server/src/services/approved-apps.ts` build it as a scope setting beside the watched services: one JSON column per level, the fleet default as one settings row, the most specific level with a list winning whole.
+The control half of milestone 10 (the roadmap, since retired by [D198](../platform/decision-log.md#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07): `process.end` and `app.restart` "with a per-client allowlist") needs a list of exact programs per scope. `contracts/schemas/console/approved-apps.schema.json`, migration `0006_approved_apps.sql` and `server/src/services/approved-apps.ts` build it as a scope setting beside the watched services: one JSON column per level, the fleet default as one settings row, the most specific level with a list winning whole.
 
 - **Server administrators only**, not Tier 2 and up, although the spec's milestone 10 wording is "an admin". Everywhere else, changing a client's, site's or cabinet's own list is a Tier 2 action with a confirmation click; the fleet default is Admin only. A program the platform may start, stop or restart is an owner's decision, and the list is the thing a lost Tier 2 session would most want to widen. Say if a Tier 2 account should be able to propose a list that an Admin approves.
 - **An empty list is a level of its own**: it approves nothing at that level and still wins over the level above. `entries null` instead removes the level's list, so the level above applies. The spec does not distinguish the two, and the console's editor needs to show them differently.
@@ -227,7 +203,7 @@ Choices made in building it (confirm or change):
 
 ## Sync cabinets in bulk jobs (2026-10-28)
 
-The owner's decision (13-roadmap.md "Fleet operations", "Sync cabinets last"): sync cabinets go last, after every satellite in the job checked out; if a satellite failed, the sync cabinets are skipped with the reason.
+The owner's decision ([05, "Fleet operations"](05-server-spec.md#fleet-operations), "Sync cabinets last"): sync cabinets go last, after every satellite in the job checked out; if a satellite failed, the sync cabinets are skipped with the reason.
 
 Choices made in building it (confirm or change):
 - **Every job operation**, not only network and firewall ones: the rule is simple to state and costs only order (a time-zone job runs its sync cabinets last too).
@@ -237,7 +213,7 @@ Choices made in building it (confirm or change):
 ## Sync cabinets: bulk firewall apply and the change warning (2026-10-28)
 
 The owner's decisions (module 37):
-- **The client/site bulk firewall apply stays as it is:** a firewall change applies to all cabinets, sync cabinets included, together. Only fleet jobs order sync cabinets last (13-roadmap.md "Sync cabinets last").
+- **The client/site bulk firewall apply stays as it is:** a firewall change applies to all cabinets, sync cabinets included, together. Only fleet jobs order sync cabinets last ([05, "Fleet operations"](05-server-spec.md#fleet-operations), "Sync cabinets last").
 - **The extra confirmation is a warning, not another step:** every change confirmed on a sync cabinet's page names its satellites (the first ten by name, then "and N more"). Built in the two confirmation dialogs, so every change on that page carries it.
 
 Noted (the owner's words): when cabinets are off, the client must turn the sync cabinet on first, so the satellites can connect. Closed on 2026-10-29: restarts never become job operations ("No bulk restarts" above), so there is no restart order for the platform to keep; a person restarting cabinets one at a time keeps this order.
@@ -245,7 +221,7 @@ Noted (the owner's words): when cabinets are off, the client must turn the sync 
 
 ## Diagnostic modules and clients (2026-10-29)
 
-The execution plan (docs/spec/18-built-designs.md §2, item 1) listed clients among a module's applicability fields. The module contract as built (`contracts/schemas/diagnostics/module.schema.json`) leaves them out: modules live in the repository, where client IDs do not belong, and decision 5 there (one organization, no per-client split) points the same way. Applicability narrows by role, architecture, Windows build, manufacturer and whether a scanner is required.
+The execution plan (18-built-designs.md §2, item 1, now [01, "The diagnostic engine foundation"](01-architecture.md#the-diagnostic-engine-foundation)) listed clients among a module's applicability fields. The module contract as built (`contracts/schemas/diagnostics/module.schema.json`) leaves them out: modules live in the repository, where client IDs do not belong, and decision 5 there (one organization, no per-client split) points the same way. Applicability narrows by role, architecture, Windows build, manufacturer and whether a scanner is required.
 
 Answered by the owner (2026-10-29): no. Every module applies to every client's cabinets, narrowed only by the module's own applicability. Nothing per client is built.
 

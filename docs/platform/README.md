@@ -35,7 +35,7 @@ how it is run, what was decided, and what is left.
 Finished plans, reports and research were removed on 2026-11-25 (decision-log D150); git history keeps them. Their designs
 that code still cites are in [architecture](../spec/01-architecture.md), from "The second Windows architecture (32-bit)" on.
 Three applied migrations (`0007_architecture.sql`, `0008_release_architecture.sql`, `0017_incidents.sql`) still name them in a
-comment, and some name `docs/spec/18-built-designs.md` §1 or §2. A migration's text is checksummed when it is applied, so it is
+comment, and some name `18-built-designs.md` §1 or §2 in `docs/spec`, a file retired since (D198). A migration's text is checksummed when it is applied, so it is
 never edited: read those as the architecture sections "The second Windows architecture (32-bit)" and "The diagnostic engine
 foundation".
 

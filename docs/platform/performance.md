@@ -21,11 +21,11 @@ At 8,000 cabinets that is about 133 heartbeats a second and 320 polls a second, 
 
 When a person runs a diagnostic in the console:
 1. The server queues the command.
-2. A database trigger announces it (`NOTIFY`), and the one listening connection wakes that cabinet's held poll.
+2. A database trigger writes a row naming the cabinet to the `notifications` table. Each server process reads that table every 100 ms and wakes the cabinet's held poll.
 3. The poll takes the command in one statement and answers at once.
 4. The agent validates and runs it, then posts the result. The console gets the result over its live stream.
 
-So delivery does not wait for the next poll. A poll that has been held for 20 seconds returns within milliseconds of the command being queued. If the announcement listener loses its connection, held polls fall back to checking the database every 5 seconds until it is back, so a command is never stuck for a whole poll.
+So delivery does not wait for the next poll. A poll that has been held for 20 seconds returns within milliseconds of the command being queued. If reading the `notifications` table fails three times in a row, held polls fall back to checking the database every 5 seconds until it works again, so a command is never stuck for a whole poll.
 
 How long the operation itself takes on the cabinet depends on the operation: a `system.info` takes well under a second, and an event-log query depends on the log's size. The table below measures only the platform's part, from issue to the cabinet holding the command.
 
