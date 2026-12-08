@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mssql:
-        image: mcr.microsoft.com/mssql/server:2022-CU27-GDR1-ubuntu-22.04@sha256:cf8f0ab2ebe61feec2eed2629061a07d247f791c2a8ddda74a4ac9f06a291718
+        image: mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04@sha256:ee45df93117986941f5e47e1b074897b115c62d6733f2f0b24b1d51259a77723
         env:
           ACCEPT_EULA: 'Y'
           MSSQL_PID: Developer

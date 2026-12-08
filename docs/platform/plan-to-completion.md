@@ -714,8 +714,8 @@ so the server never offers an operation the fleet's minimum version rejects.
   restart recovery and concurrent rollout traffic, with the load generator on a separate machine, since the last
   measured run ended with as few as 9,885 online and 60–170 s p95 command delivery across link types, and its
   restart result (median 22 s, p95 136 s) is recorded as unconfirmed. **Data headroom is part of this**: the
-  database runs on SQL Server Express with a 10 GB ceiling and the recorded first-year figure is about 9.2 GB at
-  10,000 cabinets, so every new table's growth is budgeted at the point it is introduced and the threshold at which
+  database runs on SQL Server 2025 Express with a 50 GB ceiling (D203) and the recorded first-year figure is about
+  9.2 GB at 10,000 cabinets, with the audit log adding about 1.7 GB a year, so every new table's growth is budgeted at the point it is introduced and the threshold at which
   the documented mitigation triggers is stated.
 - **a restore drill and an incident-response rehearsal, recorded**, not just a first backup run — the security
   brief's beta gate asks for a tested restore.
@@ -822,7 +822,7 @@ and which diffs as text, so no new dependency. From here on, every PR updates th
 ### S. Scale and operations (8)
 15. **SQL Server 2025** (the owner's decision): the image, CI, the compatibility level, a migration check, and the size guard reading
     the new limit. It starts by confirming the 50 GB limit on Microsoft's own page; if that fails, the platform stays on 2022 and the
-    retention budget (PR 82) is held to 10 GB instead.
+    retention budget (PR 82) is held to 10 GB instead. (Confirmed on 2026-12-08: 50 GB on Microsoft's page, so the platform moves, D203.)
 16. **Resumable downloads with server download slots**, so a fleet rollout never starves the heartbeats. A cabinet refused a slot is
     told when to come back, and the rollout view shows it as waiting, not failed. (D204: 16 slots per agent API process by default,
     `AGENT_DOWNLOAD_SLOTS`; a package install refused one reports the new failure code `busy` and is sent again after the wait.)
@@ -981,8 +981,7 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
 ### 13. Into the field (3)
 93. Bulk enrollment approval by site import.
 94. The capacity re-run at 10,000 cabinets, with the new features and the load generator on a separate machine, against stated
-    thresholds and the data budget for the SQL Server Express version deployed (2025 at 50 GB, or 2022 at 10 GB
-    if PR 15 stays on 2022).
+    thresholds and the data budget for SQL Server 2025 Express (50 GB).
 95. Recorded restore drill, incident rehearsal and the hardware write-safety proof. Needs the owner's sync and satellite pair and a
     canary site.
 
@@ -1000,7 +999,7 @@ Built before the features that need it, so sections 1 to 13 use it rather than b
    no extra step (PR 45). A replacement cabinet inherits its predecessor's name and configuration (PR 3).
 3. **Disk:** threshold alerts only, no per-drive trend (PR 1). The unused storage-health read path is retired (PR 5).
 4. **Retention:** command rows are pruned after 365 days; the audit log keeps the record (PR 82).
-5. **Database:** move to SQL Server 2025 Express (PR 15), once its 50 GB limit is confirmed on Microsoft's own page.
+5. **Database:** move to SQL Server 2025 Express (PR 15). Its 50 GB limit was confirmed on Microsoft's own page on 2026-12-08 (D203).
 6. **Recovery point:** the FULL recovery model with log backups every 15 minutes, provided the baseline's steady and restart
    scenarios, run again at 10,000 cabinets with log backups on, show no measurable effect on heartbeat and command latency; a longer
    interval otherwise (PR 21, after the baseline in PR 20).
@@ -1027,7 +1026,7 @@ it is fixed:
 | Finding | Where |
 |---|---|
 | The steady run at 10,000 cabinets in October (performance.md, "SQL Server, Protocol 1.1") missed its own thresholds: command delivery p95 of 60 to 90 s on fiber, 80 to 120 s on DSL and 90 to 170 s on 4G, against 3 s on fiber and DSL and 10 s on 4G, and shedding that continued after the ramp. The other scenarios ran at 10,000 too, but on a shared 4-core machine with the load generator on it, not on the small-server profile. Failover passed there; the other four missed their latency targets (performance.md, "10,000-cabinet scenario suite"). | PRs 18 and 20 |
-| SQL Server 2022 Express caps a database at 10 GB, against a recorded first-year estimate of 9.2 GB at 10,000 cabinets. | PRs 15 and 82 |
+| SQL Server 2022 Express caps a database at 10 GB, against a recorded first-year estimate of 9.2 GB at 10,000 cabinets. (Resolved by PR 15: 2025 Express holds 50 GB, D203.) | PRs 15 and 82 |
 | Package and agent downloads have no resume and no limit on how many run at once, so a fleet rollout can starve heartbeats. | PR 16 |
 | A shed request pauses every loop on the agent, the heartbeat included (#297). | PR 17 |
 | One nightly backup in the SIMPLE recovery model allows up to a day of lost data. | PR 21 |
@@ -1204,8 +1203,8 @@ The revision folds in two independent adversarial review passes, each checked ag
     unsupported targets.
 24. Order: capability reporting and the preflight first; Actions after the batch engine; section 11's mechanical
     parts as separate quiet-time PRs; unused columns last.
-25. Capacity: stated thresholds, an isolated generator, and a data budget per new table against the Express 10 GB
-    ceiling; a recorded restore drill and incident rehearsal as beta gates.
+25. Capacity: stated thresholds, an isolated generator, and a data budget per new table against the Express 50 GB
+    ceiling (SQL Server 2025, D203); a recorded restore drill and incident rehearsal as beta gates.
 
 **Refuted and dropped** (claims the review made that the code does not support): the allowlist needs the new
 programs added (both `w32tm.exe` and `wusa.exe` are already allowed); SMART's removal has no version-skew story

@@ -65,6 +65,6 @@ test("CI tests against the same SQL Server image the deployment runs", () => {
   const image = (file: string) => lines(file).map(l => l.match(/image:\s*(mcr\.microsoft\.com\/mssql\/server\S+)/)?.[1]).find(Boolean);
   const deployed = image("deploy/compose.yaml");
   assert.ok(deployed && /@sha256:[0-9a-f]{64}$/.test(deployed), "pinned by digest");
-  assert.ok(!/:2022-latest@/.test(deployed!), "a versioned tag, so updates are visible");
+  assert.match(deployed!, /:20\d\d-CU\d+-[a-z0-9.-]+@sha256:/, "a versioned tag, so updates are visible");
   assert.equal(image(".github/workflows/platform-contracts.yml"), deployed);
 });

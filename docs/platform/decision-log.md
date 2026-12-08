@@ -9,6 +9,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | | Date | Decision |
 |---|---|---|
 | [D204](#d204-package-and-release-downloads-take-a-slot-and-resume-where-they-stopped-a-cabinet-refused-a-slot-waits-it-does-not-fail-2026-12-08) | 2026-12-08 | Package and release downloads take a slot and resume where they stopped; a cabinet refused a slot waits, it does not fail |
+| [D203](#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08) | 2026-12-08 | The platform moves to SQL Server 2025: Express holds 50 GB, the server refuses an older version, and databases run at compatibility level 170 |
 | [D202](#d202-a-testing-guide-and-every-console-page-must-be-opened-by-a-browser-test-which-ci-proves-from-the-addresses-the-tests-open-2026-12-08) | 2026-12-08 | A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open |
 | [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
 | [D200](#d200-the-reference-is-written-from-the-code-operations-contracts-server-settings-and-console-routes-and-ci-fails-when-they-differ-2026-12-07) | 2026-12-07 | The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ |
@@ -269,6 +270,73 @@ each cut-off, and a cabinet turned away by load was counted as a failed install.
 - The Upgrades screen's wording for a waiting cabinet, and that an outcome replaces it.
 - Contracts, the agent's core and contract tests, the console's tests, and the server suites for the agent API, upgrades and
   packages, with the real agent, pass.
+
+---
+
+## D203. The platform moves to SQL Server 2025: Express holds 50 GB, the server refuses an older version, and databases run at compatibility level 170 (2026-12-08)
+
+**Decision.** Plan PR 15, the owner's decision of 2026-12-07, made on the condition that Microsoft's own page confirms the 50 GB
+limit. It does: "Editions and supported features of SQL Server 2025" (learn.microsoft.com, updated 2025-11-19) gives Express a
+maximum relational database size of 50 GB, compute of the lesser of 1 socket or 4 cores, and 1,410 MB of buffer pool.
+- *The image.* CI and the compose kit run `mssql/server:2025-CU11-ubuntu-22.04` (17.0.5065.9, built 2026-11-05), pinned by its
+  digest. Same Ubuntu 22.04 base as the 2022 image it replaces.
+- *The version check.* `migrate` reads the server's major version first and refuses anything below 17 with a sentence that says so,
+  before it touches the database. The deploy kit's `database-setup.mjs create` makes the same check before it creates the database,
+  so a new install on an old server stops with nothing created.
+- *The compatibility level.* `migrate` raises a database below 170 to 170. A database restored from an older server keeps the level it
+  had (160 for one created on 2022) until raised; without this, the query optimizer of 2022 would keep running on the new engine and the plans measured in CI would not be
+  the ones in production.
+- *The size guard.* `editionLimitBytes` reads the major version with the edition: Express is 50 GB from version 17 and 10 GB before
+  it; a version it cannot read keeps the smaller limit. The System health alert at 70% and 85% therefore fires at about 35 and 42.5 GB (the percentage is rounded to one decimal
+  before it is compared).
+- *The Windows CI job.* Its server steps run on a SQL Server 2025 Express it installs from Microsoft's own download (the Express link
+  on Microsoft's SQL Server downloads page), in place of the Chocolatey package of 2022 Express. Each file it runs (the bootstrapper,
+  the media package and its setup) is run only if Windows accepts its Authenticode signature and the signer is Microsoft
+  Corporation exactly (the subject's one organization, not a substring), and its SHA-256 is printed; paths are quoted, Setup's
+  3010 (restart wanted) counts as installed, and the script then refuses an instance older than 17. That is the signature half of
+  D2; pinning the hashes is what remains (09, "Checking the CI SQL Server Express installer").
+- *The upgrade.* operations.md "Upgrading SQL Server to 2025" gives the steps and the way back (the 2022 revision and the backup taken
+  before, on a fresh volume, the upgraded one kept aside, and the restored database's user pointed at the new login), and the
+  update step in deploy/README.md warns before it. The restore steps there keep the restore's exit status through the clean-up, so
+  a failed restore leaves the server stopped.
+- Docs that named SQL Server 2022 or the 10 GB limit as current now say 2025 and 50 GB; measurements taken on 2022 keep saying so.
+
+**Why.** At 10,000 cabinets the first year was estimated at about 9.2 GB against Express's old 10 GB, which made a paid edition or
+aggressive retention the next step. 50 GB removes that pressure for years at no licence cost.
+
+**Considered.**
+- *Keep accepting SQL Server 2022.* Rejected: the size guard, the compatibility level and CI would each have two cases, and
+  nothing runs 2022 in production yet.
+- *The `2025-latest` tag.* Rejected: it moves, and today it is the Ubuntu 24.04 image, a base change the CU pin does not make.
+- *Setting the compatibility level in the deploy kit's database setup.* Not done: a database restored or brought over another way
+  would skip it; `migrate` runs on every install and upgrade.
+
+**Costs.** An install on SQL Server 2022 must upgrade SQL Server before it can update the platform. In the compose kit that is the
+new image starting on the old volume, which upgrades the databases in place; a 2022 server cannot open them afterwards, so the backup
+before it is the way back. The retention budget (PR 82) is sized against 50 GB.
+
+**Proven.**
+- The limits quoted above, read from Microsoft's page on 2026-12-08.
+- On SQL Server 2025 CU11: the database tests (db, operations, migration immutability and the sync-cabinets migration, 37) pass; a
+  test database comes out of the migrations at level 170, and one set back to 160 is raised to 170 by `migrate` with nothing else
+  applied.
+- `serverVersionProblem` accepts 17 and 18 and refuses 16, 15, 0, a negative, a fraction, an unreadable (null) and a NaN version,
+  naming the version it read.
+- The size guard: Express at 17 and 18 is 50 GB, at 16 or an unreadable version 10 GB; Enterprise Developer and Standard have none.
+- On SQL Server 2022, `migrate` refuses with the upgrade's name and creates no table; `database-setup.mjs create` refuses with
+  "Nothing was created" and no database appears, and on 2025 it creates the database.
+- `migrate` against a connection that reports version 16 rejects after one statement, the version query. With the check taken out
+  of the built `migrate`, that test fails.
+- The way back, on SQL Server 2022: a platform database and its login made by the previous revision, backed up; the database and
+  login dropped and made again, as on an empty volume; the backup restored. The app login then cannot open the database ("Login
+  failed"); after `ALTER USER [cabinet_app_login] WITH LOGIN = [cabinet_app_login]` it signs in. The compose walk-through itself
+  was not run.
+- The organization check reads "O=Microsoft Corporation Services" as that, which fails the exact comparison, and "O=Microsoft
+  Corporation" as itself. The hosted Windows job installed 2025 Express from the download and `migrate` accepted the instance.
+- The supply-chain test requires a versioned CU tag before the digest: `2025-latest@sha256:...` and `2022-latest@sha256:...` fail it,
+  the pinned `2025-CU11-ubuntu-22.04@sha256:...` passes.
+- The whole server suite on SQL Server 2025 CU11: 1,333 tests, none failing, the ten that need the agent run against the real agent
+  build.
 
 ---
 
@@ -7688,6 +7756,9 @@ run until they are fixed. Both now report their cause when they fail (remaining-
 ---
 
 ## D4. Windows CI gets SQL Server from a pinned Chocolatey package (2026-11-01, PR #132)
+
+*Replaced by D203 (2026-12-08): the job now installs SQL Server 2025 Express from Microsoft's own download, checking each file's
+signature; the Chocolatey package was 2022, which `migrate` refuses.*
 
 **Decision.** When the runner has no `SQLEXPRESS` instance (windows-2025 images carry none), install
 `sql-server-express` version `2022.16.0.1000` with Chocolatey. Then set mixed-mode sign-in, TCP 1433 and sa

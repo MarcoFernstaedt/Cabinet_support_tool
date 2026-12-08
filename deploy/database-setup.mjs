@@ -28,9 +28,17 @@ const connect = async (name) => new mssql.ConnectionPool({
   requestTimeout: 300_000,
 }).connect();
 
+// The oldest SQL Server the platform runs on (server/src/db/migrate.ts MIN_SERVER_MAJOR_VERSION, decision-log D203). Checked here as
+// well as by migrate, so an install on an older server stops before it creates anything.
+const MIN_SERVER_MAJOR_VERSION = 17;
+
 if (step === "create") {
   const pool = await connect("master");
   try {
+    const major = (await pool.request().query("SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int) AS major")).recordset[0]?.major ?? null;
+    if (!Number.isInteger(major) || major < MIN_SERVER_MAJOR_VERSION)
+      throw new Error(`The platform needs SQL Server 2025 (version ${MIN_SERVER_MAJOR_VERSION}) or later; this server reports version ${major ?? "unknown"}. ` +
+        "Nothing was created. Upgrade SQL Server first (docs/platform/operations.md \"Upgrading SQL Server to 2025\").");
     await pool.request().input("name", mssql.NVarChar(128), database)
       .query(`IF DB_ID(@name) IS NULL BEGIN DECLARE @sql nvarchar(400) = N'CREATE DATABASE ' + QUOTENAME(@name) + N' COLLATE Latin1_General_100_CI_AS_SC'; EXEC (@sql); END`);
     // SIMPLE recovery: the log is reused after each checkpoint instead of growing until a log backup that Express cannot schedule.

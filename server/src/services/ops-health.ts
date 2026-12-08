@@ -14,9 +14,13 @@ const DAY = 86_400_000;
 
 // ---- Database size ----------------------------------------------------------------------------------------------------------------
 
-/** The size limit of one database for an edition, or null where there is no practical limit. SQL Server Express: 10 GB of data files (the log is not counted). */
-export function editionLimitBytes(edition: string | null | undefined): number | null {
-  return typeof edition === "string" && /express/i.test(edition) ? 10 * GIB : null;
+/**
+ * The size limit of one database, or null where there is no practical limit. SQL Server Express caps the data files (the log is not
+ * counted) at 50 GB from SQL Server 2025 (major version 17) and at 10 GB before it; the other editions have no practical cap.
+ */
+export function editionLimitBytes(edition: string | null | undefined, majorVersion: number | null | undefined): number | null {
+  if (typeof edition !== "string" || !/express/i.test(edition)) return null;
+  return typeof majorVersion === "number" && majorVersion >= 17 ? 50 * GIB : 10 * GIB;
 }
 
 export const DATABASE_WARN_PERCENT = 70, DATABASE_CRITICAL_PERCENT = 85;
@@ -24,11 +28,11 @@ export const DATABASE_WARN_PERCENT = 70, DATABASE_CRITICAL_PERCENT = 85;
 export interface DatabaseFacts { edition: string | null; limitBytes: number | null; dataBytes: number; logBytes: number; percent: number | null }
 
 export async function databaseFacts(db: Queryable, limitOverride?: number | null): Promise<DatabaseFacts> {
-  const r = (await db.query<{ edition: string | null; data_bytes: string | number | null; log_bytes: string | number | null }>(
-    `SELECT CAST(SERVERPROPERTY('Edition') AS nvarchar(128)) AS edition,
+  const r = (await db.query<{ edition: string | null; major: number | null; data_bytes: string | number | null; log_bytes: string | number | null }>(
+    `SELECT CAST(SERVERPROPERTY('Edition') AS nvarchar(128)) AS edition, CAST(SERVERPROPERTY('ProductMajorVersion') AS int) AS major,
             (SELECT SUM(CAST(size AS bigint)) * 8192 FROM sys.database_files WHERE type = 0) AS data_bytes,
             (SELECT SUM(CAST(size AS bigint)) * 8192 FROM sys.database_files WHERE type = 1) AS log_bytes`)).rows[0]!;
-  const limitBytes = limitOverride !== undefined ? limitOverride : editionLimitBytes(r.edition);
+  const limitBytes = limitOverride !== undefined ? limitOverride : editionLimitBytes(r.edition, r.major);
   const dataBytes = Number(r.data_bytes ?? 0), logBytes = Number(r.log_bytes ?? 0);
   return { edition: r.edition, limitBytes, dataBytes, logBytes, percent: limitBytes ? Math.round((dataBytes / limitBytes) * 1000) / 10 : null };
 }
