@@ -177,40 +177,12 @@ test("set up and demo: add a support member, enrol a real agent from the setup p
       await fleet.getByRole("row", { name: new RegExp(name) }).getByText("Demo", { exact: true }).waitFor();
     assert.equal(await fleet.getByRole("row", { name: /Mashura Office/ }).getByText("Demo", { exact: true }).count(), 0, "the real client is not marked demo");
 
-    // The overnight crash incident on the Incidents page: the driver stands out, the update does not.
-    await p.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Incidents" }).click();
-    const common = p.getByRole("table", { name: /Changes and errors before the crashes/ });
-    await common.getByRole("row", { name: /Driver installed: Driver iastorac\.inf/ }).getByText("Stands out").waitFor({ timeout: 30_000 });
-    assert.equal(await common.getByRole("row", { name: /Update installed: .*KB5050011/ }).getByText("Stands out").count(), 0);
-    await p.getByRole("heading", { name: /Cabinets affected \(6\d\)/ }).waitFor();
-    await p.getByRole("table", { name: "Cabinets affected" }).getByText("Restarting repeatedly").first().waitFor();
-
-    // Scenario C: every cabinet in the wrong time zone, corrected in one fleet operation with the password, each verified.
-    await p.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Fleet operations" }).click();
-    // A bulk change covers one site: choose New York, see all eight with their addresses, tick three of them.
-    await p.getByText("Choose a site to see its cabinets.").waitFor();
-    await p.locator("select").filter({ hasText: "Choose a site" }).selectOption({ label: "New York – Upper East Side (8)" });
-    await p.getByRole("row", { name: /Exam 1 .*10\.21\.4\.\d+/ }).waitFor();
-    await p.getByText(/0\s*of 8 selected/).waitFor();
-    for (const name of ["Exam 1", "Exam 2", "Exam 3"]) await p.getByLabel(`Select ${name}`).check();
-    await p.getByText(/3\s*of 8 selected/).waitFor();
-    await p.getByRole("button", { name: "Preview on 3 cabinets" }).click();
-    await p.getByText(/3\s*will be changed/).waitFor();
-    await p.getByRole("button", { name: "Set each cabinet to its site's time zone on 3 cabinets" }).click();
-    const pw = p.getByRole("dialog", { name: "Confirm with your password" });
-    await pw.getByLabel("Your password").fill(password);
-    await pw.getByRole("button", { name: "Confirm" }).click();
-    await p.getByRole("heading", { name: "Set each cabinet to its site's time zone" }).waitFor();
-    await p.getByText("3 verified").waitFor({ timeout: 60_000 });
-
-    // A simulated cabinet answers like a real one, and says it is simulated.
+    // A simulated cabinet says it is simulated.
     await p.goto(origin);
     await p.getByRole("link", { name: "Demo · Riverside Veterinary Group" }).click();
     await p.getByRole("link", { name: "New York – Upper East Side" }).click();
     await p.getByRole("link", { name: "Treatment Room" }).click();
     await p.getByText("Demo: simulated cabinet").waitFor();
-    await p.getByRole("link", { name: "Fingerprint scanner" }).click();
-    await p.getByText(/The fingerprint scanner is not connected/).waitFor({ timeout: 30_000 });
 
     // Off again: the simulated fleet is gone, the real cabinet stays.
     await p.goto(`${origin}/admin/setup`);

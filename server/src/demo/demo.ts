@@ -612,6 +612,9 @@ export class DemoSimulator {
   }
   private stopped = false;
   private readonly answers = new Set<NodeJS.Timeout>();
+  /** Commands taken and not yet answered. One whose lease ran out while its answer waited (a loaded server) is handed over again with
+   *  the cabinet's next command; it already has an answer on the way, and a second one would be refused. */
+  private readonly answering = new Set<string>();
   /** With more than one server instance, only the holder of the simulator's lease answers simulated cabinets (F21.R1, job-lease.ts). */
   private holds: () => Promise<boolean> = async () => true;
   onlyWhile(holds: () => Promise<boolean>): this { this.holds = holds; return this; }
@@ -622,6 +625,7 @@ export class DemoSimulator {
     this.timer = null;
     for (const t of this.answers) clearTimeout(t);
     this.answers.clear();
+    this.answering.clear();
   }
 
   /** Every simulated cabinet's heartbeat, one cabinet at a time; stops between cabinets when the simulator stops. */
@@ -648,8 +652,15 @@ export class DemoSimulator {
           WHERE c.status = 'queued' AND k.demo_scenario IS NOT NULL AND k.demo_scenario NOT IN (SELECT value FROM OPENJSON($1))`, [LOOPING])).rows;
       for (const { id } of waiting)
         for (const command of await takeQueuedCommands(this.pool, id)) {
+          if (this.answering.has(command.commandId)) continue;
+          this.answering.add(command.commandId);
           const [min, max] = this.answerDelayMs;
-          const t = setTimeout(() => { this.answers.delete(t); if (!this.stopped) answer(this.pool, id, command).catch(e => { if (!this.stopped) this.log(`demo answer failed: ${(e as Error).message}`); }); }, min + Math.random() * (max - min));
+          const t = setTimeout(() => {
+            this.answers.delete(t);
+            if (this.stopped) return;
+            answer(this.pool, id, command).catch(e => { if (!this.stopped) this.log(`demo answer failed: ${(e as Error).message}`); })
+              .finally(() => this.answering.delete(command.commandId));
+          }, min + Math.random() * (max - min));
           this.answers.add(t);
         }
       if (!this.sweeping && Date.now() - this.lastHeartbeat >= 60_000) {

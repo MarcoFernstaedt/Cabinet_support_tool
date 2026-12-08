@@ -1,7 +1,7 @@
 // The support workflows in a real browser, on simulated cabinets set up for them (demo-conditions.ts): Midtown Manhattan's sync failure,
 // where the firewall fix is one click and works (the site comes back clean), a fix saved and approved, the scanner page with three drops
-// and the driver installed before them, an error mapped to an issue, enrolling a real cabinet, and a site with no baseline that still
-// gets its network read.
+// and the driver installed before them, an error mapped to an issue, enrolling a real cabinet, a site with no baseline that still
+// gets its network read, Harbor Pet Hospitals' overnight crash, and the wrong time zone fixed on three cabinets in one fleet operation.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -19,7 +19,7 @@ import { DemoSimulator, enableDemo } from "../src/demo/demo.js";
 import { createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { siteStandards } from "../src/services/site-standards.js";
 import { createTestDatabase, startFeed } from "./database.js";
-import { MIDTOWN, PROBLEMS } from "./demo-conditions.js";
+import { CRASH, MIDTOWN, PROBLEMS } from "./demo-conditions.js";
 import { agentDownloads, csrFor, ecKey, tempDir } from "./helpers.js";
 import { launchChromium } from "./browser-launch.js";
 
@@ -44,7 +44,7 @@ test("support workflows: check the site, fix the firewall with one click and see
   const adminId = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash, must_change_password, totp_enabled, totp_secret_enc, tour_completed)
                       VALUES ($1, 'ada.admin', 'Ada Admin', 'admin', $2, 0, 1, $3, 1)`, [adminId, await hashPassword(password), secrets.seal(secret)]);
-  await enableDemo(db.app, adminId, new Map([...PROBLEMS, ...MIDTOWN]));
+  await enableDemo(db.app, adminId, new Map([...PROBLEMS, ...CRASH, ...MIDTOWN]));
   const simulatorProblems: string[] = [];
   const simulator = new DemoSimulator(db.app, m => simulatorProblems.push(m));
   simulator.start();
@@ -349,6 +349,41 @@ test("support workflows: check the site, fix the firewall with one click and see
     await page.getByLabel("Actions taken").fill("Closed the extra programs");
     await page.getByRole("button", { name: "Copy case notes" }).click();
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/troubleshoot.png`, fullPage: true });
+
+    // Harbor Pet Hospitals' overnight crash on the Incidents page: the driver stands out, the update does not.
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Incidents" }).click();
+    const common = page.getByRole("table", { name: /Changes and errors before the crashes/ });
+    await common.getByRole("row", { name: /Driver installed: Driver iastorac\.inf/ }).getByText("Stands out").waitFor({ timeout: 30_000 });
+    assert.equal(await common.getByRole("row", { name: /Update installed: .*KB5050011/ }).getByText("Stands out").count(), 0);
+    await page.getByRole("heading", { name: /Cabinets affected \(6\d\)/ }).waitFor();
+    await page.getByRole("table", { name: "Cabinets affected" }).getByText("Restarting repeatedly").first().waitFor();
+
+    // The cabinets in the wrong time zone, corrected in one fleet operation with the password, each verified.
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Fleet operations" }).click();
+    // A bulk change covers one site: choose New York, see all eight with their addresses, tick three of them.
+    await page.getByText("Choose a site to see its cabinets.").waitFor();
+    await page.locator("select").filter({ hasText: "Choose a site" }).selectOption({ label: "New York – Upper East Side (8)" });
+    await page.getByRole("row", { name: /Exam 1 .*10\.21\.4\.\d+/ }).waitFor();
+    await page.getByText(/0\s*of 8 selected/).waitFor();
+    for (const name of ["Exam 1", "Exam 2", "Exam 3"]) await page.getByLabel(`Select ${name}`).check();
+    await page.getByText(/3\s*of 8 selected/).waitFor();
+    await page.getByRole("button", { name: "Preview on 3 cabinets" }).click();
+    await page.getByText(/3\s*will be changed/).waitFor();
+    await page.getByRole("button", { name: "Set each cabinet to its site's time zone on 3 cabinets" }).click();
+    const pw = page.getByRole("dialog", { name: "Confirm with your password" });
+    await pw.getByLabel("Your password").fill(password);
+    await pw.getByRole("button", { name: "Confirm" }).click();
+    await page.getByRole("heading", { name: "Set each cabinet to its site's time zone" }).waitFor();
+    await page.getByText("3 verified").waitFor({ timeout: 60_000 });
+
+    // A simulated cabinet answers like a real one, and says it is simulated.
+    await page.goto(origin);
+    await page.getByRole("link", { name: "Demo · Riverside Veterinary Group" }).click();
+    await page.getByRole("link", { name: "New York – Upper East Side" }).click();
+    await page.getByRole("link", { name: "Treatment Room" }).click();
+    await page.getByText("Demo: simulated cabinet").waitFor();
+    await page.getByRole("link", { name: "Fingerprint scanner" }).click();
+    await page.getByText(/The fingerprint scanner is not connected/).waitFor({ timeout: 30_000 });
 
     if (process.env.SHOTS) for (const [name, path] of [["guide", "/demo"], ["users", "/admin/users"], ["admin", "/admin"], ["setup", "/admin/setup"]] as const) {
       await page.goto(`${origin}${path}`);
