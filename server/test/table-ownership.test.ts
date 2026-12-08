@@ -85,7 +85,7 @@ test("a column owner that sets another feature's column, or writes its table any
   const covered: string[] = [];
   for (const [table, o] of Object.entries(TABLE_OWNERS)) for (const file of new Set(Object.values(o.columns ?? {}))) if (coveredByColumns(table, file)) covered.push(`${table} ${file}`);
   assert.deepEqual(covered.sort(), [
-    "cabinets services/approved-apps.ts", "cabinets services/commands.ts", "cabinets services/config-ingest.ts",
+    "cabinets services/approved-apps.ts", "cabinets services/commands.ts", "cabinets services/conditions-due.ts", "cabinets services/config-ingest.ts",
     "cabinets services/rollouts.ts", "cabinets services/settings.ts",
     "cabinets services/sync-cabinets.ts", "cabinets services/watched-services.ts", "clients services/approved-apps.ts",
     "clients services/client-scanner.ts", "clients services/device-settings.ts",

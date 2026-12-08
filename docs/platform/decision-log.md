@@ -243,6 +243,9 @@ cabinets are marked at once: 8,000 take about four minutes). A setting changed i
 - Without a database: a batch outside 1 to 10,000 (0, -1, 1.5, 10,001, NaN, Infinity, a string, null) is refused before any query; a
   judgement that fails marks its cabinet again and the run fails with that error.
 - The late-job check knows the new job: four hours without a run makes it late with the others.
+- The whole server suite on SQL Server 2025 with the real agent: 1,365 tests, none failing. The console's firewall walkthrough runs the
+  job while it waits for the cabinet to match, as the server does every 15 seconds. The table-ownership check lists
+  `conditions_due` as the job's column of `cabinets`.
 
 ---
 
