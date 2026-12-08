@@ -74,7 +74,7 @@ test("a job is late only once it is three intervals past its due run, and not be
   assert.equal(await minute(10 * MIN, t0 + 8 * MIN), null, "the process started two minutes ago");
   assert.equal(await minute(13 * MIN, t0 + 8 * MIN), 4);
   const late = (await at(4 * HOUR + 1_000)).filter(j => j.lateMinutes !== null).map(j => j.name).sort();
-  assert.deepEqual(late, ["hourly", "minute", "notify", "ops-checks", "reapply"]);
+  assert.deepEqual(late, ["conditions", "hourly", "minute", "notify", "ops-checks", "reapply"]);
   assert.deepEqual((await at(4 * 86_400_000 + 1_000)).filter(j => j.lateMinutes === null), []);
 });
 
@@ -86,6 +86,7 @@ test("a late job raises one System health alert of its own, with the step that f
   assert.deepEqual(await open("ops_job"), []);
 
   await recordJobRun(db.app, "notify", [], new Date(t0 + 7 * MIN));
+  await recordJobRun(db.app, "conditions", [], new Date(t0 + 7 * MIN));
   const alarms = await runOpsChecks(db.app, { ...quiet, now: t0 + 7 * MIN, jobsStartedAt: 0 });
   assert.ok(alarms.includes("ops_job"));
   const raised = await open("ops_job");
@@ -96,6 +97,7 @@ test("a late job raises one System health alert of its own, with the step that f
   assert.equal(await open("ops_job").then(a => a.length), 2, "one open alert per job, refreshed");
 
   await recordJobRun(db.app, "minute", [], new Date(t0 + 8 * MIN));
+  await recordJobRun(db.app, "conditions", [], new Date(t0 + 8 * MIN));
   await runOpsChecks(db.app, { ...quiet, now: t0 + 8 * MIN + 1_000, jobsStartedAt: 0 });
   assert.deepEqual((await open("ops_job")).map(a => a.signature), ["ops_job:reapply"]);
   await allDone(t0 + 9 * MIN);
@@ -172,7 +174,7 @@ test("System health and the status command show each job and the last backup run
   await backupRun("failed", "checking backup key", "not_made", 2);
   const h = await healthSummary(db.app, { now: new Date(t0) });
   assert.deepEqual(h.jobs.map(j => j.name), names);
-  assert.deepEqual(h.jobs.filter(j => j.lateMinutes !== null).map(j => j.name).sort(), ["hourly", "minute", "notify", "ops-checks", "reapply"]);
+  assert.deepEqual(h.jobs.filter(j => j.lateMinutes !== null).map(j => j.name).sort(), ["conditions", "hourly", "minute", "notify", "ops-checks", "reapply"]);
   assert.equal(h.backup.lastRun?.outcome, "failed");
   assert.equal(h.backup.lastRun?.failedStep, "checking backup key");
   assert.equal(h.backup.lastCopiedAt, null);

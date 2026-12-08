@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D206](#d206-a-heartbeat-marks-the-cabinet-and-a-job-judges-its-firewall-and-time-alerts-so-first-contact-is-cheap-2026-12-08) | 2026-12-08 | A heartbeat marks the cabinet and a job judges its firewall and time alerts, so first contact is cheap |
 | [D204](#d204-package-and-release-downloads-take-a-slot-and-resume-where-they-stopped-a-cabinet-refused-a-slot-waits-it-does-not-fail-2026-12-08) | 2026-12-08 | Package and release downloads take a slot and resume where they stopped; a cabinet refused a slot waits, it does not fail |
 | [D203](#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08) | 2026-12-08 | The platform moves to SQL Server 2025: Express holds 50 GB, the server refuses an older version, and databases run at compatibility level 170 |
 | [D202](#d202-a-testing-guide-and-every-console-page-must-be-opened-by-a-browser-test-which-ci-proves-from-the-addresses-the-tests-open-2026-12-08) | 2026-12-08 | A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open |
@@ -208,6 +209,43 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 | [D8](#d8-database-setup-waits-up-to-300-seconds-per-statement-pr-132) |  | Database setup waits up to 300 seconds per statement (PR #132) |
 | [D9](#d9-result-outbox-each-pending-result-gets-a-strictly-later-write-time-pr-132) |  | Result outbox: each pending result gets a strictly later write time (PR #132) |
 | [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
+
+---
+
+## D206. A heartbeat marks the cabinet and a job judges its firewall and time alerts, so first contact is cheap (2026-12-08)
+
+**Decision.** Plan PR 18. A heartbeat that reports changed firewall profiles or time zone, or a clock that is (or was) off, no longer
+opens or closes the firewall and time alerts in the request. It sets `cabinets.conditions_due` (migration 0061) in the write it already
+makes, and a job (`jobs.conditions`, every 15 seconds, leased like the others) takes up to 500 marked cabinets, clears their mark and
+judges each with the same `evaluateDrift` and `evaluateTime` as before, four at a time. A cabinet whose judgement fails is marked again
+and the run is recorded as failed, so a stuck job becomes a System health alert like any other (D194).
+
+**Why.** A cabinet's first heartbeat always reports its profiles and zone for the first time, so every first heartbeat ran the
+firewall and time checks, and opened an alert where the cabinet differed, inside the request. After an install or a restart that is
+the whole fleet at once: the measured tail of heartbeat latency and the shedding that went on after the ramp (performance.md).
+
+**Considered.** Skipping the checks on a first heartbeat: an alert that is real would wait for the next change, which may never come.
+Judging the whole fleet each run: a scan every 15 seconds for something that changes rarely.
+
+**Cost.** A firewall or time alert opens up to about 15 seconds after the heartbeat that reported it (longer only when more than 500
+cabinets are marked at once: 8,000 take about four minutes). A setting changed in the console still judges its cabinets at once.
+
+**Proven.**
+- Measured, `run.sh steady 8000 6` on SQL Server 2025, main against this branch, one run each on the same 4-core machine: requests
+  refused with 503 fell from 3,322 to 1,104 (peak 95 to 80 a second); heartbeat p50 231 to 161 ms, p95 2,076 to 1,102 ms, p99 3,274 to
+  2,118 ms; in the steady phase on fiber p95 658 to 255 ms and p99 1,703 to 596 ms. Command delivery on 4G passed its limit on this
+  branch (p95 461 ms, 70,550 ms on main, from 24 and 16 commands: too few to read much into); fiber delivery p95 still misses its 3 s limit on both (16.9 s, 12.1 s), which section 20 (the
+  scale baseline) takes up on the documented server.
+- A heartbeat with changed profiles marks the cabinet and opens nothing; the job opens the alert and clears the mark; an unchanged
+  heartbeat leaves no mark; a change back closes the alert after the job. The clock tests run the job after each heartbeat and pass
+  as before.
+- The job takes at most its batch a run and the next run takes the rest (4, then 2, then 0 for six cabinets).
+- Without a database: a batch outside 1 to 10,000 (0, -1, 1.5, 10,001, NaN, Infinity, a string, null) is refused before any query; a
+  judgement that fails marks its cabinet again and the run fails with that error.
+- The late-job check knows the new job: four hours without a run makes it late with the others.
+- The whole server suite on SQL Server 2025 with the real agent: 1,365 tests, none failing. The console's firewall walkthrough runs the
+  job while it waits for the cabinet to match, as the server does every 15 seconds. The table-ownership check lists
+  `conditions_due` as the job's column of `cabinets`.
 
 ---
 

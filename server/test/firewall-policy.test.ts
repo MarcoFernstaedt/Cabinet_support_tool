@@ -13,7 +13,7 @@ import * as totp from "../src/auth/totp.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { approveEnrollment, createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { recordHeartbeat } from "../src/services/cabinets.js";
-import { evaluateDrift } from "../src/services/firewall-policy.js";
+import { judgeDueConditions } from "../src/services/conditions-due.js";
 import { ISSUE } from "../src/services/rules.js";
 import { createTestDatabase, type TestDatabase, startFeed } from "./database.js";
 import { csrFor, ecKey, tempDir } from "./helpers.js";
@@ -75,6 +75,7 @@ const heartbeat = (cabinetId: string, fw: { domain: boolean; private: boolean; p
   recordHeartbeat(db.app, cabinetId, { agentVersion: "0.5.0", uptimeSeconds: 100, readOnlyMode: readOnly, ...(fw ? { firewallProfiles: fw } : {}) });
 const ALL_ON = { domain: true, private: true, public: true };
 const ALL_OFF = { domain: false, private: false, public: false };
+const due = async (cabinetId: string) => !!(await db.app.query<{ d: boolean }>("SELECT conditions_due AS d FROM cabinets WHERE id = $1", [cabinetId])).rows[0]!.d;
 const driftAlert = async (cabinetId: string) => (await db.app.query<{ state: string; severity: string }>(
   "SELECT TOP (1) state, severity FROM alerts WHERE cabinet_id = $1 AND issue_type_id = $2 ORDER BY first_seen DESC", [cabinetId, ISSUE.firewallPolicy])).rows[0];
 
@@ -101,23 +102,37 @@ test("a cabinet that differs from the fleet default (all off) gets a minor alert
   const c = await client("Policy One", 1);
   const [a, b] = c.cabinets as [string, string];
   assert.equal((await heartbeat(a, ALL_ON)).firewallChanged, true);
-  await evaluateDrift(db.app, { cabinetId: a });
+  assert.equal(await due(a), true, "the heartbeat marks the cabinet");
+  assert.equal(await driftAlert(a), undefined, "and judges nothing itself");
+  assert.ok(await judgeDueConditions(db.app) >= 1);
   assert.deepEqual(await driftAlert(a), { state: "open", severity: "minor" });
+  assert.equal(await due(a), false, "the job takes the mark");
   assert.equal((await heartbeat(a, ALL_ON)).firewallChanged, false, "only a change is compared again");
+  assert.equal(await due(a), false);
   await heartbeat(a, ALL_OFF);
-  await evaluateDrift(db.app, { cabinetId: a });
+  await judgeDueConditions(db.app);
   assert.equal((await driftAlert(a))!.state, "resolved");
   await heartbeat(b, { ...ALL_OFF, public: true }, true);
-  await evaluateDrift(db.app, { cabinetId: b });
+  await judgeDueConditions(db.app);
   assert.equal((await driftAlert(b))!.state, "open", "read-only cabinets are compared, never changed");
   assert.equal((await heartbeat(b, undefined)).firewallChanged, false, "an agent that reports nothing changes nothing");
+});
+
+test("the conditions job takes at most its batch of marked cabinets a run; the next run takes the rest", async () => {
+  const c = await client("Policy Batch", 3);
+  for (const k of c.cabinets) await heartbeat(k, ALL_ON);
+  await db.app.query("UPDATE cabinets SET conditions_due = 0 WHERE id NOT IN (SELECT CAST([value] AS uniqueidentifier) FROM OPENJSON($1))", [c.cabinets]);
+  const runs: number[] = [];
+  for (let n = -1; n !== 0;) runs.push(n = await judgeDueConditions(db.app, 4));
+  assert.deepEqual(runs, [4, c.cabinets.length - 4, 0]);
+  for (const k of c.cabinets) assert.equal((await driftAlert(k))!.state, "open");
 });
 
 test("an Admin sets a client's own policy with a code; its cabinets are compared again at once, and the cabinet page shows where the policy comes from", async () => {
   const c = await client("Policy Two", 1);
   const [a] = c.cabinets as [string];
   await heartbeat(a, ALL_ON);
-  await evaluateDrift(db.app, { cabinetId: a });
+  await judgeDueConditions(db.app);
   assert.equal((await driftAlert(a))!.state, "open");
   const t2 = await account("tier2"); const c2 = await signIn(t2);
   const on = { domain: "on", private: "on", public: "on" };

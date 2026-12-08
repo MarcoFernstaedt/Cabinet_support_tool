@@ -9,6 +9,7 @@ const DAY = 86_400_000;
 export const JOBS = {
   minute: { everyMs: 60_000, label: "every-minute job (offline alerts, command expiry, rollouts)" },
   reapply: { everyMs: 15_000, label: "replacement re-apply job" },
+  conditions: { everyMs: 15_000, label: "firewall and time check of the cabinets their heartbeats marked" },
   notify: { everyMs: 30_000, label: "notification job (alert scan and webhook deliveries)" },
   "ops-checks": { everyMs: 600_000, label: "operations checks" },
   hourly: { everyMs: 3_600_000, label: "hourly job (notification pruning, cabinet disk space)" },

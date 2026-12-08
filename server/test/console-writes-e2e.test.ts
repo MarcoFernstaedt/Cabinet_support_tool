@@ -27,6 +27,7 @@ import { developmentIssuingKey, developmentServerCertificate } from "../src/pki/
 import { approveEnrollment, createBootstrapToken, pendingRequests } from "../src/services/enrollment.js";
 import { APPS_SET_ACTION, normalizeEntries, setApprovedApps } from "../src/services/approved-apps.js";
 import { setFleetPause } from "../src/services/writes.js";
+import { judgeDueConditions } from "../src/services/conditions-due.js";
 import { TrustList } from "../src/packages/trust.js";
 import { verifyAuditChain, NULL_BINARY } from "../src/db/db.js";
 import { pe, TestPki, zip } from "./package-pki.js";
@@ -265,7 +266,8 @@ test("writes in the console: library upload and two-person approval, install, fi
     await policy.getByRole("button", { name: "Apply policy" }).click();
     await click(sam, /Set the firewall profiles as the policy says: Domain off, Private off, Public off/);
     await sam.getByText(/Changed: Domain, Private\.|Changed: Domain, Private, Public\./).waitFor({ timeout: 60_000 });
-    await until("the cabinet to report it matches", async () => (await db.app.query(
+    // The heartbeat that reports it marks the cabinet; the conditions job (main.ts, not running here) closes the alert (D206).
+    await until("the cabinet to report it matches", async () => (await judgeDueConditions(db.app), await db.app.query(
       "SELECT TOP (1) state FROM alerts WHERE cabinet_id = $1 AND issue_type_id = '00000000-0000-4000-8000-000000000113' ORDER BY first_seen DESC", [cabinetId])).rows[0]?.state === "resolved");
     await shot(sam, "m9-1-policy-applied");
     await section(sam, "software");
