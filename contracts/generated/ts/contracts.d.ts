@@ -4123,7 +4123,7 @@ export interface Result {
           | "publisher_not_trusted"
           | "verification_failed"
         )
-      | ("execution_failed" | "timeout" | "not_found" | "unavailable" | "safety_net_rollback");
+      | ("execution_failed" | "timeout" | "not_found" | "unavailable" | "safety_net_rollback" | "busy");
     message: string;
   };
 }
