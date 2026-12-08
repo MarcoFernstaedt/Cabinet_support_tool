@@ -88,6 +88,16 @@ test("a Tier 2 sees a waiting request in a pop-up that stays, opens it, and appr
     assert.equal((await db.app.query("SELECT 1 FROM rollouts WHERE id = $1 AND started_by = $2", [row.result_id, techId])).rowCount, 1);
     await page.getByRole("complementary", { name: "Approval requests" }).waitFor({ state: "detached" });
     assert.equal(await page.locator("h1").count(), 1);
+
+    // The decided request stays in the list of requests, reached from the account page, and opens from there.
+    await page.locator(".topbar .user a").click();
+    await page.getByRole("link", { name: "Approval requests" }).click();
+    await page.getByRole("heading", { name: "Approvals", level: 1 }).waitFor();
+    const listed = page.getByRole("row").filter({ hasText: "Scanner driver 2.1.0 to North" });
+    await listed.getByRole("cell", { name: "Approved and started" }).waitFor();
+    await listed.getByRole("link", { name: "Scanner driver 2.1.0 to North" }).click();
+    await page.getByRole("heading", { name: "Scanner driver 2.1.0 to North", level: 1 }).waitFor();
+    assert.equal(new URL(page.url()).pathname, `/approvals/${approvalId}`);
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

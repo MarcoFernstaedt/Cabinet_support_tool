@@ -8,6 +8,7 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 | | Date | Decision |
 |---|---|---|
+| [D202](#d202-a-testing-guide-and-every-console-page-must-be-opened-by-a-browser-test-which-ci-proves-from-the-addresses-the-tests-open-2026-12-08) | 2026-12-08 | A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open |
 | [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
 | [D200](#d200-the-reference-is-written-from-the-code-operations-contracts-server-settings-and-console-routes-and-ci-fails-when-they-differ-2026-12-07) | 2026-12-07 | The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ |
 | [D199](#d199-the-architecture-is-drawn-containers-deployment-trust-boundaries-and-the-main-flows-as-diagrams-kept-in-the-repository-2026-12-07) | 2026-12-07 | The architecture is drawn: containers, deployment, trust boundaries and the main flows, as diagrams kept in the repository |
@@ -208,6 +209,44 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 
 ---
 
+## D202. A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open (2026-12-08)
+
+**Decision.** Plan PR 14. A new `docs/platform/testing.md` says, for each suite, what it proves and how to run it, the settings the
+tests read, what each CI job runs, where the scale runs live, and which browser tests to read for each part of the console.
+
+"Every console workflow has an end-to-end test" is held at the level of the console's pages: every page its router serves and every
+cabinet tab. `launchChromium` records each address a test's browser opens when `CONSOLE_PAGES_FILE` is set, with the test file
+that opened it. CI sets it for the server suite, and the step after it, `node dist/test/console-coverage.js`, reads the pages from
+`console/src/App.tsx` and `console/src/lib/sections.ts`, prints each with the tests that opened it, and fails, naming them, if a
+page was opened by none. The first run found two: System health and the list of approval requests. A new browser test opens
+System health from Admin, and the approvals test now opens the list from the account page and the request from the list.
+
+**Why.** The plan asked for a coverage map that fails CI when a workflow has none. A page is something the console can name from
+its own code, so a new page is counted the moment it is added; a list of workflows written by hand would only be as complete as
+whoever kept it.
+
+**Considered.**
+- *Searching the test files for each page's address.* Rejected: tests reach most pages by clicking, so the text is not there;
+  the first try found 10 pages "missing" that the tests do open.
+- *A hand-kept map in the guide, checked against the tests.* Not done: the guide names which tests to read for each part, and the
+  check reads what the tests actually do.
+- *Workflows finer than pages (each form, each button).* Not done: the console has no list of them in code to check against.
+  Opening a page is the floor; what each test does on it is in its title.
+
+**Costs.** A new page needs a browser test that opens it before CI passes. The check runs only where the whole server suite runs
+with a built console and a real agent (CI), since a page reached only by `console-e2e` needs `TEST_AGENT_DLL`.
+
+**Proven.**
+- With every end-to-end test file run and recorded (three browser test files skip without `TEST_AGENT_DLL`:
+  `console-e2e.test.ts`, `console-setup-e2e.test.ts` and `console-writes-e2e.test.ts`), the check named the two pages above.
+  With the two tests added it reports all 64 pages (41 router pages, the fleet home and 22 cabinet tabs)
+  opened, each with its tests.
+- The check's own tests: the router's order is kept (`/admin/baselines/versions/:id` before `/admin/baselines/:id`); an address
+  that is not a console page (an API path, `about:blank`, `javascript:`, a malformed id, an unknown tab, an undecodable segment)
+  counts for nothing; recorded lines that are not the recorder's JSON, or name a test with a path or 200 characters, are counted and
+  skipped; the side menu's groups are not read as tabs; and a router that no longer has the tab pattern stops the check.
+- A test holds CI to setting `CONSOLE_PAGES_FILE` on the server suite's step and running the check as the next step.
+- The new and changed browser tests pass; the link check passes with the guide's links.
 ## D201. The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it (2026-12-08)
 
 **Decision.** Plan PR 13, with the owner's change of 2026-12-08: demo data is no longer a story to show features; it is a normal
