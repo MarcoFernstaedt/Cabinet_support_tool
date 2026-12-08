@@ -714,8 +714,8 @@ so the server never offers an operation the fleet's minimum version rejects.
   restart recovery and concurrent rollout traffic, with the load generator on a separate machine, since the last
   measured run ended with as few as 9,885 online and 60–170 s p95 command delivery across link types, and its
   restart result (median 22 s, p95 136 s) is recorded as unconfirmed. **Data headroom is part of this**: the
-  database runs on SQL Server Express with a 10 GB ceiling and the recorded first-year figure is about 9.2 GB at
-  10,000 cabinets, so every new table's growth is budgeted at the point it is introduced and the threshold at which
+  database runs on SQL Server 2025 Express with a 50 GB ceiling (D203) and the recorded first-year figure is about
+  9.2 GB at 10,000 cabinets, with the audit log adding about 1.7 GB a year, so every new table's growth is budgeted at the point it is introduced and the threshold at which
   the documented mitigation triggers is stated.
 - **a restore drill and an incident-response rehearsal, recorded**, not just a first backup run — the security
   brief's beta gate asks for a tested restore.
@@ -1202,8 +1202,8 @@ The revision folds in two independent adversarial review passes, each checked ag
     unsupported targets.
 24. Order: capability reporting and the preflight first; Actions after the batch engine; section 11's mechanical
     parts as separate quiet-time PRs; unused columns last.
-25. Capacity: stated thresholds, an isolated generator, and a data budget per new table against the Express 10 GB
-    ceiling; a recorded restore drill and incident rehearsal as beta gates.
+25. Capacity: stated thresholds, an isolated generator, and a data budget per new table against the Express 50 GB
+    ceiling (SQL Server 2025, D203); a recorded restore drill and incident rehearsal as beta gates.
 
 **Refuted and dropped** (claims the review made that the code does not support): the allowlist needs the new
 programs added (both `w32tm.exe` and `wusa.exe` are already allowed); SMART's removal has no version-skew story

@@ -888,7 +888,7 @@ Open:
 
 ## Checking the CI SQL Server Express installer (2026-11-01)
 
-Open, not built. The owner agreed the Windows CI job should check the SQL Server Express installer before running it as administrator: a valid Authenticode signature from Microsoft, and a SHA-256 pinned in the repository. It waits on two things: the real file's hash (download.microsoft.com and community.chocolatey.org are not reachable from the build container), and a CI run to prove the changed install, which Actions can now give. Reasoning in docs/platform/decision-log.md, D2.
+Half built. The owner agreed the Windows CI job should check the SQL Server Express installer before running it as administrator: a valid Authenticode signature from Microsoft, and a SHA-256 pinned in the repository. Since D203 the job installs SQL Server 2025 Express from Microsoft's own download and checks each file it runs (the bootstrapper, the media package and its setup): Windows must accept the signature and the signer's organization must be exactly Microsoft Corporation. Each file's SHA-256 is printed in the job's log. What remains is pinning those hashes, from a CI run's log, once the download is known to stay the same between runs. Reasoning in docs/platform/decision-log.md, D2 and D203.
 
 
 ## How the faulting driver of a blue screen is found (2026-11-04, waiting on a sample)

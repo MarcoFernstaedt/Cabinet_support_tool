@@ -81,8 +81,15 @@ The way back, if 2025 has to be left: the upgraded volume is no use to a 2022 se
    `docker volume create cabinet_mssqldata_2025` and
    `docker run --rm -v cabinet_mssqldata:/from -v cabinet_mssqldata_2025:/to debian:bookworm-slim cp -a /from/. /to/`.
 2. `docker volume rm cabinet_mssqldata`, and `git checkout` the revision from step 2 above.
-3. `docker compose up -d --build`: SQL Server 2022 starts on an empty volume and the platform creates an empty database.
-4. Restore the backup from step 1 above with the restore steps in [deploy](../../deploy/README.md).
+3. `docker compose up -d --build`: SQL Server 2022 starts on an empty volume and the platform creates an empty database and a new
+   `cabinet_app_login`.
+4. Restore the backup from step 1 above with the restore steps in [deploy](../../deploy/README.md), but leave out the final
+   `&& docker compose up -d`: the server stays stopped.
+5. The restored database's user still points at the login of the old server, which the empty volume no longer has. Point it at the
+   new one, as sa:
+   `docker compose exec -T mssql sh -c '/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -d cabinet -Q "ALTER USER [cabinet_app_login] WITH LOGIN = [cabinet_app_login]"'`
+   (the same step [PORTABILITY](../../deploy/PORTABILITY.md) gives for a move).
+6. `docker compose up -d`.
 
 Everything written after the backup is lost on the way back; the copy in `cabinet_mssqldata_2025` still holds it, readable by a 2025
 server only.

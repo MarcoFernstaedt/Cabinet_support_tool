@@ -229,9 +229,13 @@ maximum relational database size of 50 GB, compute of the lesser of 1 socket or 
 - *The Windows CI job.* Its server steps run on a SQL Server 2025 Express it installs from Microsoft's own download (the Express link
   on Microsoft's SQL Server downloads page), in place of the Chocolatey package of 2022 Express. Each file it runs (the bootstrapper,
   the media package and its setup) is run only if Windows accepts its Authenticode signature and the signer is Microsoft
-  Corporation, and its SHA-256 is printed; the script then refuses an instance older than 17. That is the signature half of D2.
+  Corporation exactly (the subject's one organization, not a substring), and its SHA-256 is printed; paths are quoted, Setup's
+  3010 (restart wanted) counts as installed, and the script then refuses an instance older than 17. That is the signature half of
+  D2; pinning the hashes is what remains (09, "Checking the CI SQL Server Express installer").
 - *The upgrade.* operations.md "Upgrading SQL Server to 2025" gives the steps and the way back (the 2022 revision and the backup taken
-  before, on a fresh volume, the upgraded one kept aside), and the update step in deploy/README.md warns before it.
+  before, on a fresh volume, the upgraded one kept aside, and the restored database's user pointed at the new login), and the
+  update step in deploy/README.md warns before it. The restore steps there keep the restore's exit status through the clean-up, so
+  a failed restore leaves the server stopped.
 - Docs that named SQL Server 2022 or the 10 GB limit as current now say 2025 and 50 GB; measurements taken on 2022 keep saying so.
 
 **Why.** At 10,000 cabinets the first year was estimated at about 9.2 GB against Express's old 10 GB, which made a paid edition or
@@ -260,6 +264,12 @@ before it is the way back. The retention budget (PR 82) is sized against 50 GB.
   "Nothing was created" and no database appears, and on 2025 it creates the database.
 - `migrate` against a connection that reports version 16 rejects after one statement, the version query. With the check taken out
   of the built `migrate`, that test fails.
+- The way back, on SQL Server 2022: a platform database and its login made by the previous revision, backed up; the database and
+  login dropped and made again, as on an empty volume; the backup restored. The app login then cannot open the database ("Login
+  failed"); after `ALTER USER [cabinet_app_login] WITH LOGIN = [cabinet_app_login]` it signs in. The compose walk-through itself
+  was not run.
+- The organization check reads "O=Microsoft Corporation Services" as that, which fails the exact comparison, and "O=Microsoft
+  Corporation" as itself. The hosted Windows job installed 2025 Express from the download and `migrate` accepted the instance.
 - The supply-chain test requires a versioned CU tag before the digest: `2025-latest@sha256:...` and `2022-latest@sha256:...` fail it,
   the pinned `2025-CU11-ubuntu-22.04@sha256:...` passes.
 - The whole server suite on SQL Server 2025 CU11: 1,333 tests, none failing, the ten that need the agent run against the real agent
@@ -7683,6 +7693,9 @@ run until they are fixed. Both now report their cause when they fail (remaining-
 ---
 
 ## D4. Windows CI gets SQL Server from a pinned Chocolatey package (2026-11-01, PR #132)
+
+*Replaced by D203 (2026-12-08): the job now installs SQL Server 2025 Express from Microsoft's own download, checking each file's
+signature; the Chocolatey package was 2022, which `migrate` refuses.*
 
 **Decision.** When the runner has no `SQLEXPRESS` instance (windows-2025 images carry none), install
 `sql-server-express` version `2022.16.0.1000` with Chocolatey. Then set mixed-mode sign-in, TCP 1433 and sa

@@ -20,12 +20,15 @@ function Get-InstanceId {
 function Assert-Microsoft([string]$Path) {
     $sig = Get-AuthenticodeSignature -FilePath $Path
     if ($sig.Status -ne 'Valid') { throw "$Path is not validly signed ($($sig.Status))." }
-    if ($sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "$Path is signed by $($sig.SignerCertificate.Subject), not Microsoft." }
+    # The organization exactly, not a substring: "O=Microsoft Corporation Services" is someone else.
+    $orgs = @($sig.SignerCertificate.SubjectName.Format($true) -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -like 'O=*' })
+    if ($orgs.Count -ne 1 -or $orgs[0] -cne 'O=Microsoft Corporation') { throw "$Path is signed by $($sig.SignerCertificate.Subject), not Microsoft Corporation." }
     Write-Host "$Path signed by $($sig.SignerCertificate.Subject); SHA-256 $((Get-FileHash -Algorithm SHA256 $Path).Hash)."
 }
-function Invoke-Checked([string]$Path, [string[]]$Arguments, [string]$What) {
+function Invoke-Checked([string]$Path, [string[]]$Arguments, [string]$What, [int[]]$Success = @(0)) {
     $p = Start-Process -FilePath $Path -ArgumentList $Arguments -Wait -PassThru -NoNewWindow
-    if ($p.ExitCode -ne 0) { throw "$What failed (exit $($p.ExitCode))." }
+    if ($Success -notcontains $p.ExitCode) { throw "$What failed (exit $($p.ExitCode))." }
+    if ($p.ExitCode -ne 0) { Write-Host "$What finished with exit $($p.ExitCode) (a restart is wanted; the instance is used without one)." }
 }
 $id = Get-InstanceId
 if (-not $id) {
@@ -35,16 +38,16 @@ if (-not $id) {
     $bootstrapper = Join-Path $work 'SQL2025-SSEI-Expr.exe'
     Invoke-WebRequest -Uri $expressUrl -OutFile $bootstrapper -UseBasicParsing
     Assert-Microsoft $bootstrapper
-    Invoke-Checked $bootstrapper @('/ACTION=Download', "/MEDIAPATH=$work", '/MEDIATYPE=Core', '/QUIET') 'Downloading the Express media'
+    Invoke-Checked $bootstrapper @('/ACTION=Download', "/MEDIAPATH=`"$work`"", '/MEDIATYPE=Core', '/QUIET') 'Downloading the Express media'
     $media = Get-ChildItem $work -Filter 'SQLEXPR*.exe' | Select-Object -First 1
     if (-not $media) { throw "The bootstrapper left no SQLEXPR package in $work." }
     Assert-Microsoft $media.FullName
     $setupDir = Join-Path $work 'setup'
-    Invoke-Checked $media.FullName @('/q', "/x:$setupDir") 'Extracting the Express media'
+    Invoke-Checked $media.FullName @('/q', "/x:`"$setupDir`"") 'Extracting the Express media'
     $setup = Join-Path $setupDir 'SETUP.EXE'
     Assert-Microsoft $setup
     Invoke-Checked $setup @('/Q', '/ACTION=Install', '/FEATURES=SQLENGINE', "/INSTANCENAME=$instance", '/IACCEPTSQLSERVERLICENSETERMS',
-        '/UPDATEENABLED=False', "/SQLSYSADMINACCOUNTS=`"$env:USERDOMAIN\$env:USERNAME`" `"BUILTIN\Administrators`"") 'Installing SQL Server 2025 Express'
+        '/UPDATEENABLED=False', "/SQLSYSADMINACCOUNTS=`"$env:USERDOMAIN\$env:USERNAME`" `"BUILTIN\Administrators`"") 'Installing SQL Server 2025 Express' @(0, 3010)
     $id = Get-InstanceId
     if (-not $id) { throw "SQL Server 2025 Express installed, but there is still no instance named $instance." }
 }

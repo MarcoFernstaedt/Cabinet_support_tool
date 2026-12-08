@@ -155,9 +155,11 @@ gpg --decrypt --passphrase-file /root/.cabinet-backup-key --batch /var/backups/c
 docker compose stop server
 docker compose cp /tmp/cabinet.bak mssql:/var/opt/mssql/data/cabinet.bak && rm /tmp/cabinet.bak
 docker compose exec -T mssql sh -c '/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
-  -Q "ALTER DATABASE cabinet SET SINGLE_USER WITH ROLLBACK IMMEDIATE; RESTORE DATABASE cabinet FROM DISK = N'"'"'/var/opt/mssql/data/cabinet.bak'"'"' WITH REPLACE, CHECKSUM; ALTER DATABASE cabinet SET MULTI_USER"; rm -f /var/opt/mssql/data/cabinet.bak'
-docker compose up -d
+  -Q "ALTER DATABASE cabinet SET SINGLE_USER WITH ROLLBACK IMMEDIATE; RESTORE DATABASE cabinet FROM DISK = N'"'"'/var/opt/mssql/data/cabinet.bak'"'"' WITH REPLACE, CHECKSUM; ALTER DATABASE cabinet SET MULTI_USER"; s=$?; rm -f /var/opt/mssql/data/cabinet.bak; exit $s' \
+  && docker compose up -d
 ```
+
+The restore's exit status is kept through the clean-up, so a restore that fails prints its error and leaves the server stopped.
 
 Without the `pki` backup, restored cabinets cannot connect: their certificates were issued by the old CA. Test a restore on a spare machine once a month.
 
