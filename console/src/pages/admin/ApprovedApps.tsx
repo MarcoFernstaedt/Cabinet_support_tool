@@ -1,4 +1,4 @@
-// Approved programs: the applications and services a cabinet may be asked to start, stop, restart or end (docs/spec/13-roadmap.md).
+// Approved programs: the applications and services a cabinet may be asked to start, stop, restart or end (docs/spec/10-decided-questions.md "Approved applications").
 // One list per level: the fleet default, a client, a site, one cabinet. The most specific level with a list wins whole for a cabinet. Only an Admin
 // changes a list, with an authenticator code bound to the exact entries; the server and the cabinet check every request against it.
 import { useEffect, useMemo, useState } from "react";

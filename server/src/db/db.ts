@@ -8,7 +8,7 @@ export interface QueryResult<R> { rows: R[]; rowCount: number; }
 export interface QueryOptions {
   /** Rows exactly as the driver returns them: no GUID lower-casing, no JSON parsing (the audit chain check hashes stored text). */
   raw?: boolean;
-  /** Cancels the statement on the server after this many milliseconds (PostgreSQL's statement_timeout); the query then rejects with a QueryTimeout. */
+  /** Cancels the statement on the server after this many milliseconds; the query then rejects with a QueryTimeout. */
   timeoutMs?: number;
 }
 /** A statement stopped because it ran past QueryOptions.timeoutMs. */
@@ -265,7 +265,7 @@ export async function createPool(connectionString: string, options: number | Poo
 }
 
 const numberOf = (e: unknown): number | undefined => (e as { number?: number } | null)?.number;
-/** A UNIQUE or PRIMARY KEY rule refused the row (PostgreSQL's 23505). */
+/** A UNIQUE or PRIMARY KEY rule refused the row (SQL Server errors 2627 and 2601). */
 export const isUniqueViolation = (e: unknown): boolean => numberOf(e) === 2601 || numberOf(e) === 2627;
 export const isDeadlock = (e: unknown): boolean => numberOf(e) === 1205;
 /** What may be logged about an error: its kind, the driver's code and SQL Server's error number. Never the message, which can carry data. */
@@ -333,7 +333,7 @@ export class LockDeadlock extends Error {
 }
 
 /**
- * Serializes a section of work by name until the transaction ends (replaces PostgreSQL's advisory locks). Waits at most LOCK_TIMEOUT_MS.
+ * Serializes a section of work by name until the transaction ends. Waits at most LOCK_TIMEOUT_MS.
  * A deadlock (sp_getapplock returns -3) is reported as one, so transaction() runs the work again.
  */
 export async function lock(db: Queryable, name: string): Promise<void> {

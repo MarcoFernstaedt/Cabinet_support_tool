@@ -1,4 +1,4 @@
-// Fleet operations (docs/spec/13-roadmap.md modules 21 and 45): one fixed operation on cabinets a person chose, run as a
+// Fleet operations (docs/spec/05-server-spec.md "Fleet operations"): one fixed operation on cabinets a person chose, run as a
 // job. The target list is a snapshot taken when the job starts; the server fills in each cabinet's parameters (its site's
 // zone, its firewall policy) and says why it skips any. The job issues the commands in batches (the next batch
 // starts once this one has answered), records each cabinet's result, then verifies it from the cabinet's next report:

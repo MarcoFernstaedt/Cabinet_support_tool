@@ -1,4 +1,4 @@
-// Error trends (docs/spec/12-milestones-8-to-12.md "Error trends"): for each issue type and each error (log, source, event ID), how many cabinets
+// Error trends (docs/spec/05-server-spec.md "The troubleshooting workflow"): for each issue type and each error (log, source, event ID), how many cabinets
 // and events there were per day over the last 30 days, marked new (first seen in the last day) or rising (the last 7 days more than double
 // the 7 days before). Computed once a night from the events of each finished UTC day into two small tables; nothing here runs per request
 // except reading those tables, so the cost does not grow with the fleet. Days are the UTC dates the platform received the events.

@@ -255,7 +255,7 @@ export async function authRoutes(app: FastifyInstance, o: ConsoleApiOptions & { 
 
 
   /**
-   * A change to more than one cabinet is confirmed with the password again (docs/spec/12-milestones-8-to-12.md). The token
+   * A change to more than one cabinet is confirmed with the password again (docs/spec/02-security-model.md control 8). The token
    * is bound to the bulk action, the site or client, and the exact parameters. Wrong passwords count toward the lock.
    */
   app.post("/api/auth/confirm-password", async (request, reply) => {

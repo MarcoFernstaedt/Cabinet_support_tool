@@ -35,7 +35,7 @@ export async function connectOwner(url: string): Promise<sql.ConnectionPool> {
  * database layer writes no table a service owns (F21.R2, decision-log D110), so the alert is the caller's to raise.
  */
 export async function migrate(pool: sql.ConnectionPool, migrations = readMigrations(), onFailed?: (version: string) => Promise<unknown>): Promise<string[]> {
-  // Readers must not block writers: row versioning gives each statement a consistent snapshot, as PostgreSQL does.
+  // Readers must not block writers: row versioning gives each statement a consistent snapshot.
   await pool.request().query("IF (SELECT is_read_committed_snapshot_on FROM sys.databases WHERE name = DB_NAME()) = 0 ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE");
   await pool.request().query(`IF OBJECT_ID('schema_migrations') IS NULL CREATE TABLE schema_migrations (version nvarchar(100) PRIMARY KEY, checksum char(64) NOT NULL, applied_at datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME())`);
   await pool.request().query("DECLARE @r int; EXEC @r = sp_getapplock @Resource = 'cabinet-migrations', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 60000; IF @r < 0 THROW 50001, 'another migration is running', 1;");

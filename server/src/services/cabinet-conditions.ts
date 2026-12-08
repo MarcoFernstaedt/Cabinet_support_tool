@@ -57,7 +57,7 @@ export const firewallPolicySql = (n: number): string => `COALESCE(s.firewall_pol
 
 /**
  * Whether cabinet k differs from its policy; placeholder `$n` is the fleet policy (JSON text). A profile the cabinet did not report as
- * true or false counts as different, as PostgreSQL's IS DISTINCT FROM did. Only the three fixed profile names go into the text.
+ * true or false counts as different. Only the three fixed profile names go into the text.
  */
 export const firewallDiffersSql = (n: number): string => `k.firewall_profiles IS NOT NULL AND (${FIREWALL_PROFILES.map(profile =>
   `(CASE WHEN JSON_VALUE(${firewallPolicySql(n)}, '$.${profile}') = 'on' THEN 1 ELSE 0 END)

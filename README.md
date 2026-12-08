@@ -5,7 +5,7 @@ A remote diagnostics and monitoring platform for medication cabinets, across a f
 - **Diagnose without manual searching.** A support person opens a cabinet in the browser console and runs fixed, typed diagnostics: event logs, the fingerprint scanner checklist, devices and drivers, Windows updates, network tests and the firewall. Results come back in seconds, with no remote desktop.
 - **Be proactive.** Each cabinet's agent watches for errors, scanner problems and firewall changes, and reports its free disk space. It sends them to the server, which files them under issue types, raises major and minor alerts, and keeps every unrecognized error so the team can categorize it.
 
-Changes to a cabinet are limited to a small, audited catalog of operations: network settings, firewall, approved driver and software packages, and signed agent upgrades. Each needs the right role and an authenticator code. Network and firewall changes are undone automatically if the cabinet loses the server.
+Changes to a cabinet are limited to a small, audited catalog of operations: network settings, firewall, approved driver and software packages, and signed agent upgrades. Each needs the right role and is confirmed at its level: a click, an authenticator code, or the password again for a change to many cabinets. Network and firewall changes are undone automatically if the cabinet loses the server.
 
 The specification in [docs/spec](docs/spec/00-README.md) is the source of truth. Standing rules for working on the code are in [CLAUDE.md](CLAUDE.md).
 
@@ -22,25 +22,45 @@ The specification in [docs/spec](docs/spec/00-README.md) is the source of truth.
 
 ## How it fits together
 
-```
- Support staff (browser)                       Cabinets (Windows 10/11)
-        │ HTTPS, same origin                           │ HTTPS, mutual TLS, outbound only
-        ▼                                              ▼
- ┌───────────────┐    ┌──────────────────────────────────────────┐
- │ console (SPA) │───▶│ server: console API ─┬─ agent API        │◀── network service (no admin rights)
- └───────────────┘    │   alerts engine, audit log, rollouts     │        │ named pipe, typed requests only
-                      └──────────────┬───────────────────────────┘        ▼
-                                     │                                broker (LocalSystem, no network)
-                               SQL Server 2022
+```mermaid
+flowchart LR
+  staff["Support staff<br/>(browser)"] -- "HTTPS, same origin" --> console["console<br/>(React SPA)"]
+  console --> capi
+  subgraph server["server (Node.js)"]
+    capi["console API"]
+    aapi["agent API<br/>(mutual TLS)"]
+    jobs["alerts engine, audit log,<br/>rollouts, scheduled jobs"]
+  end
+  server --- db[("SQL Server 2022")]
+  subgraph cabinet["each cabinet (Windows 10/11)"]
+    net["network service<br/>(no admin rights)"]
+    broker["broker<br/>(LocalSystem, no network)"]
+    net -- "named pipe,<br/>typed requests only" --> broker
+  end
+  net -- "HTTPS, mutual TLS,<br/>outbound only" --> aapi
 ```
 
 - A cabinet only ever connects out. Commands reach it over a long poll. The server announces new commands, so delivery takes milliseconds ([performance](docs/platform/performance.md)).
 - Each command is checked by the agent itself: the operation is in its compiled-in catalog, the cabinet is its own, the command is unexpired and not replayed, the parameters pass their schema, and writes stay within limits and read-only mode. The server cannot add an operation.
-- The full design is in [architecture](docs/spec/01-architecture.md) and the [security model](docs/spec/02-security-model.md).
+- The full design is in [architecture](docs/spec/01-architecture.md) and the [security model](docs/spec/02-security-model.md); the containers, deployment, trust boundaries and the main flows are drawn in [architecture and flows](docs/platform/architecture.md).
+
+## Where each kind of document lives
+
+| You want | Read |
+|---|---|
+| How the parts fit and how the main flows run, in diagrams | [architecture and flows](docs/platform/architecture.md) |
+| What the platform does, component by component | [docs/spec](docs/spec/00-README.md), starting with the [architecture](docs/spec/01-architecture.md) and the [security model](docs/spec/02-security-model.md) |
+| Every operation, contract, server setting and console route, with who may use it | the [reference](docs/reference/operations.md), written from the code: [operations](docs/reference/operations.md), [contracts](docs/reference/contracts.md), [server configuration](docs/reference/server-configuration.md), [console permissions](docs/reference/console-permissions.md) |
+| Why something is the way it is | the [decision log](docs/platform/decision-log.md), newest first, with an index at the top |
+| What is left to build | the [plan to completion](docs/platform/plan-to-completion.md) |
+| Questions waiting on the owner | [open decisions](docs/spec/09-open-decisions.md); answered ones are in [decided questions](docs/spec/10-decided-questions.md) |
+| How to run, deploy and support it | [operations](docs/platform/operations.md), [deploy](deploy/README.md), the [platform documents](docs/platform/README.md) |
+| What each test suite proves, and what CI runs | the [testing guide](docs/platform/testing.md) |
+| How each part builds and tests | the README in [contracts](contracts/README.md), [server](server/README.md), [console](console/README.md) and [agent](agent/README.md) |
 
 ## Build and test
 
-Each part builds and tests on its own. CI (`.github/workflows/platform-contracts.yml`) is set up to run on every push. Linux runs the contracts, the server with a real agent end to end, the console in a real browser, and a 1,000-agent load check. A Windows runner installs the real services and runs the write operations, real signed packages, a signed upgrade and an automatic rollback. It is green on `main` from `7d38a6a` (run 44675273893). The local suites below are still run on each change and quoted in the PR.
+Each part builds and tests on its own. CI (`.github/workflows/platform-contracts.yml`) runs on every push and pull request. Linux runs the contracts, the server with a real agent end to end, the console in a real browser, and a 1,000-agent load check. A Windows runner installs the real services and runs the write operations, real signed packages, a signed upgrade and an automatic rollback. The local suites below are run on each change and quoted in the PR.
 
 Run each line from the repository root:
 
@@ -58,7 +78,7 @@ Do not install the agent on a production cabinet from a developer build. Release
 
 ## Where it stands
 
-The build plan's milestones 0 to 12 are built: the agent, both APIs, the console, signed upgrades, the firewall policy, services, network diagnosis with the full read and path trace, crash investigation, time zones, fleet operations, evidence packages, known fixes with approval, and demo mode. The agent's catalogue has 56 operations (`contracts/schemas/operations/catalog.json`). The Midnight Navy and Electric Cyan design system is used throughout. What is left, item by item with what proves each, is the [plan to completion](docs/platform/plan-to-completion.md). The [roadmap](docs/spec/13-roadmap.md) is the owner's module list and the plan for it; it is not a status page, so read the code or the plan before taking a "to build" there as unbuilt.
+Built: the agent, both APIs, the console, signed upgrades, the firewall policy, services, network diagnosis with the full read and path trace, crash investigation, time zones, fleet operations, evidence packages, known fixes with approval, and demo mode. The agent's catalog has 54 operations (`contracts/schemas/operations/catalog.json`). The Midnight Navy and Electric Cyan design system is used throughout. What is left, item by item with what proves each, is the [plan to completion](docs/platform/plan-to-completion.md).
 
 The platform is live on the VPS, and real Windows machines have run the agent ([testing a live agent](docs/platform/live-test.md) has the detail):
 
@@ -73,6 +93,5 @@ Still to do before a field rollout, in the [plan to completion](docs/platform/pl
 - The rest of the write sweep on real hardware (the service and process writes, once an approved-programs list is set), and both sweeps on a real 32-bit machine. A 32-bit process on 64-bit Windows (the `-AllowArchitectureMismatch` test install) is shown the 32-bit registry, so there `software.list` lists only 32-bit programs; an install check alone covers neither.
 - The load test repeated on production hosting, the security review brief worked through by us in place of a bought test (D143), the incident-response steps and a database restore test.
 
-Decisions made and still open are in [open decisions](docs/spec/09-open-decisions.md). What comes next, module by module, is in the [roadmap](docs/spec/13-roadmap.md).
 
 The earlier C# demo that this platform replaced was removed in October 2026. It is still in git history.

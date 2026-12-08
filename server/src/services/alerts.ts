@@ -129,7 +129,7 @@ export async function processBatch(c: Tx, cabinetId: string, events: readonly Ev
       continue;
     }
     if (e.kind === "service") {
-      // Events from the broker's service watcher (docs/spec/12-milestones-8-to-12.md): an automatic restart opens a minor alert per service,
+      // Events from the broker's service watcher (docs/spec/05-server-spec.md "Watched services"): an automatic restart opens a minor alert per service,
       // 3 failed restarts a major one, recovery resolves it, and a missing or disabled watched service a minor one.
       const service = e.detail?.fields?.service, change = e.detail?.fields?.change;
       if (!service || !SERVICE_NAME.test(service) || !change) { outcomes[index] = { kind: "stored" }; continue; }

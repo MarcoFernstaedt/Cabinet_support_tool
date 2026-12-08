@@ -1,4 +1,4 @@
-// Services and processes on one cabinet (docs/spec/12-milestones-8-to-12.md, milestone 10): every Windows service with
+// Services and processes on one cabinet (docs/spec/04-agent-spec.md and 05-server-spec.md "Watched services"): every Windows service with
 // its state, start type and account; the watched services and how the broker is keeping them running; start, stop and
 // restart (Tier 2 and up, a confirmation click); and the processes, as Task Manager shows them. The agent refuses its own
 // and remote-access services and never changes a start type; the server checks every role again.

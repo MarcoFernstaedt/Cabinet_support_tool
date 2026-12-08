@@ -32,9 +32,9 @@ How to show the platform to the support team: your real agent on your own Window
 
 Demo mode adds four made-up clients and 121 cabinets next to your real ones, so the Fleet page looks like a real fleet. Every client is named "Demo · …" and tagged **Demo**, every cabinet says "Demo: simulated cabinet", and a banner on every page says demo mode is on.
 
-The made-up cabinets use the same server code as a real agent. They send heartbeats and events, their alerts come from the real alerts engine, and every answer they give is checked against the same output schema. Fixes work: applying the firewall policy closes its drift alert, starting the failing scanner service closes its alert, and renewing a lease or setting DNS changes what the next network check sees. The offline cabinet never answers, so its commands stay queued, like a real offline cabinet.
+The made-up cabinets use the same server code as a real agent. They send heartbeats and events, their alerts come from the real alerts engine, and every answer they give is checked against the same output schema. Fixes work: starting the failing scanner service closes its alert, setting the drawer address or the time zone back is read back from the cabinet, and setting the site's DNS servers changes what the next network check sees. The offline cabinet never answers, so its commands stay queued, like a real offline cabinet.
 
-Only an Admin can turn it on or off. Turning it off deletes every made-up client, site, cabinet, alert, event, command and the demo teammate. Real cabinets and their history are never touched, and the audit log keeps who did it.
+Only an Admin can turn it on or off. Turning it off deletes every made-up client, site, cabinet, alert, event, command and the demo teammate. A network check that covered only simulated cabinets goes; one that also covered real cabinets keeps them and their results. A rule made while the demo was on for one of the demo's error sources is switched off, not deleted; a rule made before it stays as it is. Real cabinets and their history are never touched, and the audit log keeps who did it.
 
 ### The fleet
 
@@ -45,32 +45,48 @@ Only an Admin can turn it on or off. Turning it off deletes every made-up client
 | Summit Animal Hospitals | Austin North (4), Dallas Uptown (4) |
 | Harbor Pet Hospitals | Boston Harbor, Portland East, Providence, Hartford: 20 cabinets each |
 
-The cabinets worth looking at:
+Turned on, the fleet shows an ordinary Monday morning: 15 of the 121 cabinets have something open, 6 of them major, and nothing is fleet-wide. Every date follows today's date, the Windows update the cabinets installed is this month's, and every cabinet reports the agent version built from this repository, except three Hartford cabinets an agent rollout has not reached yet.
 
-| Where | Cabinet | What is wrong |
-|---|---|---|
-| Midtown | Midtown Sync | Its firewall is on, unlike the client policy, so the satellites can't sync. One click fixes it. |
-| Midtown | Operating Room | Matches its baseline, but loses packets to the gateway and the card counts errors. A bad cable. |
-| Midtown | Procedure Room | Scanner dropped off three times in a day; its driver was installed about two hours before the first drop. |
-| Midtown | Reception, Waiting Room | Keep logging errors from the scanner's driver that no rule knows yet. |
-| Upper East Side | Pharmacy Sync, Lab, ICU, Treatment Room, Exam 1 to 3 | The same firewall problem as Midtown Sync, a fixed address from another network, a clock 7 minutes fast, a disconnected scanner, the wrong time zone (three of them, for the one-site bulk fix). |
-| Phoenix | Main Sync, Boarding, Front Desk, Exam Wing | Repeated blue screens, a scanner service that won't stay running, no DHCP lease, the wrong time zone. |
-| San Diego Bay | Pharmacy | Drive predicting failure. |
-| San Diego Recovery Center | Recovery | The wrong time zone. |
-| Tucson Walk-in | Intake | Three USB ports, a scanner expected, nothing detected. A cabinet alert only. |
-| Chicago | ER North, Oncology, Triage | DNS lookups failing, a Windows update failing, a fixed address with the wrong gateway. |
-| Denver | ICU Sync, Step-down, Rounds, Charting | Unrecognized errors, offline for 6 days, a 100 Mbps link, a nearly full drive. |
-| Austin | Surgery Suite, Isolation, Billing | The wrong time zone, repeated blue screens, errors from five sources (some map by themselves, two wait to be mapped). |
-| Dallas | Uptown Sync, Exam 1, Exam 2 | Still on the old DNS servers; Exam 3 is fine. |
-| Harbor | 80 cabinets | An overnight incident: a Windows update on almost all, then a storage driver on 16. 60 blue-screened and 12 are still restarting. Incidents shows the driver stands out and the update doesn't. |
+| Where | Cabinet | What is wrong | Severity |
+|---|---|---|---|
+| Portland East | Cabinet 08 | Drawer link lost: "Ethernet 2" no longer holds 172.23.0.1 since this morning. | Major |
+| Denver | Step-down | Offline for six days: moved, and not back on the network. | Major |
+| Boston Harbor | Cabinet 06 | Offline since last night. It shows as offline; the alert follows after 5 days, the platform's default. | |
+| Phoenix | Boarding | The scanner service it must keep running will not start. | Major |
+| Providence | Cabinet 13 | The firewall policy could not be held: a clinic group policy turns the domain profile back on. | Major |
+| Denver, Hartford | Charting, Cabinet 04 | Low disk space: 7.4 GB free (a warning), and 1.6 GB free (major). | Minor, major |
+| Austin | Isolation | Blue screens this week. | Minor |
+| Midtown | Procedure Room | Scanner dropping off since a driver update. | Minor |
+| Chicago | Oncology | A Windows update fails to install. | Minor |
+| San Diego Recovery Center, Upper East Side | Recovery, ICU | The wrong time zone, and a clock 7 minutes fast. | Minor |
+| Dallas | Uptown Sync, Exam 1, Exam 2 | Still on the old DNS servers: one site diagnosis, one bulk fix. | Minor |
+| Denver | ICU Sync | Errors that wait to be mapped to an issue. | Minor |
 
-## The guided demo
+That is all the demo fleet is: no staged stories and no scenario library. Tests that check a condition the ordinary day does not
+have (the overnight crash, a network fault) set it on the cabinets they name, through code the console and the API cannot reach.
 
-On a fresh install, an Admin opens Admin, then Set up and demo, and clicks **Start the guided demo** (the Demo guide has the same button). If the demo fleet isn't there, or has already been used, the button asks for an authenticator code and sets the demo up or resets it first, so the story always starts from the same place. Someone who isn't an Admin is told to ask one. It is one story of about sixteen steps, in a panel at the side of the real console. Every step opens the right page by itself. **Next** takes you there and outlines the control the step is about, and **Show me** does it again if you've scrolled away. You never type an address. They only point. They never click anything for you, with one exception: if you press Next on the whole-site step without clicking Diagnose network, the tour runs the check and opens its results so the next step has something to show.
+## The walkthrough
 
-1. **Midtown Manhattan: site-wide sync failure.** The exam rooms report sync failures. Check Exam Room 1 on its own, then the whole site at once. Link, address, gateway and DNS are fine, and the sync cabinet's firewall is what blocks the satellites. Apply the client policy with one click and the site checks itself again and comes back clean, apart from Operating Room, whose full read shows the packet loss and card errors. Save what fixed it once someone swaps the cable.
-2. **The scanner and the errors nobody has named.** Procedure Room's drops and the driver install. Then the unrecognized errors at Reception and Waiting Room: read the log, map the error to the Fingerprint scanner issue, then approve the fix that Priya (a made-up Tier 1 teammate) already submitted. It now shows up beside the alert as a possible fix.
-3. **A real cabinet, last.** Install the agent on a Windows computer, approve it, run the live test, read its network, and set the site's standards from it. The demo ends here, on the new cabinet's network page.
+The walkthrough teaches the console on the ordinary day. Anyone signed in starts it from the banner, the Demo guide or Admin, Set up
+and demo (**Start the walkthrough**). If demo mode is off, an Admin is asked for an authenticator code to turn it on first; anyone
+else is told to ask an Admin. It is a panel at the side of the real console that goes through it one area at a time, about twenty
+steps. **Next** opens each step's page and outlines what the step is about; you never type an address, and nothing has to be done to
+go on. Every step is a real page, so try anything it points at: nothing it suggests can spoil a later step, and there is nothing to
+reset.
+
+1. **Finding problems.** The Fleet page, then Alerts, then Dallas Uptown, whose site diagnosis finds three cabinets on the old DNS
+   servers and offers one fix for all three. One of them, diagnosed on its own.
+2. **One cabinet at a time.** The drawer check on the cabinet whose drawer link lost its address, Procedure Room's scanner drops and
+   the driver installed before them, the scanner service that will not start, the standard a clinic group policy keeps undoing, a wrong
+   time zone, a low drive.
+3. **What the platform learns.** Errors no rule knows yet, an event log, and the fix a made-up Tier 1 teammate (Priya) saved, waiting
+   for approval.
+4. **Across the fleet.** Incidents (none on an ordinary day) and Fleet operations.
+5. **A real cabinet, last.** Install the agent on a Windows computer, approve it, run the live test, and read its network. Once a
+   real cabinet is enrolled, even partway through, the walkthrough ends on its network page.
+
+The panel can be moved to the other side, and "Focus" turns off the dimming around the outlined control. Writes to simulated cabinets
+never count toward the hourly write limit.
 
 ### Known fixes
 
@@ -83,7 +99,3 @@ A member's fix waits for approval and only they can see it. An Admin, or a Tier 
 - **Is this live data?** Your laptop's is. The cabinets tagged Demo are simulated, but they answer through the same code and contracts as a real agent.
 - **Can it run commands on a cabinet?** Only the fixed operations in its catalog, each with a role check on the server and again on the cabinet. There is no shell, no script runner and no general file transfer.
 - **What does a cabinet need?** Outbound HTTPS to the server on port 8443 and nothing inbound.
-
-## The guided demo's action steps
-
-Each step that asks for something keeps Next disabled until it is done, and says what to do ("To continue: …"): run the single-cabinet and site diagnoses, apply the firewall policy, open the full reading, check the drawer and apply the client's firewall policy until it reads off (on Pharmacy Sync, whose firewall is on), open an event log entry, map the error, set a disabled service's start type to Manual (Procedure Room's Biometric Update Service), approve the teammate's fix, create the install token. The page is shown whole for a moment, then dimmed around the control the step is about, with the guide beside it. "Focus" in the guide turns the dimming off. Writes to simulated cabinets never count toward the hourly write limit.

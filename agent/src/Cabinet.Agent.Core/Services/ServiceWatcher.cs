@@ -4,7 +4,7 @@ using Cabinet.Agent.Core.Monitoring;
 namespace Cabinet.Agent.Core.Services;
 
 /// <summary>
-/// Keeps the watched services running (docs/spec/12-milestones-8-to-12.md, milestone 10). It runs in the broker, which
+/// Keeps the watched services running (docs/spec/05-server-spec.md "Watched services"). It runs in the broker, which
 /// has the rights to start services. Every check: a stopped service is started again. A failed restart is a start
 /// Windows refuses, or a service that stops again within 2 minutes of being started. After 3 in a row the watcher
 /// waits 15 minutes before trying again; 10 minutes of running resets the count. It never starts a disabled or refused

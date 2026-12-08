@@ -1,4 +1,4 @@
-// Diagnose network (docs/spec/12-milestones-8-to-12.md): one click runs the cabinet's network reads and tests and lists what
+// Diagnose network (docs/spec/16-network-troubleshooting.md): one click runs the cabinet's network reads and tests and lists what
 // is wrong, worst first, each with its evidence, how sure it is, and the fix. The server runs the checks; this shows them.
 import { useEffect, useRef, useState } from "react";
 import { api, describeError } from "../../lib/api";

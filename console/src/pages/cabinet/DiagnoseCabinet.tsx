@@ -1,4 +1,4 @@
-// Diagnose this cabinet (docs/spec/12-milestones-8-to-12.md "Milestone 12"): one click runs a fixed set of safe reads and the network checks, and
+// Diagnose this cabinet (docs/spec/05-server-spec.md "The troubleshooting workflow"): one click runs a fixed set of safe reads and the network checks, and
 // lists what is wrong, most important first, each with its evidence, how sure the platform is, the suggested fix, the runbook that applies and a
 // fix button where there is a safe one. The server runs the checks; this shows them.
 import { useEffect, useState } from "react";

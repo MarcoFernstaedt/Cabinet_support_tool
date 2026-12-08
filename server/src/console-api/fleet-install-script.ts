@@ -12,6 +12,7 @@
 // the next step on the last two lines of output. Windows PowerShell 5.1 syntax only, ASCII only. Every value is checked against its
 // exact shape before it is written into the script, so no value can close a quote.
 import { check, HOST, PEM, SHA256, TOKEN } from "./installer-launcher.js";
+import { platformCa } from "./platform-ca.js";
 
 export const FLEET_SCRIPT_NAME = "Install-CabinetAgent-Fleet.ps1";
 
@@ -22,7 +23,7 @@ export interface FleetScriptInput {
   host: string | null;
   port: number | null;
   caPem: string;
-  caSha256: string;
+  caSha256?: string;
   /** The SHA-256 of each architecture's package this server has. */
   packages: { "windows-x64": string | null; "windows-x86": string | null };
   token: string;
@@ -37,12 +38,12 @@ export function fleetInstallScript(o: FleetScriptInput): string {
   const origin = check(o.consoleOrigin, ORIGIN, "the console address (it must be https)");
   const host = check(o.host, HOST, "the agent API host");
   const port = Number.isInteger(o.port) && (o.port ?? 0) > 0 && (o.port ?? 0) < 65536 ? o.port! : 8443;
-  const caPem = check(o.caPem, PEM, "the platform CA").replace(/\r\n/g, "\n").trim();
-  const caSha = check(o.caSha256, SHA256, "the platform CA SHA-256").toUpperCase();
+  const ca = platformCa(check(o.caPem, PEM, "the platform CA"));
+  if (o.caSha256 !== undefined) check(o.caSha256, SHA256, "the platform CA SHA-256");
   const token = check(o.token, TOKEN, "the install token");
   if (!o.packages["windows-x64"] && !o.packages["windows-x86"]) throw new Error("the installer cannot be made: this server has no agent package");
 
-  return `# Installs the cabinet agent on this machine. Made for one site; run it as SYSTEM from a remote management tool.
+  const script = `# Installs the cabinet agent on this machine. Made for one site; run it as SYSTEM from a remote management tool.
 # Exit 0: installed, or already installed. Exit 1: not installed; the last two lines say why and what to do next.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -56,15 +57,12 @@ function Stop-Install([string] $What, [string] $How) {
 $consoleOrigin = '${origin}'
 $serverHost = '${host}'
 $serverPort = ${port}
-$caSha = '${caSha}'
+$caSha = '${ca.sha256}'
 $token = '${token}'
 $packages = @{
     'windows-x64' = ${shaLine(o.packages["windows-x64"])}
     'windows-x86' = ${shaLine(o.packages["windows-x86"])}
 }
-$caPem = @'
-${caPem}
-'@
 
 try {
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -149,7 +147,7 @@ try {
 
         $caFile = Join-Path $stage 'platform-ca.pem'
         $tokenFile = Join-Path $stage 'token.txt'
-        [IO.File]::WriteAllText($caFile, $caPem + "\`n", (New-Object Text.ASCIIEncoding))
+        [IO.File]::WriteAllBytes($caFile, [Convert]::FromBase64String('${ca.base64}'))
         [IO.File]::WriteAllText($tokenFile, $token, (New-Object Text.ASCIIEncoding))
 
         $powershell = Join-Path $PSHOME 'powershell.exe'
@@ -168,4 +166,5 @@ try {
     Stop-Install $_.Exception.Message 'Send this output to support.'
 }
 `;
+  return script.replace(/\n/g, "\r\n");
 }

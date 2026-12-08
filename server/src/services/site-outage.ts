@@ -1,4 +1,4 @@
-// Scenario B, a whole site offline (docs/spec/13-roadmap.md module 40). Checked every minute: a site whose active cabinets
+// Scenario B, a whole site offline (docs/spec/05-server-spec.md "Offline handling"). Checked every minute: a site whose active cabinets
 // (two or more) all stopped reporting within the same 10 minutes, in the last 7 days, gets a major alert on each of them.
 // A site whose cabinets are crashing in a loop is a crash incident, not an outage, so a site with an open reboot-loop
 // alert is left to that (the NOT EXISTS on ISSUE.rebootLoop below is that rule, not a typo for siteOutage: an open outage alert is simply

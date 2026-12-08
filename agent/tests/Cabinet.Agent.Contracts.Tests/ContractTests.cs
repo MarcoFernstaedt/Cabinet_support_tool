@@ -5,7 +5,7 @@ namespace Cabinet.Agent.Contracts.Tests;
 
 /// <summary>
 /// Proves the agent's C# contract types and the shared JSON Schemas describe
-/// the same messages (docs/spec/08-build-plan.md, milestone 0).
+/// the same messages (docs/spec/00-README.md "Ground rules for whoever writes the code").
 /// </summary>
 public sealed class ContractTests
 {

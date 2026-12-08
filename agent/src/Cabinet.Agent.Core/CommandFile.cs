@@ -5,7 +5,7 @@ namespace Cabinet.Agent.Core;
 
 /// <summary>
 /// The local test harness's input: a JSON array of command envelopes in a
-/// file (docs/spec/08-build-plan.md milestone 1). Each command goes through
+/// file (docs/spec/01-architecture.md "Repository layout"). Each command goes through
 /// exactly the same six checks as a command from the server; the file is only
 /// a different way to deliver it.
 /// </summary>

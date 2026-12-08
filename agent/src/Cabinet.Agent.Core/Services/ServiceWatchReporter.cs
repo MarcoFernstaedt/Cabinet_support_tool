@@ -5,7 +5,7 @@ namespace Cabinet.Agent.Core.Services;
 
 /// <summary>
 /// The network service's half of watched services: it reads the broker's watch status every minute and turns each
-/// change into a service event (docs/spec/12-milestones-8-to-12.md): restarted (minor), failing (major), recovered,
+/// change into a service event (docs/spec/05-server-spec.md "Watched services"): restarted (minor), failing (major), recovered,
 /// missing or disabled (minor). What it has reported is kept on disk, so a restart never reports the same thing twice.
 /// </summary>
 public sealed class ServiceWatchReporter(StateFile<ServiceWatchReporter.Seen> store, TimeProvider clock)

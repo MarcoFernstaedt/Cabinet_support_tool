@@ -14,7 +14,7 @@ namespace Cabinet.Agent.Windows.Tests;
 
 /// <summary>
 /// Proof that no process other than the network service can talk to the
-/// broker (docs/spec/08-build-plan.md milestone 1). This test process runs as
+/// broker (docs/spec/01-architecture.md "Testing to keep throughout"). This test process runs as
 /// an ordinary or administrator account, never as NT SERVICE\CabinetAgentNetwork,
 /// so it stands in for "any other process".
 /// </summary>

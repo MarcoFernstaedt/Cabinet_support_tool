@@ -1,4 +1,4 @@
-// The warning every change on a sync cabinet carries in its confirmation (docs/spec/13-roadmap.md module 37, the owner's decision): which
+// The warning every change on a sync cabinet carries in its confirmation (docs/spec/05-server-spec.md "Fleet operations", the owner's decision): which
 // satellites depend on it, so a person changing it knows who loses sync if the change takes it offline. A warning only: the confirmation
 // level is the operation's own, and the server decides what is allowed.
 

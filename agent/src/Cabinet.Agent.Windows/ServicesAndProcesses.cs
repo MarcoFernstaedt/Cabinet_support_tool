@@ -12,7 +12,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Cabinet.Agent.Windows;
 
 /// <summary>
-/// Windows services as the broker sees them (docs/spec/12-milestones-8-to-12.md): the list through WMI (Win32_Service),
+/// Windows services as the broker sees them (docs/spec/04-agent-spec.md, services.list): the list through WMI (Win32_Service),
 /// recovery settings through the service manager, and start/stop through ServiceController with bounded waits. Paths
 /// are reported without their arguments; no command line is ever read or returned.
 /// </summary>

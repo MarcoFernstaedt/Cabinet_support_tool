@@ -1,6 +1,6 @@
 namespace Cabinet.Agent.Contracts;
 
-// Time zone and clock (docs/spec/13-roadmap.md module 21): time.status, time.setZone and time.sync.
+// Time zone and clock (docs/spec/05-server-spec.md "Time zone and clock"): time.status, time.setZone and time.sync.
 
 public enum TimeServiceState { Running, Stopped, NotInstalled, Unknown }
 

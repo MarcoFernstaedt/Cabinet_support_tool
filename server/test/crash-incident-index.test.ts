@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { fleetCrashIncident } from "../src/services/crashes.js";
 import { createPool } from "../src/db/db.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
+import { cachedPlans } from "./plan-cache.js";
 
 let db: TestDatabase;
 test.before(async () => { db = await createTestDatabase(); });
@@ -48,16 +49,12 @@ test("the incident counts crashes whatever the source's case, only in its scope,
 test("both event statements seek events_error_key, with no scan of it", async () => {
   const { ids } = await client(2);
   await bugcheck(ids[0]!); await installed(ids[0]!);
-  await fleetCrashIncident(db.app, window());
   // The plans SQL Server cached for this database, read as its owner (the server's plan cache).
   const name = (await db.app.query<{ n: string }>("SELECT DB_NAME() AS n")).rows[0]!.n;
   const owner = await createPool(db.ownerUrl, { max: 1 });
   try {
     for (const fragment of ["JSON_QUERY(e.detail, '$.fields') AS fields_json", "SELECT DISTINCT TOP (100000) e.cabinet_id"]) {
-      const plans = (await owner.query<{ p: string }>(
-        `SELECT CAST(qp.query_plan AS nvarchar(max)) AS p FROM sys.dm_exec_query_stats qs CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) st
-           CROSS APPLY sys.dm_exec_query_plan(qs.plan_handle) qp
-          WHERE CHARINDEX($1, st.text) > 0 AND CHARINDEX($2, CAST(qp.query_plan AS nvarchar(max))) > 0`, [fragment, `[${name}]`])).rows.map(r => r.p);
+      const plans = await cachedPlans(owner, name, [fragment], () => fleetCrashIncident(db.app, window()));
       assert.ok(plans.length > 0, `a cached plan for "${fragment}"`);
       // An operator's own object, named before the operator ends or the next one starts.
       const on = (op: string, object: string) => new RegExp(`PhysicalOp="${op}"(?:(?!<\\/?RelOp)[^])*?<Object [^>]*${object}`);

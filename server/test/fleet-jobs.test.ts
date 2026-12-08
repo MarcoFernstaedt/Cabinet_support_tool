@@ -1,4 +1,4 @@
-// Fleet operations (docs/spec/13-roadmap.md modules 21 and 45): choosing cabinets, preview, the password bound to the
+// Fleet operations (docs/spec/05-server-spec.md "Fleet operations"): choosing cabinets, preview, the password bound to the
 // exact selection, jobs with a fixed target list, per-cabinet results and verification, pauses mid-job, resuming after a
 // restart, cancelling, hostile bodies, and scale. The simulated fleet answers through the real server paths.
 import test from "node:test";
@@ -15,6 +15,7 @@ import { issueStepUpToken } from "../src/auth/stepup.js";
 import * as totp from "../src/auth/totp.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { DemoSimulator, enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import * as fleetJobs from "../src/services/fleet-jobs.js";
 import { preview, resumeJobs, runJob, startJob } from "../src/services/fleet-jobs.js";
 import { takeLeasedCommands } from "../src/services/commands.js";
@@ -117,7 +118,7 @@ test.before(async () => {
   app = await buildConsoleApi({ pool: db.app, secrets, issuingKey: key, origin: ORIGIN, stream, logger: false, now: () => clock, fleetJobTiming: TIMING });
   const owner = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash) VALUES ($1, 'demo.owner', 'Demo owner', 'admin', 'x')`, [owner]);
-  await enableDemo(db.app, owner);
+  await enableDemo(db.app, owner, ALL_CONDITIONS);
   sim = new DemoSimulator(db.app, m => assert.fail(m), 25, [0, 20]);
   sim.start();
 });

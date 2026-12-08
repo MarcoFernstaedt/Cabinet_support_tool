@@ -6,7 +6,7 @@
 // installer picks the package for the machine's own Windows, so nobody has to know whether a cabinet is 32-bit or 64-bit.
 //
 // Two architectures exist because Windows cannot run a 64-bit program on 32-bit Windows, so the agent is built once per
-// architecture (docs/spec/18-built-designs.md §1). An architecture whose package is not on this server is reported as
+// architecture (docs/spec/01-architecture.md "The second Windows architecture (32-bit)"). An architecture whose package is not on this server is reported as
 // missing rather than silently swapped for the other one: the other one cannot install at all.
 import { createHash } from "node:crypto";
 import { createReadStream, statSync } from "node:fs";
@@ -20,6 +20,7 @@ import { boundTo, consumeStepUpToken } from "../auth/stepup.js";
 import { audit, transaction } from "../db/db.js";
 import { LAUNCHER_NAME, launcherScript, TOKEN } from "./installer-launcher.js";
 import { FLEET_SCRIPT_NAME, fleetInstallScript } from "./fleet-install-script.js";
+import { platformCa } from "./platform-ca.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
 /**
@@ -75,7 +76,7 @@ export async function setupRoutes(app: FastifyInstance, o: ConsoleApiOptions & {
 
   // The CA file the operator downloads and the value the installer checks it against are the same bytes, so both
   // routes read them from one place.
-  const caSha256 = () => createHash("sha256").update(o.issuingKey.certificatePem, "utf8").digest("hex").toUpperCase();
+  const caSha256 = () => platformCa(o.issuingKey.certificatePem).sha256;
 
   app.get("/api/admin/setup", async request => {
     const u = await o.guards.role(request, "admin");
@@ -108,7 +109,7 @@ export async function setupRoutes(app: FastifyInstance, o: ConsoleApiOptions & {
     if (fleet && !body.site) throw new Refused("site_required", 400, "a fleet install script is made for a site installer: choose the site");
     const [x64, x86] = await Promise.all(AGENT_ARCHITECTURES.map(a => packageInfo(a)));
     if (!x64 && !x86) throw new Refused("not_found", 404, "this server has no agent package to install");
-    const common = { host: o.agentSetup?.host ?? null, port: o.agentSetup?.port ?? null, caPem: o.issuingKey.certificatePem, caSha256: caSha256(), unsigned: unsignedBuild() };
+    const common = { host: o.agentSetup?.host ?? null, port: o.agentSetup?.port ?? null, caPem: o.issuingKey.certificatePem, unsigned: unsignedBuild() };
     const make = (token: string): { fileName: string; script: string } => fleet
       ? { fileName: FLEET_SCRIPT_NAME, script: fleetInstallScript({ ...common, token, consoleOrigin: o.origin, packages: { "windows-x64": x64?.sha256 ?? null, "windows-x86": x86?.sha256 ?? null } }) }
       : { fileName: LAUNCHER_NAME, script: launcherScript({ ...common, token,

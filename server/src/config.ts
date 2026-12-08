@@ -3,6 +3,7 @@
 import { fileURLToPath } from "node:url";
 import { parseDailyTime } from "./services/maintenance.js";
 import { parseRoles, type ServerRole } from "./roles.js";
+import { variable } from "./environment.js";
 
 export interface Config {
   /** What this process runs (SERVER_ROLES; F21.R3, decision-log D60): the agent API, the console API, the background jobs. Default: all three. */
@@ -54,7 +55,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("AGENT_API_PORT must be a port number.");
   const longPollSeconds = env.AGENT_LONG_POLL_SECONDS === undefined ? undefined : Number(env.AGENT_LONG_POLL_SECONDS);
   if (longPollSeconds !== undefined && !(Number.isInteger(longPollSeconds) && longPollSeconds >= 1 && longPollSeconds <= 110)) throw new Error("AGENT_LONG_POLL_SECONDS must be 1 to 110.");
-  const whole = (name: string, fallback: number, min: number, max: number): number => {
+  const whole = (name: string): number => {
+    const { default: fallback, min, max } = variable(name);
+    if (fallback === undefined || min === undefined || max === undefined) throw new Error(`${name} has no default or range in the environment table.`);
     const v = Number(env[name] ?? fallback);
     if (!Number.isInteger(v) || v < min || v > max) throw new Error(`${name} must be a whole number from ${min} to ${max}.`);
     return v;
@@ -76,13 +79,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       http2: env.AGENT_API_HTTP2 !== "false",
       // Processes serving the agent port (Node's cluster module shares it). One is enough for a few thousand cabinets; at 10,000 a single
       // process's event loop is the limit (TLS, HTTP/2 and the database driver all run on it), so use 2 or more on a 4-core server.
-      workers: whole("AGENT_API_WORKERS", 1, 1, 16),
-      admission: { newConnectionsPerSecond: whole("AGENT_NEW_CONNECTIONS_PER_SECOND", 300, 1, 10_000), requestsPerSecond: whole("AGENT_REQUESTS_PER_SECOND", 2_000, 10, 100_000),
+      workers: whole("AGENT_API_WORKERS"),
+      admission: { newConnectionsPerSecond: whole("AGENT_NEW_CONNECTIONS_PER_SECOND"), requestsPerSecond: whole("AGENT_REQUESTS_PER_SECOND"),
         // Open connections from one address (an IPv4 address or IPv6 /64). Raise it only where many cabinets share one address.
-        maxConnectionsPerSource: whole("AGENT_MAX_CONNECTIONS_PER_SOURCE", 256, 1, 100_000) } },
-    database: { agentPoolMax: whole("AGENT_DB_POOL_MAX", 20, 4, 200), consolePoolMax: whole("CONSOLE_DB_POOL_MAX", 10, 4, 100), jobsPoolMax: whole("JOBS_DB_POOL_MAX", 4, 1, 50) },
+        maxConnectionsPerSource: whole("AGENT_MAX_CONNECTIONS_PER_SOURCE") } },
+    database: { agentPoolMax: whole("AGENT_DB_POOL_MAX"), consolePoolMax: whole("CONSOLE_DB_POOL_MAX"), jobsPoolMax: whole("JOBS_DB_POOL_MAX") },
     tls: {},
-    packages: { dir: env.PACKAGE_DIR ?? fileURLToPath(new URL("../../../data/packages", import.meta.url)), maxBytes: Number(env.PACKAGE_MAX_MB ?? "500") * 1024 * 1024 },
+    packages: { dir: env.PACKAGE_DIR ?? fileURLToPath(new URL("../../../data/packages", import.meta.url)), maxBytes: whole("PACKAGE_MAX_MB") * 1024 * 1024 },
     releases: { dir: env.RELEASE_DIR ?? fileURLToPath(new URL("../../../data/releases", import.meta.url)), maxBytes: 500 * 1024 * 1024 },
     maintenanceAt: maintenanceAt(env.MAINTENANCE_AT),
     agentSetup: { host: publicHost, port: publicPort === "" ? port : Number(publicPort),
@@ -102,7 +105,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (env.NODE_ENV === "production") throw new Error("APPROVED_LIST_KEYS_DIR is for tests and refuses to run in production.");
     config.approvedListKeysDir = env.APPROVED_LIST_KEYS_DIR;
   }
-  if (!(config.packages.maxBytes > 0 && config.packages.maxBytes <= 2 * 1024 * 1024 * 1024)) throw new Error("PACKAGE_MAX_MB must be 1 to 2048.");
   // A different trusted publisher list is for tests only; production always uses contracts/trust, the list the agent compiles in.
   if (env.PACKAGE_TRUST_DIR) {
     if (env.NODE_ENV === "production") throw new Error("PACKAGE_TRUST_DIR is for tests and refuses to run in production.");

@@ -14,11 +14,30 @@
 - A clear banner on every page when writes are paused fleet-wide or for the client being viewed
 - Live updates arrive over the server's event stream; new major alerts appear without a refresh
 
+## Visual design
+
+The console is the **Mashura Support Console**. Every colour, size, space and radius comes from the tokens at the top of
+`console/src/styles.css`; components never use raw values. There is a dark theme (the default) and a light one.
+
+- Dark surfaces: #0B111B (page), #131F2D (panels, tables, dialogs), #172536 (table headers, inputs, nested rows). Dividers #293849,
+  and a stronger border, #4A5E73, for form controls and buttons so they meet 3:1 against the surfaces.
+- Dark text: #E8F1F5 primary, #A8B8C7 secondary, #8EA0B2 muted.
+- Accent: #22B8CF, for primary buttons (dark text), active navigation, links and focus rings only.
+- Status: healthy, warning, critical, information and off each have a colour and a tinted background, and always come with a text
+  label. Demo data has its own colour.
+- Compact tables and lists instead of cards; restrained radii; no gradients, glows or heavy shadows.
+
 ## Sign-in
 
 - Username and password first. If the account has two-factor on, a second step asks for the authenticator code.
 - Tier 2 and Admin users are taken through authenticator setup at their first login, before anything else.
 - Any user can turn two-factor on from their own account page. Tier 2 and Admin users cannot turn it off.
+- The sign-in page asks for the Mashura Support Team credentials and says nothing about recording; the audit log still records
+  what it must.
+- Authenticator setup is a QR code drawn in the browser from the setup link, so the key never goes to another service
+  (`qrcode-generator`, MIT, no dependencies of its own: a QR encoder is not in the standard library). The key is behind a
+  collapsed "Cannot scan it?" line. Each setup's account label carries a four-letter tag from its secret, for example
+  `sam (JGCA)`, so an account set up again is a different entry in the app from the old one.
 
 ## Navigation hierarchy
 
@@ -110,7 +129,7 @@ The steps follow 05-server-spec.md:
 
 - Lists every alert, filterable by severity, issue type, state, client, site and assigned person
 - Major alerts are highlighted. Clicking an unclaimed major alert claims it and opens its cabinet. If someone else got there first, the console says who.
-- Minor alerts appear only in their cabinet's view; major alerts also appear on the home page and in the Alerts tab (decided after Milestone 6, see 09-open-decisions.md).
+- Minor alerts appear only in their cabinet's view; major alerts also appear on the home page and in the Alerts tab (decided after Milestone 6, see [10-decided-questions.md](10-decided-questions.md#decided)).
 - Unrecognized errors have their own filter, each with Map to issue.
 - Offline filter: shows clients with offline cabinets and how many, then sites, then the cabinets. Cabinets past the admin's offline threshold also appear as real alerts.
 - Errors and alerts also appear in the client view and the cabinet view.

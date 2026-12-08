@@ -1,4 +1,4 @@
-// Write actions in the cabinet view (docs/spec/06-console-spec.md, 12-milestones-8-to-12.md): shown to the roles
+// Write actions in the cabinet view (docs/spec/06-console-spec.md, 02-security-model.md control 8): shown to the roles
 // the catalog allows on cabinets that accept changes, each behind a confirmation that says exactly what changes on
 // which cabinet: a click for quick, self-healing changes, or an authenticator code bound to the exact parameters.
 // The server and the agent check all of it again; nothing here is the protection.

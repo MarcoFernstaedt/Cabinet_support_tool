@@ -1,4 +1,4 @@
-// Diagnose this cabinet (Tier 1, docs/spec/12-milestones-8-to-12.md "Milestone 12"): one click runs a fixed set of safe reads on the cabinet,
+// Diagnose this cabinet (Tier 1, docs/spec/05-server-spec.md "The troubleshooting workflow"): one click runs a fixed set of safe reads on the cabinet,
 // each issued, checked and audited as the person who clicked (exactly as if they had run it on its own page), together with the network
 // diagnosis, and reads the answers with the fixed checks in cabinet-findings.ts. The result is one list of findings, most important first,
 // each with its evidence, how sure the platform is, the suggested fix, the runbook and known fixes that apply, and the fix button where

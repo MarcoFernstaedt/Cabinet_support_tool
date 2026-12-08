@@ -1,4 +1,4 @@
-// Time zone and clock (docs/spec/13-roadmap.md module 21). The zone a site's cabinets should use is the site's own, else its
+// Time zone and clock (docs/spec/05-server-spec.md "Time zone and clock"). The zone a site's cabinets should use is the site's own, else its
 // client's, else the fleet default (05-server-spec.md "Site policies"); each cabinet reports its zone and its clock offset in every heartbeat. A cabinet in the wrong zone, or whose clock is further off
 // than its site's tolerance (the site's own, else the client's, else the fleet's, else two minutes; D109), gets a minor alert, which closes on its own when the
 // heartbeat shows it right again.

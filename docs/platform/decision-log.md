@@ -4,6 +4,477 @@ Every choice made while building, with why, what else was considered, what it co
 end-of-project review, where each one is gone over again. Newest first. Figures say whether they were **measured** (with
 where) or **worked out** from limits in the code; nothing here is an estimate presented as a measurement.
 
+## Index
+
+| | Date | Decision |
+|---|---|---|
+| [D202](#d202-a-testing-guide-and-every-console-page-must-be-opened-by-a-browser-test-which-ci-proves-from-the-addresses-the-tests-open-2026-12-08) | 2026-12-08 | A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open |
+| [D201](#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08) | 2026-12-08 | The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it |
+| [D200](#d200-the-reference-is-written-from-the-code-operations-contracts-server-settings-and-console-routes-and-ci-fails-when-they-differ-2026-12-07) | 2026-12-07 | The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ |
+| [D199](#d199-the-architecture-is-drawn-containers-deployment-trust-boundaries-and-the-main-flows-as-diagrams-kept-in-the-repository-2026-12-07) | 2026-12-07 | The architecture is drawn: containers, deployment, trust boundaries and the main flows, as diagrams kept in the repository |
+| [D198](#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07) | 2026-12-07 | The specs describe what is built; milestone and roadmap specs retire, and a link check holds every reference |
+| [D197](#d197-the-plan-cache-tests-survive-another-tests-database-work-the-lock-test-waits-for-its-holder-the-claim-race-waits-for-the-claim-and-the-signing-test-reports-what-happened-when-one-admin-signs-two-waiting-versions-at-the-same-moment-2026-12-07) | 2026-12-07 | The plan-cache tests survive another test's database work, the lock test waits for its holder, the claim race waits for the claim, and the signing test reports what happened when one Admin signs two waiting versions at the same moment |
+| [D196](#d196-five-tests-that-failed-on-timing-not-on-what-they-check-now-wait-for-the-event-they-depend-on-2026-12-07) | 2026-12-07 | Five tests that failed on timing, not on what they check, now wait for the event they depend on |
+| [D195](#d195-alerts-reach-teams-slack-or-any-endpoint-through-signed-webhooks-grouped-by-site-retried-and-a-failing-route-is-itself-an-alert-2026-12-07) | 2026-12-07 | Alerts reach Teams, Slack or any endpoint through signed webhooks, grouped by site, retried, and a failing route is itself an alert |
+| [D194](#d194-each-scheduled-job-and-each-nightly-backup-records-how-it-ended-and-system-health-alerts-on-a-late-job-or-a-missing-off-server-copy-2026-12-07) | 2026-12-07 | Each scheduled job and each nightly backup records how it ended, and System health alerts on a late job or a missing off-server copy |
+| [D193](#d193-the-storage-health-reads-leave-the-agent-and-the-contracts-older-agents-reports-are-still-accepted-2026-12-07) | 2026-12-07 | The storage-health reads leave the agent and the contracts; older agents' reports are still accepted |
+| [D192](#d192-a-transaction-refuses-a-second-statement-while-one-is-running-at-once-with-a-named-error-2026-12-07) | 2026-12-07 | A transaction refuses a second statement while one is running, at once, with a named error |
+| [D191](#d191-a-replacement-keeps-the-old-name-by-default-from-the-console-and-the-command-line-2026-12-07) | 2026-12-07 | A replacement keeps the old name by default, from the console and the command line |
+| [D190](#d190-input-patterns-end-at-the-end-of-the-text-and-a-paths-no--or--step-check-covers-the-root-2026-12-07) | 2026-12-07 | Input patterns end at the end of the text, and a path's "no . or .. step" check covers the root |
+| [D189](#d189-drawer-link-lost-a-major-alert-when-a-cabinets-drawer-address-is-gone-seen-within-about-a-minute-2026-12-07) | 2026-12-07 | Drawer link lost: a major alert when a cabinet's drawer address is gone, seen within about a minute |
+| [D188](#d188-a-timed-out-input-match-is-a-refused-value-and-the-patterns-limit-is-1-s-instead-of-50-ms-2026-12-07) | 2026-12-07 | A timed-out input match is a refused value, and the patterns' limit is 1 s instead of 50 ms |
+| [D187](#d187-low-disk-space-on-every-drive-the-agent-reports-its-drives-hourly-the-server-judges-them-against-thresholds-2026-12-07) | 2026-12-07 | Low disk space on every drive: the agent reports its drives hourly, the server judges them against thresholds |
+| [D186](#d186-the-plan-to-completion-is-re-ordered-after-five-adversarial-passes-96-prs-with-hardening-notifications-and-a-pilot-track-first-2026-12-07) | 2026-12-07 | The plan to completion is re-ordered after five adversarial passes: 96 PRs, with hardening, notifications and a pilot track first |
+| [D185](#d185-enforcement-engine-agent-put-back-the-broker-verifies-an-admin-signed-per-cabinet-policy-and-holds-it-even-offline-and-acknowledges-its-revision-2026-12-06) | 2026-12-06 | Enforcement engine, agent put-back: the broker verifies an Admin-signed per-cabinet policy and holds it, even offline, and acknowledges its revision |
+| [D184](#d184-enforcement-engine-server-side-foundation-a-cabinets-enforceable-standards-resolved-to-a-desired-state-with-a-per-category-holdobserve-mode-2026-12-05) | 2026-12-05 | Enforcement engine, server-side foundation: a cabinet's enforceable standards resolved to a desired state with a per-category hold/observe mode |
+| [D183](#d183-a-driver-for-a-broken-device-installs-from-the-devices-tab-reusing-the-library-install-2026-12-04) | 2026-12-04 | A driver for a broken device installs from the Devices tab, reusing the library install |
+| [D182](#d182-a-cabinet-not-being-assigned-an-ip-address-raises-a-tracked-alert-on-dhcp-or-a-static-address-2026-12-04) | 2026-12-04 | A cabinet not being assigned an IP address raises a tracked alert, on DHCP or a static address |
+| [D181](#d181-the-drawer-link-addresses-are-a-console-managed-fleet-list-seeded-172230124-not-a-hard-coded-constant-2026-12-04) | 2026-12-04 | The drawer-link addresses are a console-managed fleet list, seeded 172.23.0.1/24, not a hard-coded constant |
+| [D180](#d180-services-can-be-kept-disabled-set-for-the-fleet-with-client-site-and-cabinet-exceptions-shown-and-applied-by-hand-never-on-a-sync-cabinet-2026-12-04) | 2026-12-04 | Services can be kept disabled, set for the fleet with client, site and cabinet exceptions; shown and applied by hand, never on a sync cabinet |
+| [D179](#d179-a-usb-power-policy-keeps-windows-usb-selective-suspend-off-set-for-the-fleet-with-client-and-site-exceptions-2026-12-04) | 2026-12-04 | A USB power policy keeps Windows' USB selective suspend off, set for the fleet with client and site exceptions |
+| [D178](#d178-a-cabinet-can-be-renamed-to-match-its-pcs-windows-host-name-from-the-cabinet-view-2026-12-04) | 2026-12-04 | A cabinet can be renamed to match its PC's Windows host name, from the cabinet view |
+| [D177](#d177-a-software-library-package-declares-the-windows-versions-it-is-for-a-cabinet-on-another-windows-is-left-out-of-a-rollout-never-failed-2026-12-03) | 2026-12-03 | A software-library package declares the Windows versions it is for; a cabinet on another Windows is left out of a rollout, never failed |
+| [D176](#d176-the-console-loads-one-landing-shell-and-every-other-page-as-its-own-route-chunk-2026-12-03) | 2026-12-03 | The console loads one landing shell, and every other page as its own route chunk |
+| [D175](#d175-test-databases-are-restored-from-a-migrated-template-not-migrated-one-by-one-2026-12-03) | 2026-12-03 | Test databases are restored from a migrated template, not migrated one by one |
+| [D174](#d174-running-an-action-on-one-cabinet-with-the-two-action-races-closed-2026-12-02) | 2026-12-02 | Running an action on one cabinet, with the two action races closed |
+| [D173](#d173-actions-an-admin-builds-a-support-task-from-fixed-operations-and-a-second-admin-signs-it-2026-12-01) | 2026-12-01 | Actions: an Admin builds a support task from fixed operations, and a second Admin signs it |
+| [D172](#d172-one-batch-engine-several-canaries-that-must-all-succeed-sync-cabinets-first-one-change-per-sync-group-2026-12-01) | 2026-12-01 | One batch engine: several canaries that must all succeed, sync cabinets first, one change per sync group |
+| [D171](#d171-the-rollout-pages-show-a-person-only-the-clients-they-may-run-rollouts-for-2026-11-30) | 2026-11-30 | The rollout pages show a person only the clients they may run rollouts for |
+| [D170](#d170-approvals-leave-the-top-bar-and-a-request-is-checked-against-its-targets-clients-when-it-is-asked-2026-11-30) | 2026-11-30 | Approvals leave the top bar, and a request is checked against its target's clients when it is asked |
+| [D169](#d169-approval-requests-a-tier-2-decides-with-a-reason-and-a-code-before-a-tier-1s-rollout-starts-2026-11-30) | 2026-11-30 | Approval requests: a Tier 2 decides, with a reason and a code, before a Tier 1's rollout starts |
+| [D168](#d168-abilities-an-admin-grants-for-every-client-or-named-ones-with-run-rollouts-as-the-first-one-checked-2026-11-30) | 2026-11-30 | Abilities an Admin grants, for every client or named ones, with Run rollouts as the first one checked |
+| [D167](#d167-the-approved-plan-and-capability-reporting-as-its-first-item-2026-11-30) | 2026-11-30 | The approved plan, and capability reporting as its first item |
+| [D166](#d166-batch-1-can-name-several-canary-cabinets-2026-11-30-built-2026-12-01-in-d172) |  | Batch 1 can name several canary cabinets (2026-11-30, built 2026-12-01 in D172) |
+| [D165](#d165-a-change-watch-across-the-fleet-the-library-beyond-drivers-a-prune-pass-and-one-feature-per-pr-2026-11-26) | 2026-11-26 | A change watch across the fleet, the library beyond drivers, a prune pass, and one feature per PR |
+| [D164](#d164-a-software-library-package-rolls-out-on-the-rollout-engine-2026-11-26) | 2026-11-26 | A software-library package rolls out on the rollout engine |
+| [D163](#d163-the-cabinet-read-only-flag-defaults-to-0-2026-11-29) | 2026-11-29 | The cabinet read-only flag defaults to 0 |
+| [D162](#d162-the-write-pause-applies-at-issue-and-at-lease-2026-11-29) | 2026-11-29 | The write pause applies at issue and at lease |
+| [D161](#d161-an-agent-rollout-has-a-target-and-the-batches-its-starter-sets-2026-11-26) | 2026-11-26 | An agent rollout has a target and the batches its starter sets |
+| [D160](#d160-rollouts-get-a-target-a-canary-and-batches-for-agent-releases-and-library-packages-as-a-grantable-permission-2026-11-26) | 2026-11-26 | Rollouts get a target, a canary and batches, for agent releases and library packages, as a grantable permission |
+| [D159](#d159-the-windows-ci-run-finds-its-adapter-through-the-default-route-2026-11-26) | 2026-11-26 | The Windows CI run finds its adapter through the default route |
+| [D158](#d158-the-console-shows-what-the-affected-cabinets-are-2026-11-26) | 2026-11-26 | The console shows what the affected cabinets are |
+| [D157](#d157-a-fleet-incident-compares-the-attributes-its-cabinets-have-2026-11-26) | 2026-11-26 | A fleet incident compares the attributes its cabinets have |
+| [D156](#d156-the-console-adds-process-items-and-shows-their-differences-in-words-2026-11-26) | 2026-11-26 | The console adds process items and shows their differences in words |
+| [D155](#d155-process-expectations-how-they-are-written-judged-and-shown-2026-11-26) | 2026-11-26 | Process expectations: how they are written, judged and shown |
+| [D154](#d154-the-fleet-reports-are-measured-at-10000-cabinets-each-against-its-own-data-and-need-no-change-2026-11-26) | 2026-11-26 | The fleet reports are measured at 10,000 cabinets, each against its own data, and need no change |
+| [D153](#d153-the-fleet-crash-incident-reads-its-events-through-events_error_key-2026-11-25) | 2026-11-25 | The fleet crash incident reads its events through events_error_key |
+| [D152](#d152-smart-and-drive-risk-are-removed-free-space-is-kept-2026-11-25) | 2026-11-25 | SMART and drive risk are removed; free space is kept |
+| [D151](#d151-an-applied-migration-file-may-never-change-even-its-comments-2026-11-25) | 2026-11-25 | An applied migration file may never change, even its comments |
+| [D150](#d150-the-repository-consolidated-and-pruned-2026-11-25) | 2026-11-25 | The repository consolidated and pruned |
+| [D149](#d149-the-approved-programs-editor-flags-a-service-entry-no-cabinet-can-use-2026-11-25) | 2026-11-25 | The approved-programs editor flags a service entry no cabinet can use |
+| [D148](#d148-the-server-readme-says-what-a-local-linux-run-of-the-suite-needs-2026-11-25) | 2026-11-25 | The server README says what a local Linux run of the suite needs |
+| [D146](#d146-no-live-document-says-github-actions-is-on-hold-2026-11-23) | 2026-11-23 | No live document says GitHub Actions is on hold |
+| [D147](#d147-a-network-diagnosis-counts-the-fixes-it-showed-before-it-says-it-is-done-2026-11-23) | 2026-11-23 | A network diagnosis counts the fixes it showed before it says it is done |
+| [D145](#d145-the-demo-suite-answers-its-time-commands-itself-and-waits-for-the-simulator-to-stop-2026-11-23) | 2026-11-23 | The demo suite answers its time commands itself and waits for the simulator to stop |
+| [D144](#d144-the-remaining-open-choices-taken-as-recommended-2026-11-23) | 2026-11-23 | The remaining open choices, taken as recommended |
+| [D143](#d143-no-purchases-our-own-roots-and-offline-keys-2026-11-23) | 2026-11-23 | No purchases: our own roots and offline keys |
+| [D142](#d142-process-and-task-expectations-are-baseline-items-shown-as-differences-2026-11-23) | 2026-11-23 | Process and task expectations are baseline items, shown as differences |
+| [D141](#d141-one-database-for-the-fleet-2026-11-23) | 2026-11-23 | One database for the fleet |
+| [D140](#d140-the-alert-list-reads-its-page-through-an-index-2026-11-20) | 2026-11-20 | The alert list reads its page through an index |
+| [D139](#d139-the-services-table-can-wrap-its-start-type-and-its-buttons-2026-11-20) | 2026-11-20 | The services table can wrap its start type and its buttons |
+| [D138](#d138-the-same-error-elsewhere-reads-the-matching-events-through-an-index-2026-11-20) | 2026-11-20 | "The same error elsewhere" reads the matching events through an index |
+| [D137](#d137-the-heartbeats-backoff-cap-is-tested-on-a-clock-the-test-moves-2026-11-20) | 2026-11-20 | The heartbeat's backoff cap is tested on a clock the test moves |
+| [D136](#d136-the-browser-tests-sign-in-waits-for-the-skipped-tour-to-be-recorded-2026-11-20) | 2026-11-20 | The browser tests' sign-in waits for the skipped tour to be recorded |
+| [D131](#d131-a-fleet-jobs-withdrawal-compares-issue-times-at-their-own-precision-2026-11-20) | 2026-11-20 | A fleet job's withdrawal compares issue times at their own precision |
+| [D130](#d130-the-baseline-alert-diagnosis-test-waits-for-its-own-diagnosis-2026-11-20) | 2026-11-20 | The baseline-alert diagnosis test waits for its own diagnosis |
+| [D129](#d129-a-replacement-renames-re-links-and-retires-through-the-owners-2026-11-18) | 2026-11-18 | A replacement renames, re-links and retires through the owners |
+| [D128](#d128-an-enrolment-approval-creates-its-cabinet-through-cabinetsts-2026-11-18) | 2026-11-18 | An enrolment approval creates its cabinet through cabinets.ts |
+| [D127](#d127-a-cabinets-role-is-changed-through-cabinetsts-2026-11-18) | 2026-11-18 | A cabinet's role is changed through cabinets.ts |
+| [D126](#d126-the-presence-batch-records-its-contacts-through-cabinetsts-2026-11-18) | 2026-11-18 | The presence batch records its contacts through cabinets.ts |
+| [D125](#d125-an-enrolment-approval-creates-its-client-and-site-through-admints-and-sets-the-sites-zone-through-timets-2026-11-18) | 2026-11-18 | An enrolment approval creates its client and site through admin.ts, and sets the site's zone through time.ts |
+| [D124](#d124-the-bulk-import-creates-its-clients-and-sites-through-admints-2026-11-18) | 2026-11-18 | The bulk import creates its clients and sites through admin.ts |
+| [D123](#d123-a-file-facts-list-is-written-with-one-fixed-statement-per-level-2026-11-18) | 2026-11-18 | A file-facts list is written with one fixed statement per level |
+| [D122](#d122-an-approved-programs-list-is-written-with-one-fixed-statement-per-level-2026-11-18) | 2026-11-18 | An approved-programs list is written with one fixed statement per level |
+| [D121](#d121-a-clients-or-sites-scanner-hardware-ids-are-written-in-one-place-device-settingsts-2026-11-18) | 2026-11-18 | A client's or site's scanner hardware IDs are written in one place, device-settings.ts |
+| [D120](#d120-a-watched-services-list-is-written-in-one-place-watched-servicests-2026-11-18) | 2026-11-18 | A watched-services list is written in one place, watched-services.ts |
+| [D119](#d119-a-cabinets-make-and-model-are-written-in-one-place-config-ingestts-2026-11-18) | 2026-11-18 | A cabinet's make and model are written in one place, config-ingest.ts |
+| [D118](#d118-a-setting-column-on-a-client-site-or-cabinet-is-owned-by-its-feature-module-2026-11-18) | 2026-11-18 | A setting column on a client, site or cabinet is owned by its feature module |
+| [D117](#d117-settings-rows-are-removed-only-by-settingsts-through-removesetting-2026-11-17) | 2026-11-17 | Settings rows are removed only by settings.ts, through removeSetting |
+| [D116](#d116-the-console-sign-ins-account-writes-go-through-usersts-the-users-owner-2026-11-17) | 2026-11-17 | The console sign-in's account writes go through users.ts, the users' owner |
+| [D115](#d115-the-command-lines-account-writes-go-through-usersts-the-users-owner-2026-11-17) | 2026-11-17 | The command line's account writes go through users.ts, the users' owner |
+| [D114](#d114-a-person-over-their-write-limit-is-paused-by-usersts-the-users-owner-2026-11-17) | 2026-11-17 | A person over their write limit is paused by users.ts, the users' owner |
+| [D113](#d113-a-failed-sign-in-is-counted-against-the-account-by-usersts-the-users-owner-2026-11-17) | 2026-11-17 | A failed sign-in is counted against the account by users.ts, the users' owner |
+| [D112](#d112-a-batchs-event-links-are-written-by-eventsts-the-events-owner-2026-11-17) | 2026-11-17 | A batch's event links are written by events.ts, the events' owner |
+| [D110](#d110-a-failed-migrations-alert-is-raised-by-securityts-and-the-command-line-asks-for-it-2026-11-17) | 2026-11-17 | A failed migration's alert is raised by security.ts, and the command line asks for it |
+| [D109](#d109-the-clock-tolerance-is-set-site-by-site-from-10-to-120-seconds-2026-11-17) | 2026-11-17 | The clock tolerance is set site by site, from 10 to 120 seconds |
+| [D108](#d108-the-demo-simulator-and-usb-sqlts-are-accepted-writers-not-debt-2026-11-17) | 2026-11-17 | The demo simulator and usb-sql.ts are accepted writers, not debt |
+| [D107](#d107-the-firewall-alert-opens-and-closes-through-alertsts-by-named-condition-2026-11-17) | 2026-11-17 | The firewall alert opens and closes through alerts.ts, by named condition |
+| [D106](#d106-the-time-zone-and-clock-alerts-open-and-close-through-alertsts-by-named-condition-2026-11-17) | 2026-11-17 | The time zone and clock alerts open and close through alerts.ts, by named condition |
+| [D105](#d105-an-alert-folded-into-itself-keeps-its-events-as-before-d104-2026-11-16) | 2026-11-16 | An alert folded into itself keeps its events, as before D104 |
+| [D104](#d104-a-rules-regroup-moves-the-alerts-events-through-eventsts-the-events-owner-2026-11-16) | 2026-11-16 | A rule's regroup moves the alert's events through events.ts, the events' owner |
+| [D103](#d103-a-fleet-job-withdraws-its-outstanding-commands-through-commandsts-the-commands-owner-2026-11-16) | 2026-11-16 | A fleet job withdraws its outstanding commands through commands.ts, the commands' owner |
+| [D102](#d102-bulk-changes-queue-their-commands-through-commandsts-the-commands-owner-2026-11-16) | 2026-11-16 | Bulk changes queue their commands through commands.ts, the commands' owner |
+| [D101](#d101-a-cabinet-replacement-closes-the-old-cabinets-alerts-through-alertsts-the-alerts-owner-2026-11-16) | 2026-11-16 | A cabinet replacement closes the old cabinet's alerts through alerts.ts, the alerts' owner |
+| [D100](#d100-switching-a-clients-fingerprint-scanner-off-closes-its-alerts-through-alertsts-the-alerts-owner-2026-11-16) | 2026-11-16 | Switching a client's fingerprint scanner off closes its alerts through alerts.ts, the alerts' owner |
+| [D99](#d99-the-site-outage-check-closes-its-alerts-through-alertsts-the-alerts-owner-2026-11-16) | 2026-11-16 | The site-outage check closes its alerts through alerts.ts, the alerts' owner |
+| [D98](#d98-the-disk-filling-forecast-closes-its-alert-through-alertsts-the-alerts-owner-2026-11-16) | 2026-11-16 | The disk-filling forecast closes its alert through alerts.ts, the alerts' owner |
+| [D97](#d97-the-baseline-alert-ordering-test-locks-the-alert-by-its-id-2026-11-15) | 2026-11-15 | The baseline-alert ordering test locks the alert by its id |
+| [D96](#d96-the-heartbeat-closes-a-reboot-loop-alert-through-alertsts-the-alerts-owner-2026-11-15) | 2026-11-15 | The heartbeat closes a reboot-loop alert through alerts.ts, the alerts' owner |
+| [D95](#d95-a-rule-going-live-closes-the-alerts-it-regroups-through-alertsts-the-alerts-owner-2026-11-15) | 2026-11-15 | A rule going live closes the alerts it regroups through alerts.ts, the alerts' owner |
+| [D94](#d94-service-recovery-peer-differences-and-firmware-drift-retitle-and-close-their-alerts-through-alertsts-2026-11-15) | 2026-11-15 | Service recovery, peer differences and firmware drift retitle and close their alerts through alerts.ts |
+| [D93](#d93-the-baseline-alert-ordering-test-starts-the-diagnosis-only-once-its-holder-holds-the-alert-2026-11-15) | 2026-11-15 | The baseline-alert ordering test starts the diagnosis only once its holder holds the alert |
+| [D92](#d92-the-network-diagnosis-and-the-file-version-check-close-their-alerts-through-alertsts-the-alerts-owner-2026-11-15) | 2026-11-15 | The network diagnosis and the file-version check close their alerts through alerts.ts, the alerts' owner |
+| [D91](#d91-a-diagnosis-that-has-finished-stays-as-it-finished-2026-11-15) | 2026-11-15 | A diagnosis that has finished stays as it finished |
+| [D90](#d90-every-write-to-diagnoses-goes-through-diagnosediagnosests-the-tables-new-owner-2026-11-15) | 2026-11-15 | Every write to diagnoses goes through diagnose/diagnoses.ts, the table's new owner |
+| [D89](#d89-every-place-that-checks-a-certificate-serial-uses-one-rule-the-tables-upper-case-hex-2-to-64-digits-2026-11-15) | 2026-11-15 | Every place that checks a certificate serial uses one rule, the table's: upper-case hex, 2 to 64 digits |
+| [D88](#d88-the-operations-checks-resolve-their-alerts-through-securityts-the-alerts-owner-2026-11-15) | 2026-11-15 | The operations checks resolve their alerts through security.ts, the alerts' owner |
+| [D87](#d87-enrollment-and-replacement-record-and-revoke-certificates-through-cabinetsts-their-owner-2026-11-15) | 2026-11-15 | Enrollment and replacement record and revoke certificates through cabinets.ts, their owner |
+| [D86](#d86-the-console-routes-two-writes-to-sessions-go-through-authsessionsts-its-owner-2026-11-15) | 2026-11-15 | The console routes' two writes to sessions go through auth/sessions.ts, its owner |
+| [D85](#d85-a-screen-that-picks-one-of-a-sites-cabinets-offers-every-cabinet-of-the-site-2026-11-15) | 2026-11-15 | A screen that picks one of a site's cabinets offers every cabinet of the site |
+| [D84](#d84-an-agents-firewall-event-is-recorded-by-commandsts-the-firewall-historys-owner-2026-11-15) | 2026-11-15 | An agent's firewall event is recorded by commands.ts, the firewall history's owner |
+| [D83](#d83-a-cancelled-fleet-jobs-page-follows-it-until-the-batch-already-sent-has-finished-2026-11-14) | 2026-11-14 | A cancelled fleet job's page follows it until the batch already sent has finished |
+| [D82](#d82-a-rollout-batch-whose-every-cabinet-stays-offline-moves-on-rather-than-holding-the-rollout-open-2026-11-15) | 2026-11-15 | A rollout batch whose every cabinet stays offline moves on, rather than holding the rollout open |
+| [D81](#d81-a-sites-cabinets-are-paged-by-the-server-from-the-route-to-the-site-page-2026-11-14) | 2026-11-14 | A site's cabinets are paged by the server, from the route to the site page |
+| [D80](#d80-a-rollout-completes-only-with-every-offer-answered-and-closes-every-target-still-waiting-2026-11-14) | 2026-11-14 | A rollout completes only with every offer answered, and closes every target still waiting |
+| [D79](#d79-the-browser-tests-sign-in-helper-returns-only-once-the-sign-in-is-complete-2026-11-10) | 2026-11-10 | The browser tests' sign-in helper returns only once the sign-in is complete |
+| [D78](#d78-load-samples-are-stored-only-by-the-heartbeat-in-cabinetsts-2026-11-10) | 2026-11-10 | Load samples are stored only by the heartbeat in cabinets.ts |
+| [D77](#d77-old-drive-and-load-samples-removed-by-drivests-and-cabinetsts-2026-11-10) | 2026-11-10 | Old drive and load samples removed by drives.ts and cabinets.ts |
+| [D76](#d76-old-notifications-are-removed-by-dbts-their-owner-2026-11-09) | 2026-11-09 | Old notifications are removed by db.ts, their owner |
+| [D75](#d75-event-and-alert-retention-run-by-eventsts-and-alertsts-2026-11-09) | 2026-11-09 | Event and alert retention run by events.ts and alerts.ts |
+| [D74](#d74-five-more-retention-sweeps-run-by-their-tables-owners-2026-11-09) | 2026-11-09 | Five more retention sweeps run by their tables' owners |
+| [D73](#d73-finished-fleet-jobs-and-their-results-are-retained-by-fleet-jobsts-2026-11-09) | 2026-11-09 | Finished fleet jobs and their results are retained by fleet-jobs.ts |
+| [D72](#d72-old-command-results-and-firewall-history-are-retained-by-commandsts-2026-11-09) | 2026-11-09 | Old command results and firewall history are retained by commands.ts |
+| [D71](#d71-retention-sweeps-move-to-the-tables-owners-starting-with-sessions-and-step-up-tokens-2026-11-09) | 2026-11-09 | Retention sweeps move to the tables' owners, starting with sessions and step-up tokens |
+| [D70](#d70-sign_ins-and-user_devices-each-auth-module-stops-writing-the-others-table-2026-11-09) | 2026-11-09 | sign_ins and user_devices: each auth module stops writing the other's table |
+| [D69](#d69-every-write-to-issue_types-goes-through-rulests-2026-11-09) | 2026-11-09 | Every write to issue_types goes through rules.ts |
+| [D68](#d68-the-certificate-checks-write-to-notifications-goes-through-notify-2026-11-09) | 2026-11-09 | The certificate check's write to notifications goes through notify() |
+| [D67](#d67-approvals-write-to-enrollment_baselines-goes-through-its-owner-2026-11-09) | 2026-11-09 | Approval's write to enrollment_baselines goes through its owner |
+| [D66](#d66-the-write-to-config_changes-from-the-drift-check-goes-through-its-owner-2026-11-09) | 2026-11-09 | The write to config_changes from the drift check goes through its owner |
+| [D65](#d65-the-first-cross-module-write-paid-down-every-write-to-fleet_patterns-goes-through-its-owner-2026-11-09) | 2026-11-09 | The first cross-module write paid down: every write to fleet_patterns goes through its owner |
+| [D64](#d64-a-network-diagnosis-settles-its-baseline-alert-before-it-says-it-is-done-2026-11-09) | 2026-11-09 | A network diagnosis settles its baseline alert before it says it is done |
+| [D63](#d63-the-readings-search-reads-each-answers-names-not-its-stored-json-2026-11-09) | 2026-11-09 | The readings search reads each answer's names, not its stored JSON |
+| [D62](#d62-the-line-a-clients-own-database-would-follow-written-down-and-tested-2026-11-09) | 2026-11-09 | The line a client's own database would follow, written down and tested |
+| [D61](#d61-the-kinds-of-blue-screen-are-read-through-their-alerts-not-from-every-event-2026-11-09) | 2026-11-09 | The kinds of blue screen are read through their alerts, not from every event |
+| [D60](#d60-the-cabinets-ingest-and-the-console-run-apart-when-asked-to-2026-11-09) | 2026-11-09 | The cabinets' ingest and the console run apart when asked to |
+| [D59](#d59-a-read-only-acceptance-check-on-the-cabinet-itself-2026-11-09) | 2026-11-09 | A read-only acceptance check on the cabinet itself |
+| [D58](#d58-the-cabinet-at-a-glance-and-a-denser-console-2026-11-09) | 2026-11-09 | The cabinet at a glance, and a denser console |
+| [D57](#d57-a-site-installer-as-a-script-a-remote-management-tool-runs-as-system-2026-11-09) | 2026-11-09 | A site installer as a script a remote management tool runs as SYSTEM |
+| [D56](#d56-each-table-has-one-owner-written-down-todays-cross-module-writes-are-listed-debt-that-can-only-shrink-2026-11-08) | 2026-11-08 | Each table has one owner, written down; today's cross-module writes are listed debt that can only shrink |
+| [D55](#d55-which-windows-the-fleet-runs-from-what-it-already-reports-what-f20-leaves-open-2026-11-08) | 2026-11-08 | Which Windows the fleet runs, from what it already reports; what F20 leaves open |
+| [D54](#d54-a-change-that-leaves-a-cabinet-unlike-all-its-peers-is-an-alert-where-no-baseline-declares-the-setting-2026-11-08) | 2026-11-08 | A change that leaves a cabinet unlike all its peers is an alert, where no baseline declares the setting |
+| [D53](#d53-the-site-baseline-offer-and-what-healthy-means-where-no-baseline-applies-2026-11-08) | 2026-11-08 | The site-baseline offer, and what "healthy" means where no baseline applies |
+| [D52](#d52-a-new-kind-of-blue-screen-on-two-cabinets-is-its-own-fleet-pattern-2026-11-08) | 2026-11-08 | A new kind of blue screen on two cabinets is its own fleet pattern |
+| [D51](#d51-the-trends-say-where-they-were-cut-2026-11-08) | 2026-11-08 | The trends say where they were cut |
+| [D50](#d50-a-rising-unrecognised-error-opens-a-fleet-pattern-2026-11-08) | 2026-11-08 | A rising unrecognised error opens a fleet pattern |
+| [D49](#d49-one-writer-per-background-job-across-instances-a-lease-per-job-2026-11-08) | 2026-11-08 | One writer per background job across instances: a lease per job |
+| [D48](#d48-firmware-that-differs-from-its-models-expectation-is-a-named-minor-alert-2026-11-08) | 2026-11-08 | Firmware that differs from its model's expectation is a named, minor alert |
+| [D47](#d47-a-close-found-by-the-cabinets-reading-names-the-fix-it-verifies-with-before-and-after-2026-11-08) | 2026-11-08 | A close found by the cabinet's reading names the fix it verifies, with before and after |
+| [D46](#d46-a-fleet-jobs-cabinet-that-never-took-the-command-is-offline-not-failed-2026-11-08) | 2026-11-08 | A fleet job's cabinet that never took the command is "offline", not "failed" |
+| [D45](#d45-nothing-to-compare-always-says-why-2026-11-08) | 2026-11-08 | "Nothing to compare" always says why |
+| [D44](#d44-what-changed-since-it-was-healthy-is-one-route-ranked-by-closeness-to-the-problem-2026-11-08) | 2026-11-08 | "What changed since it was healthy" is one route, ranked by closeness to the problem |
+| [D43](#d43-a-service-set-to-restart-the-computer-is-a-named-minor-alert-2026-11-08) | 2026-11-08 | A service set to restart the computer is a named, minor alert |
+| [D42](#d42-changed-since-healthy-also-lists-what-changed-and-came-back-2026-11-08) | 2026-11-08 | "Changed since healthy" also lists what changed and came back |
+| [D41](#d41-last-known-healthy-is-the-health-evaluations-everywhere-2026-11-08) | 2026-11-08 | Last known healthy is the health evaluation's, everywhere |
+| [D40](#d40-the-healthy-mark-in-use-is-never-pruned-kept-by-the-prune-held-by-the-database-2026-11-08) | 2026-11-08 | The healthy mark in use is never pruned: kept by the prune, held by the database |
+| [D39](#d39-bulk-import-clients-and-sites-from-a-pasted-list-cabinets-by-enrolling-2026-11-08) | 2026-11-08 | Bulk import: clients and sites from a pasted list; cabinets by enrolling |
+| [D38](#d38-where-a-cabinets-settings-come-from-read-never-copied-2026-11-08) | 2026-11-08 | Where a cabinet's settings come from: read, never copied |
+| [D37](#d37-applying-a-sites-standards-from-its-own-cabinets-or-copied-from-another-site-2026-11-08) | 2026-11-08 | Applying a site's standards: from its own cabinets, or copied from another site |
+| [D36](#d36-approving-a-batch-one-code-each-cabinet-on-its-own-2026-11-08) | 2026-11-08 | Approving a batch: one code, each cabinet on its own |
+| [D35](#d35-one-installer-per-site-bounded-by-count-and-days-held-to-its-site-at-approval-2026-11-07) | 2026-11-07 | One installer per site: bounded by count and days, held to its site at approval |
+| [D34](#d34-a-role-baselines-required-services-are-that-roles-watched-services-2026-11-07) | 2026-11-07 | A role baseline's required services are that role's watched services |
+| [D33](#d33-a-cabinets-role-carries-its-expected-set-as-a-baseline-level-2026-11-07) | 2026-11-07 | A cabinet's role carries its expected set, as a baseline level |
+| [D32](#d32-what-f4s-audit-sweep-counts-as-a-transition-2026-11-07) | 2026-11-07 | What F4's audit sweep counts as a transition |
+| [D31](#d31-the-operator-command-line-acts-only-on-the-named-persons-authenticator-code-2026-11-07) | 2026-11-07 | The operator command line acts only on the named person's authenticator code |
+| [D30](#d30-the-agent-will-send-an-application-crashs-faulting-module-and-exception-code-2026-11-07) | 2026-11-07 | The agent will send an application crash's faulting module and exception code |
+| [D29](#d29-application-crashes-and-hangs-are-known-by-their-program-so-different-programs-never-fold-together-2026-11-04) | 2026-11-04 | Application crashes and hangs are known by their program, so different programs never fold together |
+| [D28](#d28-anyone-may-restart-a-cabinet-shutdown-stays-admin-the-authenticator-code-stays-2026-11-04) | 2026-11-04 | Anyone may restart a cabinet; shutdown stays Admin; the authenticator code stays |
+| [D27](#d27-every-test-that-turns-the-demo-on-waits-the-same-90-s-the-seed-stays-one-cabinet-at-a-time-2026-11-04) | 2026-11-04 | Every test that turns the demo on waits the same 90 s; the seed stays one cabinet at a time |
+| [D26](#d26-crash-signatures-the-stop-code-and-the-exception-or-subtype-that-names-the-failure-the-faulting-driver-waits-on-a-sample-dump-2026-11-04) | 2026-11-04 | Crash signatures: the stop code, and the exception or subtype that names the failure; the faulting driver waits on a sample dump |
+| [D25](#d25-fleet-alarm-level-major-problems-ring-at-once-minor-ones-only-when-they-spread-each-report-says-what-to-do-2026-11-04) | 2026-11-04 | Fleet alarm level: major problems ring at once, minor ones only when they spread; each report says what to do |
+| [D24](#d24-incident-response-mode-recovered-and-still-affected-counts-an-hourly-timeline-and-recovery-staged-site-by-site-2026-11-04) | 2026-11-04 | Incident response mode: recovered and still-affected counts, an hourly timeline, and recovery staged site by site |
+| [D23](#d23-fleet-alarm-in-every-open-console-within-seconds-nothing-sent-outside-2026-11-04) | 2026-11-04 | Fleet alarm: in every open console within seconds; nothing sent outside |
+| [D22](#d22-fleet-patterns-the-same-problem-at-5-sites-within-24-hours-is-one-fleet-alert-with-a-report-2026-11-04) | 2026-11-04 | Fleet patterns: the same problem at 5 sites within 24 hours is one fleet alert, with a report |
+| [D21](#d21-crash-incidents-an-alert-opens-one-repeats-count-on-the-alert-all-resolved-closes-it-2026-11-04) | 2026-11-04 | Crash incidents: an alert opens one, repeats count on the alert, all resolved closes it |
+| [D20](#d20-new-crash-dumps-and-short-uptimes-raise-agent-events-a-short-run-is-under-20-minutes-2026-11-04) | 2026-11-04 | New crash dumps and short uptimes raise agent events; a short run is under 20 minutes |
+| [D19](#d19-unexpected-restarts-are-classified-blue-screen-power-button-or-power-lost--frozen-2026-11-03) | 2026-11-03 | Unexpected restarts are classified: blue screen, power button, or power lost / frozen |
+| [D18](#d18-drive-risk-classes-with-thresholds-an-admin-sets-2026-11-03) | 2026-11-03 | Drive risk classes, with thresholds an Admin sets |
+| [D17](#d17-the-setup-test-waits-90-s-for-turn-demo-mode-on-the-seed-stays-one-cabinet-at-a-time-2026-11-03) | 2026-11-03 | The setup test waits 90 s for "Turn demo mode on"; the seed stays one cabinet at a time |
+| [D16](#d16-a-diagnosis-that-finds-a-problem-opens-the-incident-2026-11-03) | 2026-11-03 | A diagnosis that finds a problem opens the incident |
+| [D15](#d15-the-sql-connectivity-ladder-runs-in-the-network-diagnosis-on-sync-port-1433-2026-11-03) | 2026-11-03 | The SQL connectivity ladder runs in the network diagnosis, on sync port 1433 |
+| [D14](#d14-one-off-security-alerts-close-themselves-after-14-days-with-no-recurrence-2026-11-02) | 2026-11-02 | One-off security alerts close themselves after 14 days with no recurrence |
+| [D13](#d13-the-sql-connectivity-check-how-it-is-built-2026-11-02) | 2026-11-02 | The SQL connectivity check: how it is built |
+| [D12](#d12-console-e2e-tests-launch-the-browser-first-through-one-helper-with-a-30-second-limit-2026-11-02) | 2026-11-02 | Console e2e tests launch the browser first, through one helper with a 30-second limit |
+| [D11](#d11-a-diagnosis-waits-up-to-two-minutes-and-never-plans-more-than-ten-network-tests-2026-11-02) | 2026-11-02 | A diagnosis waits up to two minutes and never plans more than ten network tests |
+| [D10](#d10-audit-appends-run-in-their-own-transaction-2026-11-02) | 2026-11-02 | Audit appends run in their own transaction |
+| [D1](#d1-tcp-test-series-5-seconds-per-connection-stop-at-a-refusal-or-at-two-misses-in-a-row-2026-11-01) | 2026-11-01 | TCP test series: 5 seconds per connection, stop at a refusal or at two misses in a row |
+| [D2](#d2-check-the-sql-server-express-installer-before-running-it-on-ci-yes-built-when-actions-resumes-2026-11-01) | 2026-11-01 | Check the SQL Server Express installer before running it on CI: yes, built when Actions resumes |
+| [D3](#d3-server-tests-stay-at---test-concurrency2-2026-11-01) | 2026-11-01 | Server tests stay at `--test-concurrency=2` |
+| [D4](#d4-windows-ci-gets-sql-server-from-a-pinned-chocolatey-package-2026-11-01-pr-132) |  | Windows CI gets SQL Server from a pinned Chocolatey package (2026-11-01, PR #132) |
+| [D5](#d5-ci-approvals-pass---baseline-capture-pr-132) |  | CI approvals pass `--baseline capture` (PR #132) |
+| [D6](#d6-server-test-step-limit-40-minutes-pr-132) |  | Server test step limit: 40 minutes (PR #132) |
+| [D7](#d7-windows-upgrade-step-limit-75-minutes-pr-132) |  | Windows upgrade step limit: 75 minutes (PR #132) |
+| [D8](#d8-database-setup-waits-up-to-300-seconds-per-statement-pr-132) |  | Database setup waits up to 300 seconds per statement (PR #132) |
+| [D9](#d9-result-outbox-each-pending-result-gets-a-strictly-later-write-time-pr-132) |  | Result outbox: each pending result gets a strictly later write time (PR #132) |
+| [D10](#d10-the-code-is-what-gets-you-into-the-platform-not-a-toll-on-each-write-2026-11-13) | 2026-11-13 | The code is what gets you into the platform, not a toll on each write |
+
+---
+
+## D202. A testing guide, and every console page must be opened by a browser test, which CI proves from the addresses the tests open (2026-12-08)
+
+**Decision.** Plan PR 14. A new `docs/platform/testing.md` says, for each suite, what it proves and how to run it, the settings the
+tests read, what each CI job runs, where the scale runs live, and which browser tests to read for each part of the console.
+
+"Every console workflow has an end-to-end test" is held at the level of the console's pages: every page its router serves and every
+cabinet tab. `launchChromium` records each address a test's browser opens when `CONSOLE_PAGES_FILE` is set, with the test file
+that opened it. CI sets it for the server suite, and the step after it, `node dist/test/console-coverage.js`, reads the pages from
+`console/src/App.tsx` and `console/src/lib/sections.ts`, prints each with the tests that opened it, and fails, naming them, if a
+page was opened by none. The first run found two: System health and the list of approval requests. A new browser test opens
+System health from Admin, and the approvals test now opens the list from the account page and the request from the list.
+
+**Why.** The plan asked for a coverage map that fails CI when a workflow has none. A page is something the console can name from
+its own code, so a new page is counted the moment it is added; a list of workflows written by hand would only be as complete as
+whoever kept it.
+
+**Considered.**
+- *Searching the test files for each page's address.* Rejected: tests reach most pages by clicking, so the text is not there;
+  the first try found 10 pages "missing" that the tests do open.
+- *A hand-kept map in the guide, checked against the tests.* Not done: the guide names which tests to read for each part, and the
+  check reads what the tests actually do.
+- *Workflows finer than pages (each form, each button).* Not done: the console has no list of them in code to check against.
+  Opening a page is the floor; what each test does on it is in its title.
+
+**Costs.** A new page needs a browser test that opens it before CI passes. The check runs only where the whole server suite runs
+with a built console and a real agent (CI), since a page reached only by `console-e2e` needs `TEST_AGENT_DLL`.
+
+**Proven.**
+- With every end-to-end test file run and recorded (three browser test files skip without `TEST_AGENT_DLL`:
+  `console-e2e.test.ts`, `console-setup-e2e.test.ts` and `console-writes-e2e.test.ts`), the check named the two pages above.
+  With the two tests added it reports all 64 pages (41 router pages, the fleet home and 22 cabinet tabs)
+  opened, each with its tests.
+- The check's own tests: the router's order is kept (`/admin/baselines/versions/:id` before `/admin/baselines/:id`); an address
+  that is not a console page (an API path, `about:blank`, `javascript:`, a malformed id, an unknown tab, an undecodable segment)
+  counts for nothing; recorded lines that are not the recorder's JSON, or name a test with a path or 200 characters, are counted and
+  skipped; the side menu's groups are not read as tabs; and a router that no longer has the tab pattern stops the check.
+- A test holds CI to setting `CONSOLE_PAGES_FILE` on the server suite's step and running the check as the next step.
+- The new and changed browser tests pass; the link check passes with the guide's links.
+## D201. The demo is an ordinary day with no stories, and the guided demo is a walkthrough of the console on it (2026-12-08)
+
+**Decision.** Plan PR 13, with the owner's change of 2026-12-08: demo data is no longer a story to show features; it is a normal
+demo, and the guided demo becomes a walkthrough that teaches the console. Turned on, the demo's 121 cabinets show an ordinary Monday
+morning: 15 have something open, 6 of them major, and nothing is fleet-wide (the plan's budget is 15% and 5%). The conditions are the
+plan's list: a lost drawer link, an offline cabinet, the kept scanner service that will not start, a firewall policy a clinic group
+policy keeps undoing, two low drives (a warning and a major), a blue screen, the scanner dropping since a driver update, a failing
+Windows update, a wrong time zone and a clock 7 minutes off, one site's DNS drift on three cabinets, and errors waiting to be mapped.
+- *No stories.* The Midtown story, the overnight crash, the problem showcase and the scenario library are gone from the product, with
+  the "story ready" check and the reset it forced before the guided demo. The demo-mode contract and the console are as they were
+  before: on, off and reset, which rebuilds the ordinary day.
+- *The walkthrough.* About twenty steps, one area of the console at a time: Fleet, Alerts, a site and its diagnosis (Dallas Uptown's
+  DNS drift), one cabinet's diagnosis, the drawer check, the scanner, services, standards and enforcement, time, a low drive,
+  unrecognized errors, event logs, known fixes, Incidents, Fleet operations, then enrolling a real cabinet and reading its network.
+  `GET /api/demo/walkthrough` (it replaces `/api/demo/scenarios`) resolves each stop to the ordinary-day cabinet that has something to
+  show there. Nothing has to be done to go on, so nothing tried on the way can spoil a later step, and there is nothing to reset.
+- *Tests.* A test that checks a condition the ordinary day does not have names the cabinets that show it (`enableDemo`'s
+  conditions, kept in `test/demo-conditions.ts`). The console and the API never pass them. The browser test of the old guided demo now
+  opens the same pages directly and still checks every fix and screen it did; a new one walks the walkthrough from a fresh install.
+- *The clock.* Event dates were already relative; now the Windows update is named for the current month, the operation examples' dates
+  are moved by whole days from the day they were written (timestamps, install dates and update months), and software install dates are
+  counted back from today.
+- *The agent version.* Every simulated cabinet reports the version the agent projects build (0.4.0, held equal to the project file by
+  a test) instead of a made-up 1.4.2; three Hartford cabinets report the release before it, as if a rollout had not reached them yet.
+- *Two new conditions* go through the real paths: the drawer link is lost by a second configuration report without the drawer address
+  (so the drawer check raises it), and the failed firewall policy is the broker's own enforcement event. The low drives are raised by
+  the demo, since the disk check leaves simulated cabinets out on purpose.
+- Turning demo mode off now also deletes the simulated cabinets' enforcement records, which blocked it once one existed, and the
+  per-cabinet settings the console left on them. It removes only what the demo made: a network check of only simulated cabinets goes,
+  one that also covered real cabinets keeps them and their results, and a rule for a demo error source is switched off only if it was
+  made while the demo was on (the sources are real Windows and app names, so a rule made before is someone's own).
+- The walkthrough reads its stops again at every step, so a cabinet enrolled partway through is its last stop without a restart.
+
+**Why.** The demo is what people judge the platform by. At rest it showed 78 open major alerts and blue screens on 62 of 121
+cabinets, with dates and versions fixed in October: a disaster, not a support desk's Monday. The owner then asked for no stories at
+all: a story teaches one path through a staged fault, while a support person needs to learn the console they will use every day.
+
+**Considered.**
+- *Stories staged on top of the ordinary day* (the first version of this PR). Replaced by the owner's decision above.
+- *Deleting the crash and the network-fault scenarios from the simulator.* Rejected: tests of incidents and the network diagnosis use
+  them, and kept out of the product they cost nothing.
+- *Two offline alerts, as the plan's list has.* Not done: the platform raises an offline alert after 5 days by default, so Harbor's
+  cabinet quiet since last night shows as offline with no alert, as it would for a real cabinet. Denver's Step-down, moved six days
+  ago, has the major alert.
+- *Shifting every example date to "now".* Rejected: whole days keep each example's time of day and the gaps between its dates.
+
+**Costs.** The walkthrough no longer performs the fixes itself (the firewall repair, mapping an error, approving a fix): the browser
+test performs them, and a presenter tries them on the pages the walkthrough opens. The resting fleet has a budget a later condition can
+break; the test below fails when it does.
+
+**Proven.**
+- At rest, 15 of 121 cabinets have an open alert and 6 a major one, a fleet-pattern sweep opens nothing, and each listed condition is
+  there on the cabinet the fleet names, with the titles a support person would read.
+- Every simulated cabinet reports the built version except the three behind; every update in the events is this month's; the oldest
+  event is under 8 days old.
+- The example dates move by whole days and months; malformed dates (month 13, day 99, a date with a prefix) are left as they are, and
+  every operation's output examples pass through without error.
+- The walkthrough's stops resolve to the cabinets that show each part (the drawer on Portland East's Cabinet 08, the scanner on
+  Procedure Room, the low drive on Charting, the errors on ICU Sync, the DNS drift at Dallas Uptown), and there are none with the demo
+  off.
+- A test's conditions go onto the 80 Harbor cabinets it names; turning the demo off leaves no per-cabinet setting behind.
+- Turning the demo off deletes a network check of two simulated cabinets, keeps one of a real and two simulated cabinets with only the
+  real cabinet and its result, disables a rule for `WUDFHost` made while the demo was on and leaves one made before it live. The old
+  cleanup fails this test.
+- From a fresh install, the walkthrough turns the demo on with an authenticator code, opens every step's page and outlines its control
+  with Next never waiting, finds the lost drawer address when Check drawer is tried, goes on from enrolling a cabinet to its network
+  page without a restart, and started again needs no confirmation and ends there too.
+- The support workflows the guided demo used to drive still pass with the pages opened directly: the one-click firewall fix and the
+  clean recheck, a saved and an approved fix, the scanner drops and USB ports, a start type change, an error mapped to an issue,
+  enrollment, and a site with no baseline.
+- Contracts pass unchanged; the console builds and its 165 tests pass.
+
+---
+
+## D200. The reference is written from the code: operations, contracts, server settings and console routes, and CI fails when they differ (2026-12-07)
+
+**Decision.** Plan PR 12. `server/src/reference.ts` writes four pages into `docs/reference`, and `npm run reference` in `server`
+rewrites them:
+- *Operations*, from the catalog the agent compiles in and each operation's schema: kind, minimum role, confirmation, expiry, rate
+  class, safety net and what it does.
+- *Contracts*, every schema in `contracts/schemas` by folder, with its description. A new folder stops the script until it is named.
+- *Server configuration*, from a new table, `server/src/environment.ts`: every environment variable, who reads it, its default,
+  what it takes, whether it is required, secret or for tests only. `config.ts` now takes its whole-number defaults and limits from
+  that table, so the page cannot state a range the server does not enforce.
+- *Console permissions*, from the route files: each of the 309 routes with the first check it makes, a role directly or through a
+  helper in the same file (which may also require an ability), or a live session. A route registered in a loop over a literal
+  list, inline or declared by name in the same file, is listed once per entry, so `propose` and `approve` get their own rows. The five routes open without signing in are
+  listed in the script with what protects each. Any other route that checks nothing stops the script, naming it.
+
+A CI step runs the script with `--check` before the server's suite, and a server test compares the pages too.
+
+**Why.** The reference a reader needs most (what an operation is, what a variable does, who may call a route) was spread across
+specs that drifted from the code. Written from the code and checked on every change, it cannot drift.
+
+**Considered.**
+- *Reading the console's permissions from a running server.* Rejected: the role is checked inside each handler, so a running server
+  says which routes exist, not who may call them, without calling each one.
+- *Declaring each route's role in its registration.* Not done: it changes 309 routes for a page. The scanner reads the code as it
+  is, and a route it cannot read fails CI, which is the check that matters.
+- *A documentation generator from npm.* Rejected: no new dependency; the pages are tables.
+
+**Costs.** A new environment variable needs a row in the table, or a test fails. A new route needs a role check the scanner
+recognises (`o.guards.role`, `o.guards.session`, or a helper in the same file that calls one), or an entry in the open list.
+
+**Proven.**
+- The four pages match the code; `--check` passes, and with one schema's description changed it reports the operations and contracts
+  pages. With a file reading an unlisted variable, the names-read check reports it with its file.
+- Every whole-number range in the table is refused one below and one above, and at both ends accepted, by `loadConfig`; unset, each
+  takes the table's default.
+- The scanner, on hostile sources: a route with no check, or calling an unknown function, has none; a guard in the next route does
+  not count for the one before; a helper's ability is kept; a route added with no check stops the script, naming it and its file.
+- The server builds, and the link check passes with the new pages.
+
+---
+
+## D199. The architecture is drawn: containers, deployment, trust boundaries and the main flows, as diagrams kept in the repository (2026-12-07)
+
+**Decision.** Plan PR 11. A new `docs/platform/architecture.md` draws, in Mermaid, the system's context, its containers, the
+server's and the agent's components, a deployment, and the trust boundaries, then follows seven flows step by step: enrollment
+(and a replacement cabinet), the heartbeat and long poll, a privileged write through the broker, a package checked on the
+cabinet, a staged rollout, an approval request, and the enforcement policy's signing and offline hold. Each diagram has a short
+text saying what it shows. The flow diagrams name the spec section or code file their steps come from.
+The top-level README, `docs/platform/README.md` and 01 link
+to it.
+
+**Why.** The specs state each rule in text, one component at a time. Following a request across the console, server, agent and
+broker meant reading four files; a reviewer at the end-of-project review needs the whole path on one page.
+
+**Considered.**
+- *Diagrams as images (draw.io, PNG).* Rejected: an image cannot be reviewed in a diff, and drifts from the text unseen.
+- *Putting the diagrams in 01.* Not done: 01 is the rule; the drawings explain it, and a spec reader does not need thirteen diagrams
+  first. 01 links to them.
+- *Generating the diagrams from code.* Not done: the flows cross processes and machines that no single source describes; the
+  reference generated from code is PR 12's.
+
+**Costs.** A change to a drawn flow updates its diagram in the same PR; nothing checks that automatically beyond the links.
+
+**Proven.**
+- All 14 Mermaid diagrams in the repository (13 new, and the README's) parse with Mermaid 11.4.1 in Chromium.
+- The link check passes, including every link and heading the new page names.
+- Each flow was checked against the code it draws: package staging (the network process downloads to its own folder, the broker
+  copies it to staging, then checks hash, signature and publisher), a replacement's settings put back, and approval escalation
+  (a Tier 2 decides first, an Admin can decide from 5 minutes, and the request expires after 30 minutes).
+
+---
+
+## D198. The specs describe what is built; milestone and roadmap specs retire, and a link check holds every reference (2026-12-07)
+
+**Decision.** Plan PR 10.
+- *Retired* (git history keeps them): 08 (build plan), 12 (milestones 8 to 12), 13 (roadmap), 17 (phases 7 and beyond) and 18 (built
+  designs). What they described as built moved into the component specs, checked against the code: the client firewall policy, watched
+  services, time zone and clock, crashes and incidents, fleet operations, evidence, cabinet alerts and the troubleshooting workflow
+  into 05; `services.list`, `processes.list`, `service.control`, `system.restart` and the service watcher into 04; the visual design
+  and authenticator setup into 06; the confirmation levels into 02 control 8. 18's designs, the repository layout and the standing test
+  list are sections of 01. What those files still listed as to build is the plan's, not the specs'.
+- *Questions.* 09 keeps the 50 sections with anything still open; the 45 the owner has answered move, as written, to the new
+  `10-decided-questions.md`, since code and specs cite them by heading.
+- *Corrected while moving*: control 10 and 01's scope said the firewall policy was the only bulk write; fleet jobs, rollouts and action
+  runs are built, so both now name the fixed set. The visual design takes its colours from `console/src/styles.css`, which has a light
+  theme and different muted, critical and information colours from 12's list. Fleet jobs' step-up is bound to the preview digest too.
+- *PostgreSQL-era text* leaves the performance and SQL Server documents and the code comments that compared with it; the first load
+  test's changes stay, without its PostgreSQL figures.
+- *New*: a top-level README with a Mermaid architecture diagram and a map of where each kind of document lives; an index at the top
+  of this log; and `scripts/check-links.mjs`, a CI step before the contracts. It checks relative Markdown links and their headings,
+  every `docs/…md` path named in code, scripts and configuration, the name quoted after such a path (a heading or a term in that
+  file), and that every entry of this log is in the index. Applied migrations are skipped, since their text never changes.
+
+**Why.** Three files answered "what does the platform do", each partly stale, and a reader could not tell a plan from a fact. The
+references (over 200 from code and docs) are how a reader gets from code to its reason, so a retired file must not leave them dangling,
+and nothing checked them.
+
+**Considered.**
+- *Cutting 09's answered questions outright.* Rejected: 27 references in code, schemas and specs cite them as the rule they follow.
+- *Splitting the sections that mix answered and open items.* Not done: a section stays in 09 if anything in it is open, so nothing open
+  is lost; splitting them is for when each is next worked on.
+- *Rewriting old decision-log entries to the new paths.* Rejected: an entry records what was true when it was written. The index is
+  the only change to the existing log.
+- *An index by area.* Not done: placing 189 entries in areas is a judgement per entry; a dated list with links is exact and the link
+  check keeps it complete.
+- *A Markdown link checker from npm.* Rejected: the plan rules out new dependencies, and none checks the paths code comments name.
+
+**Costs.** Each new entry here needs an index row, or CI fails. A section quoted from code must keep its name, or the quote changes in
+the same PR. The check reads every file in the repository once, under a second here.
+
+**Proven.**
+- The link check passes on `main` and on this branch, and three links broken on purpose were each reported. On this branch before
+  the types were regenerated it reported the nine retired paths still in `contracts.d.ts`, and its quoted-name check found one quote
+  that no longer matched (`"Enforcement engine (section 5.4)"` in `Sign-EnforcementPolicy.ps1`), now fixed.
+- Every changed JSON Schema parses, the generated types are regenerated and up to date, and the contracts tests pass (1,393).
+- The server, console (165 tests) and agent build with no warnings: only comments and schema descriptions changed in code.
+
+---
+
+## D197. The plan-cache tests survive another test's database work, the lock test waits for its holder, the claim race waits for the claim, and the signing test reports what happened when one Admin signs two waiting versions at the same moment (2026-12-07)
+
+**Decision.** Plan PR 9. Each fix makes a test wait for what it depends on, or survive what another test file does at the same time:
+- *The database transition.* `alert-list-plan`, `same-error-elsewhere` and `crash-incident-index` read SQL Server's plan cache, which
+  belongs to the instance, not to their database. Another file restoring, changing or dropping a database at the same time can empty
+  it, or leave the database "in transition" (error 952) while a statement runs. The transition retry in `server/test/plan-cache.ts`
+  covers only the cache clear in `alert-list-plan`, which is tried again after half a second (at most ten attempts). The helper
+  runs the statements under test again in all three files when their plans are gone before they could be read (at most five times).
+- *The scale lock floor.* The `lock()` test slept 200 ms and assumed the other transaction then held the lock. On a slow runner it
+  did not yet, so the second attempt could take the lock at once. The test now waits until the holder has the lock.
+- *The alerts claim race* (`console-alerts-e2e`). Three consoles click Claim at once; the test gave each click 3 s and each page 5 s to
+  open the cabinet, and counted the pages that did. Under load the winner's page could take longer, and none counted as opened. The
+  test now reads who claimed the alert from the database (up to 30 s), waits up to 30 s for that console to open the cabinet, and
+  then checks that the other two did not.
+- *One Admin signing two waiting versions at the same moment* (`actions`). One failure (2026-12-07), not reproduced in 40 rounds here;
+  the newest version was left waiting. The failure message now says what each signing returned, so the next one can be read.
+
+**Why.** The plan's goal for this PR is ten green runs in a row. The transition error failed `alert-list-plan` in CI on 2026-12-07
+("Database ... is in transition. Try the statement later."). The welcome tour, also listed for this PR, was fixed in PR 8 (D196).
+
+**Considered.**
+- *Running the plan-cache tests alone, or one file at a time.* Rejected: it doubles the suite's time to protect three tests.
+- *Capturing the actual plan instead of reading the cache* (`SET STATISTICS XML`). Rejected for now: it needs the second result set,
+  which the database wrapper does not return.
+- *A deadlock between the two signers.* Considered and ruled out: each signer locks its own row and then the series, and superseding
+  seeks the signed-only index, so neither waits on the other's row.
+
+**Costs.** None when the cache is left alone; one more run of the statement when it is not.
+
+**Proven.**
+- *The plan cache*, measured here: with the cache emptied once (`DBCC FREEPROCCACHE`) between the statement and the read, the old
+  `same-error-elsewhere` failed ("a cached plan for ...") and the new one passed.
+- *The lock and the claim race*, worked out from the order of events; neither failed here.
+- The changed files pass: `same-error-elsewhere`, `crash-incident-index`, `alert-list-plan`, `scale`, `actions`.
+
 ---
 
 ## D196. Five tests that failed on timing, not on what they check, now wait for the event they depend on (2026-12-07)

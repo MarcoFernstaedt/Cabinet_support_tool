@@ -18,7 +18,8 @@ import { paramsHash } from "../src/auth/canonical.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { approveEnrollment, createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { envelopes, operations } from "../src/contracts.js";
-import { answer, DemoSimulator, scenarioEvents } from "../src/demo/demo.js";
+import { answer, DemoSimulator, disableDemo, enableDemo, scenarioEvents } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { DEMO_FLEET, type Scenario } from "../src/demo/fleet.js";
 import { demoOutput, type DemoContext } from "../src/demo/outputs.js";
 import { searchReadings } from "../src/services/readings.js";
@@ -142,7 +143,7 @@ test("only an Admin turns demo mode on or off; hostile bodies are refused", asyn
   for (const body of [{}, { enabled: "true" }, { enabled: 1 }, { enabled: true, scenario: "bsod" }, [true], null])
     assert.equal((await call("PUT", "/api/admin/demo", body, ca)).status, 400, JSON.stringify(body));
   assert.equal((await call("PUT", "/api/admin/demo", { enabled: true })).status, 401);
-  assert.deepEqual((await call("GET", "/api/demo", undefined, t2)).body, { enabled: false, clients: 0, cabinets: 0, storyReady: false });
+  assert.deepEqual((await call("GET", "/api/demo", undefined, t2)).body, { enabled: false, clients: 0, cabinets: 0 });
 });
 
 test("demo mode adds the simulated fleet, and its problems become real alerts through the alerts engine", async () => {
@@ -150,8 +151,11 @@ test("demo mode adds the simulated fleet, and its problems become real alerts th
   const ca = await signIn(admin);
   const on = await demoChange(admin, ca, { enabled: true });
   const expected = DEMO_FLEET.flatMap(c => c.sites.flatMap(s => s.cabinets)).length;
-  assert.deepEqual(on.body, { enabled: true, clients: DEMO_FLEET.length, cabinets: expected, storyReady: true });
+  assert.deepEqual(on.body, { enabled: true, clients: DEMO_FLEET.length, cabinets: expected });
   assert.equal((await demoChange(admin, ca, { enabled: true })).body.cabinets, expected, "turning it on twice adds nothing");
+  // The console turns on the ordinary day (demo-at-rest.test.ts). The tests here check every condition the simulator can show.
+  await disableDemo(db.app, admin.id);
+  await enableDemo(db.app, admin.id, ALL_CONDITIONS);
   assert.ok(await openAlert(await demoCabinet("firewall_drift"), ISSUE.firewallPolicy), "firewall drift");
   assert.ok(await openAlert(await demoCabinet("scanner_flapping"), ISSUE.scanner), "scanner");
   // The flapping scanner: three drops in a day, and a driver for it installed shortly before the first one.
@@ -563,13 +567,13 @@ test("turning demo mode off deletes every simulated record and leaves the real c
   const admin = await account("admin");
   const ca = await signIn(admin);
   const off = await demoChange(admin, ca, { enabled: false });
-  assert.deepEqual(off.body, { enabled: false, clients: 0, cabinets: 0, storyReady: false });
+  assert.deepEqual(off.body, { enabled: false, clients: 0, cabinets: 0 });
   for (const table of ["alerts", "events", "commands", "firewall_changes"])
     assert.equal((await db.app.query<{ n: number }>(`SELECT count(*) AS n FROM ${table} t JOIN cabinets k ON k.id = t.cabinet_id WHERE k.demo_scenario IS NOT NULL`)).rows[0]!.n, 0, table);
   assert.equal((await db.app.query<{ n: number }>("SELECT count(*) AS n FROM cabinets WHERE id = $1 AND status = 'active'", [realCabinet])).rows[0]!.n, 1);
   assert.equal((await db.app.query<{ n: number }>("SELECT count(*) AS n FROM commands WHERE cabinet_id = $1", [realCabinet])).rows[0]!.n, 1, "the real cabinet's command history is kept");
   const audited = (await db.app.query<{ action: string }>("SELECT action FROM audit_log WHERE action LIKE 'demo.%' ORDER BY seq")).rows.map(r => r.action);
-  assert.deepEqual(audited, ["demo.enable", "demo.disable"]);
+  assert.deepEqual(audited, ["demo.enable", "demo.disable", "demo.enable", "demo.disable"]);
 });
 
 test("the setup page: Admin only; it says where cabinets connect and serves an agent package per architecture, never another path", async () => {

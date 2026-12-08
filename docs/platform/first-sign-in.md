@@ -24,5 +24,5 @@ Each cabinet tab's step says what the tab is for and, where it matters, who may 
 
 - The steps are data in `console/src/lib/welcome-tour.ts`. A unit test (`console/test/welcome-tour.test.ts`) fails if a cabinet tab (`console/src/lib/sections.ts`) has no step, if a menu step does not point at a link the menu has, or if a role is told about a menu it does not have. Add a tab and the test asks for its step.
 - A browser test (`server/test/console-welcome-tour-e2e.test.ts`) signs in as an Admin, a Tier 1 and a Tier 2 person and walks the whole tour: each step's control is outlined, each tab's link is the one outlined, the heading takes the keyboard focus, Back works, Escape leaves, a reload resumes in the same place, and it is not shown again once seen.
-- Pointing at controls uses the same code as the guided demo (`console/src/lib/spotlight.ts`).
+- Pointing at controls uses the same code as the demo walkthrough (`console/src/lib/spotlight.ts`).
 - Accessibility: the guide is a non-modal dialog labelled by the step title; the title takes the focus at each step; every action is a button; nothing depends on colour or on the pointer.

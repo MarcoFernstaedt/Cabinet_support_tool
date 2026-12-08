@@ -13,6 +13,7 @@ import { hashPassword } from "../src/auth/passwords.js";
 import * as totp from "../src/auth/totp.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { ISSUE } from "../src/services/rules.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
 import { tempDir } from "./helpers.js";
@@ -53,7 +54,7 @@ test.before(async () => {
   assert.equal((await call("/api/auth/totp", "POST", { code: totp.code(secret, totp.stepAt(clock)) })).body.stage, "complete");
   const owner = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash) VALUES ($1, 'demo.owner', 'Demo owner', 'admin', 'x')`, [owner]);
-  await enableDemo(db.app, owner);
+  await enableDemo(db.app, owner, ALL_CONDITIONS);
 });
 test.after(async () => { await app.close(); await stream.stop(); feed.stop(); await db.drop(); });
 
@@ -97,12 +98,16 @@ test("a cabinet alert closes like any other, and a second sighting folds into it
 
 test("a nearly full drive raises a minor 'Low disk space' alert on the fleet list", async () => {
   const charting = await cab("Charting");
-  const a = (await call(`/api/alerts?cabinetId=${charting}`)).body.find((x: { issueTypeId: string }) => x.issueTypeId === ISSUE.diskSpace);
+  const disk = (await call(`/api/alerts?cabinetId=${charting}`)).body.filter((x: { issueTypeId: string }) => x.issueTypeId === ISSUE.diskSpace);
+  const a = disk.find((x: { title: string }) => !x.title.startsWith("C: has"));
   assert.ok(a);
   assert.equal(a.severity, "minor");
   assert.equal(a.scope, "fleet");
   assert.ok(a.occurrences >= 3);
   assert.ok((await call("/api/alerts")).body.some((x: { id: string }) => x.id === a.id));
+  const check = disk.find((x: { title: string }) => x.title.startsWith("C: has"));
+  assert.equal(check?.severity, "minor");
+  assert.equal(check?.title, "C: has 7.4 GB free (6%)");
 });
 
 test("event logs to issues: Billing's errors are collected, three kinds map to issue types on their own, and two new ones wait to be mapped", async () => {

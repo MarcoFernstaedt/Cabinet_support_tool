@@ -30,7 +30,7 @@ public sealed class EventLogWatch(StateFile<EventLogWatch.State> store, Func<Eve
 
     /// <summary>
     /// Crash, storage and hardware evidence goes back further on the first look: 30 days. A cabinet installed after a run of
-    /// blue screens or disk errors then still shows what happened before (docs/spec/13-roadmap.md module 4). Only these
+    /// blue screens or disk errors then still shows what happened before (docs/spec/05-server-spec.md "Crashes, restarts and incidents"). Only these
     /// fixed (source, event ID) pairs, all in the System log, are read that far back.
     /// </summary>
     public static readonly TimeSpan EvidenceLookBack = TimeSpan.FromDays(30);

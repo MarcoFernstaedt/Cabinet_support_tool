@@ -224,7 +224,7 @@ export const enforcementPolicyFiles = {
   signature: validator<EnforcementPolicySignature>("enforcement-policy-signature", ref("agent/enforcement-policy-signature.schema.json")),
 } as const;
 
-/** Diagnostic modules (docs/spec/18-built-designs.md §2): server data, checked again by server/src/diagnose/module.ts. */
+/** Diagnostic modules (docs/spec/01-architecture.md "The diagnostic engine foundation"): server data, checked again by server/src/diagnose/module.ts. */
 export const diagnosticFiles = {
   module: validator<DiagnosticModule>("diagnostic module", ref("diagnostics/module.schema.json")),
   registry: validator<CapabilityRegistry>("capability registry", ref("diagnostics/registry.schema.json")),

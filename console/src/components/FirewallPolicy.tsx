@@ -1,5 +1,5 @@
 // The firewall policy for the fleet, a client or a site, and applying it to every cabinet of a site or client that differs
-// (docs/spec/12-milestones-8-to-12.md, milestone 9). Admins edit a policy with an authenticator code; a bulk apply
+// (docs/spec/05-server-spec.md "Client firewall policy"). Admins edit a policy with an authenticator code; a bulk apply
 // (Tier 1 and up) is confirmed with the password and shows each cabinet's answer as it arrives. The server checks
 // every role, confirmation, pause and limit again.
 import { useState } from "react";

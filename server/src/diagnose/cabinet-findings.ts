@@ -1,4 +1,4 @@
-// "Diagnose this cabinet" (docs/spec/12-milestones-8-to-12.md "Milestone 12"): fixed checks, written as code with tests, that read the answers
+// "Diagnose this cabinet" (docs/spec/05-server-spec.md "The troubleshooting workflow"): fixed checks, written as code with tests, that read the answers
 // of a fixed set of safe reads and say what is wrong, the evidence, how sure they are, the fix, and what matters most. A read that did not
 // answer is "could not check" and is never shown as healthy. Pure functions: no database, no network, no regular expressions. Everything that
 // comes from the cabinet (device names, log lines) is untrusted text: it is cleaned and cut before it is stored or shown.
@@ -451,7 +451,7 @@ export function fromNetwork(f: NetworkFinding): BundleFinding | null {
     ...(f.causedBy ? { causedBy: `net-${f.causedBy}`.slice(0, 60) } : {}) };
 }
 
-// ---- The checks as modules (docs/spec/18-built-designs.md §2, item 4) -------------------------------------------------------
+// ---- The checks as modules (docs/spec/01-architecture.md "The diagnostic engine foundation", item 4) -------------------------------------------------------
 
 /** What a rule sees besides the evidence: the findings of the modules that ran before it in this diagnosis. */
 export interface RuleContext { findings: readonly BundleFinding[] }

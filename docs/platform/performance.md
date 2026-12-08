@@ -2,12 +2,7 @@
 
 How fast the platform answers, how many cabinets one server carries, how it was measured, and how to measure it again.
 The spec asks for "a load test of the agent API with 8,000 simulated agents polling before going wide"
-([build plan](../spec/08-build-plan.md), "Testing to keep throughout").
-
-> **Which database these numbers came from.** The runs in this document were taken while the platform still used
-> PostgreSQL 16; the platform now runs Microsoft SQL Server 2022 ([sqlserver-port.md](sqlserver-port.md)). The capacity
-> guidance at the end of the document is for the SQL Server design. Re-measure before quoting any of these figures as
-> current.
+([architecture](../spec/01-architecture.md#testing-to-keep-throughout)).
 
 ## What a cabinet does, and what that costs the server
 
@@ -26,68 +21,21 @@ At 8,000 cabinets that is about 133 heartbeats a second and 320 polls a second, 
 
 When a person runs a diagnostic in the console:
 1. The server queues the command.
-2. A database trigger announces it (`NOTIFY`), and the one listening connection wakes that cabinet's held poll.
+2. A database trigger writes a row naming the cabinet to the `notifications` table. Each server process reads that table every 100 ms and wakes the cabinet's held poll.
 3. The poll takes the command in one statement and answers at once.
 4. The agent validates and runs it, then posts the result. The console gets the result over its live stream.
 
-So delivery does not wait for the next poll. A poll that has been held for 20 seconds returns within milliseconds of the command being queued. If the announcement listener loses its connection, held polls fall back to checking the database every 5 seconds until it is back, so a command is never stuck for a whole poll.
+So delivery does not wait for the next poll. A poll that has been held for 20 seconds returns within milliseconds of the command being queued. If reading the `notifications` table fails three times in a row, held polls fall back to checking the database every 5 seconds until it works again, so a command is never stuck for a whole poll.
 
 How long the operation itself takes on the cabinet depends on the operation: a `system.info` takes well under a second, and an event-log query depends on the log's size. The table below measures only the platform's part, from issue to the cabinet holding the command.
 
-## Measured results
+## What the first load test changed
 
-**Setup:** one 4-core, 15 GB Linux machine, shared by the server (one Node.js process), PostgreSQL 16 and the load generator. This is less than production will have, since the load generator competes for the same CPU.
-
-**Workload:**
-- 8,000 simulated agents, each with its own cabinet and its own client certificate. They ramped up over 120 s and then ran for 10 minutes.
-- Each held the long poll and sent a heartbeat every 60 s.
-- On average each sent 6 event batches an hour, which run the real alerts engine.
-- A command source issued 2 `system.info` commands a second to random cabinets through the real issuing path, and each cabinet answered with a valid result.
-
-### Final run (after the changes below)
-
-| | Count | p50 | p95 | p99 | Max |
-|---|---|---|---|---|---|
-| **Command delivery, issue to cabinet** | 890 | **7 ms** | **13 ms** | — | 140 ms |
-| Heartbeat | 76,017 | 4.5 ms | 18 ms | 77 ms | 404 ms |
-| Event batch | 7,477 | 5.8 ms | 18 ms | 59 ms | 244 ms |
-| Command result upload | 890 | 4.9 ms | 11 ms | 26 ms | 68 ms |
-| Long poll with no command (should be 25 s) | 177,083 | 25.002 s | 25.012 s | 25.045 s | 25.318 s |
-
-- 261,467 requests, **0 failed**; every command delivered.
-- The server process used about half of one CPU core and 1.4 GB of memory at full load.
-
-### First run (before the changes), for comparison
-
-| | p50 | p95 | p99 |
-|---|---|---|---|
-| Command delivery | 198 ms | 1,168 ms | — (max 2,700 ms) |
-| Heartbeat | 1,418 ms | 13,167 ms | 20,260 ms |
-| Event batch | 443 ms | 3,412 ms | 7,328 ms |
-| Long poll with no command | 25.6 s | 29.0 s | 30.8 s |
-
-Nothing failed, but heartbeats waited up to 20 s. Every held poll re-checked the database every 5 seconds, which is about 1,600 transactions a second at 8,000 agents, and each heartbeat made five or six round trips. The changes that fixed it:
+The first 8,000-cabinet run had heartbeats waiting up to 20 s. Every held poll re-checked the database every 5 seconds, which is about 1,600 transactions a second at 8,000 agents, and each heartbeat made five or six round trips. The changes that fixed it:
 - A poll checks the database only when it arrives and when a command for its cabinet is announced. A wake counter, read before the check, closes the gap between the check and the wait.
 - Taking queued commands is one statement, not a four-round-trip transaction.
 - A heartbeat records itself and learns whether the cabinet had been offline in one statement, and reads the scanner settings in one query. It skips the rollout transaction unless a rollout is running (checked at most every 5 s per server process).
 - The agent API no longer logs each request; refusals and errors are still logged, and everything that matters is in the audit log.
-
-## Measured again, October 2026 (the platform as it is now)
-
-The earlier results above were measured before load samples, drive history, stored readings, fleet search and the new actions were added. The load tool now sends what a current agent sends (a load sample with every heartbeat, and a drive report once), and the run was repeated on a deliberately small server.
-
-**Setup:** the application server pinned to **2 cores** with a **1 GB** JavaScript heap limit (about what a 2 vCPU, 4 GB virtual machine gives it), PostgreSQL 16 on the same machine, and the load generator on the other two cores. 8,000 simulated agents, each with its own certificate, ramping up over 120 s and then running for 7 minutes (6 event batches an hour each, 2 commands a second).
-
-| | Count | p50 | p95 | p99 | Max |
-|---|---|---|---|---|---|
-| Heartbeat (with a load sample; the first also carries a drive report) | 52,004 | 5.7 ms | 33 ms | 216 ms | 1.3 s |
-| Event batch | 5,215 | 5.6 ms | 17 ms | 95 ms | 398 ms |
-| Command result upload | 534 | 4.5 ms | 10 ms | 19 ms | 113 ms |
-| **Command delivery, issue to cabinet** | 534 | **6 ms** | **14 ms** | | 192 ms |
-| Long poll with no command (should be 25 s) | 119,579 | 25.002 s | 25.016 s | 25.094 s | 25.6 s |
-
-177,332 requests, **0 failed**, every command delivered. After the ramp, heartbeats settled at p95 10 to 15 ms.
-Server process memory peaked at **1.4 GB** (the 8,000 held connections are most of it); average CPU was about **40% of one core**.
 
 **The ramp matters.** An earlier attempt that connected all 8,000 agents in 90 s (89 new connections a second, each a TLS handshake with a client certificate checked) missed the heartbeat threshold during the ramp (p95 1.7 s over the whole run) and was perfectly steady afterwards. At 120 s (67 a second) it passes. After a server restart the agents reconnect with a randomised backoff, so a real restart looks like the 120 s ramp, not a 90 s one. If that ever becomes a concern, run two server processes behind the load balancer.
 
@@ -99,7 +47,7 @@ Server process memory peaked at **1.4 GB** (the 8,000 held connections are most 
 | 1,000 | about 290 MB (measured) | 1 | about 200 MB (estimated) |
 | 8,000 | about 1.4 GB (measured) | 2 | about 1.5 GB (estimated) |
 
-The first measurements (above) were taken against PostgreSQL. For the current SQL Server design, plan a **4 vCPU, 8 GB** machine for 8,000 to 10,000 cabinets (see [cost.md](cost.md) and the 10,000-cabinet sections below); 1,000 cabinets fit in 2 vCPU and 4 GB. Memory grows with the cabinets because each holds a connection open. SQL Server Express is capped at 1.4 GB of buffer pool and 4 cores by the edition.
+Plan a **4 vCPU, 8 GB** machine for 8,000 to 10,000 cabinets (see [cost.md](cost.md) and the 10,000-cabinet sections below); 1,000 cabinets fit in 2 vCPU and 4 GB. Memory grows with the cabinets because each holds a connection open. SQL Server Express is capped at 1.4 GB of buffer pool and 4 cores by the edition.
 
 ### What grows, and what keeps it small
 

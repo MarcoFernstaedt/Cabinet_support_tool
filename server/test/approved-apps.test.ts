@@ -1,4 +1,4 @@
-// The approved-applications list itself (docs/spec/13-roadmap.md: process.end and app.restart with a per-client allowlist): what
+// The approved-applications list itself (docs/spec/10-decided-questions.md "Approved applications"): what
 // may be stored, what a stored value has to prove before it is used, which level wins for a cabinet, and who may set it. Pure: no
 // database here, so the statements the storage layer runs are not exercised against a real SQL Server by this file.
 import test from "node:test";

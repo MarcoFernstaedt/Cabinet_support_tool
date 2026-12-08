@@ -1,8 +1,8 @@
-// Watched services (docs/spec/12-milestones-8-to-12.md, milestone 10): each level's list, and the list a cabinet uses.
+// Watched services (docs/spec/05-server-spec.md "Watched services"): each level's list, and the list a cabinet uses.
 // Tier 2 and up change a client's, site's or cabinet's list with a confirmation click; the fleet default is Admin only.
 // Every body is checked against the watched-services contract first.
 //
-// Approved applications (docs/spec/13-roadmap.md): the programs a cabinet may be asked to control, by their exact executable path.
+// Approved applications (docs/spec/10-decided-questions.md "Approved applications"): the programs a cabinet may be asked to control, by their exact executable path.
 // Admin only, with a step-up token bound to the entries, because a program the platform may start or end is an owner's decision.
 import type { FastifyInstance } from "fastify";
 import { consoleBodies } from "../contracts.js";
@@ -142,7 +142,7 @@ export async function serviceRoutes(app: FastifyInstance, o: ConsoleApiOptions &
     return { ok: true };
   });
 
-  // ---- Approved applications (docs/spec/13-roadmap.md: process.end and app.restart with a per-client allowlist). -------------
+  // ---- Approved applications (docs/spec/10-decided-questions.md "Approved applications"). -------------
   // What this cabinet may be asked to control: the programs an owner approves, with the exact executable path written by the
   // owner. Admin only, and the step-up token is bound to the exact entries.
 
