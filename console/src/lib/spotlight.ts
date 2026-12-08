@@ -1,5 +1,5 @@
 // Pointing at a control on the real page: finding it (the page may still be loading), scrolling it into view, outlining it, dimming the rest, and
-// placing a guide panel beside it so the panel never covers it. Used by the product tour and by the guided demo.
+// placing a guide panel beside it so the panel never covers it. Used by the product tour and by the demo walkthrough.
 import { useEffect, useRef, useState } from "react";
 
 /** The control a step is about: a CSS selector, and optionally text the element must contain. */

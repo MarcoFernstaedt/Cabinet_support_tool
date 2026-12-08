@@ -16,7 +16,8 @@ import { approveEnrollment, createBootstrapToken, submitEnrollment } from "../sr
 import { recordHeartbeat } from "../src/services/cabinets.js";
 import { storeEvents } from "../src/services/events.js";
 import { BUG_CHECK_PAIR_MS, categorize, causeFromFields, changeKey, checkQuietLoops, classifyShutdowns, describeStopCode, stopCodeOf, type TimelineItem } from "../src/services/crashes.js";
-import { enableDemo, INCIDENT_DRIVER, INCIDENT_UPDATE } from "../src/demo/demo.js";
+import { enableDemo, INCIDENT_DRIVER, incidentUpdate } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { verifyEvidence } from "../src/services/evidence.js";
 import { decryptEvidence } from "../src/services/evidence-crypto.js";
 import { ISSUE } from "../src/services/rules.js";
@@ -77,7 +78,7 @@ test("stop codes come from the BugCheck message without patterns; anything odd i
 });
 
 test("changes are named the same way on every cabinet, so the fleet can count them", () => {
-  assert.equal(changeKey("update_installed", `Installation Successful: Windows successfully installed the following update: ${INCIDENT_UPDATE}`), INCIDENT_UPDATE);
+  assert.equal(changeKey("update_installed", `Installation Successful: Windows successfully installed the following update: ${incidentUpdate()}`), incidentUpdate());
   assert.equal(changeKey("driver_installed", `Driver Management concluded the process to install driver ${INCIDENT_DRIVER} for Device Instance ID PCI\\X with the following status: 0x0.`), `Driver ${INCIDENT_DRIVER}`);
   assert.equal(changeKey("software_installed", "Product: Scanner Suite 4.2 -- Installation completed successfully."), "Scanner Suite 4.2 installed");
   assert.equal(changeKey("update_installed", "x".repeat(1000)).length, 160);
@@ -128,7 +129,7 @@ test("hostile or out-of-range windows are refused before any query runs", async 
 });
 
 test("the overnight incident: who crashed, when it began, the stop code, who is still restarting, and the driver that stands out", async () => {
-  await enableDemo(db.app, adminId);
+  await enableDemo(db.app, adminId, ALL_CONDITIONS);
   const r = await call("/api/incidents/crashes?days=3");
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const inc = r.body;
@@ -139,7 +140,7 @@ test("the overnight incident: who crashed, when it began, the stop code, who is 
   assert.equal(inc.stopCodes[0].stopCode.text, "0x000000D1");
   assert.equal(inc.stopCodes[0].cabinets, 60);
   const driver = inc.comparisons.find((c: { change: string }) => c.change === `Driver installed: Driver ${INCIDENT_DRIVER}`);
-  const update = inc.comparisons.find((c: { change: string }) => c.change === `Update installed: ${INCIDENT_UPDATE}`);
+  const update = inc.comparisons.find((c: { change: string }) => c.change === `Update installed: ${incidentUpdate()}`);
   assert.ok(driver && update, JSON.stringify(inc.comparisons.map((c: { change: string }) => c.change)));
   assert.equal(driver.affected, 60);
   assert.equal(driver.unaffected, 2, "two cabinets got the driver and did not crash");
@@ -158,7 +159,7 @@ test("the overnight incident: who crashed, when it began, the stop code, who is 
   assert.deepEqual(d.shutdownCauses, { bugCheck: d.unexpectedShutdowns, forcedOff: 0, powerLossOrHang: 0 });
   assert.ok(d.unexpectedShutdowns >= 1);
   const before = d.beforeFirst.map((i: { title: string }) => i.title);
-  assert.ok(before.includes(`Update installed: ${INCIDENT_UPDATE}`) && before.includes(`Driver installed: Driver ${INCIDENT_DRIVER}`), JSON.stringify(before));
+  assert.ok(before.includes(`Update installed: ${incidentUpdate()}`) && before.includes(`Driver installed: Driver ${INCIDENT_DRIVER}`), JSON.stringify(before));
   assert.ok(d.timeline.some((i: { category: string }) => i.category === "boot"));
   // The loop cabinets have their reboot-loop alert.
   const loop = harbor.find((c: { rebootLoop: boolean }) => c.rebootLoop);
@@ -398,7 +399,7 @@ test("fleet pattern routes (D22): a list and a report for Tier 1, refused withou
 });
 
 test("crash signatures (D26) through the console API: the overnight incident's blue screens are one signature, with its report; hostile queries are refused", async () => {
-  await enableDemo(db.app, adminId);
+  await enableDemo(db.app, adminId, ALL_CONDITIONS);
   const r = await call("/api/crash-signatures?days=3");
   assert.equal(r.status, 200, JSON.stringify(r.body));
   // The overnight incident's 0xD1 blue screens (a driver) are the widest signature in the demo fleet: one row, many cabinets.

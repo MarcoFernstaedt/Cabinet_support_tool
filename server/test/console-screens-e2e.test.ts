@@ -1,7 +1,5 @@
 // Visits console pages at desktop and laptop widths (1024 px and up; docs/spec/06-console-spec.md), checking the sign-in and core navigation remain usable, and fails on sideways scrolling, raw values
 // (undefined, [object Object], NaN, null) and console errors. With SHOTS set it photographs each page for review.
-// The guided demo in a real browser: one story at Midtown Manhattan. The firewall fix is one click and it works (the site comes back clean),
-// the scanner page shows three drops and the driver installed before them, and a site with no baseline still gets its network read.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -16,6 +14,7 @@ import { hashPassword } from "../src/auth/passwords.js";
 import * as totp from "../src/auth/totp.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { DemoSimulator, enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { createTestDatabase, startFeed } from "./database.js";
 import { agentDownloads, csrFor, ecKey, tempDir } from "./helpers.js";
@@ -42,7 +41,7 @@ test("every page fits its screen and shows no raw values", { skip, timeout: 600_
   const adminId = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash, must_change_password, totp_enabled, totp_secret_enc, tour_completed)
                       VALUES ($1, 'ada.admin', 'Ada Admin', 'admin', $2, 0, 1, $3, 1)`, [adminId, await hashPassword(password), secrets.seal(secret)]);
-  await enableDemo(db.app, adminId);
+  await enableDemo(db.app, adminId, ALL_CONDITIONS);
   const simulatorProblems: string[] = [];
   const simulator = new DemoSimulator(db.app, m => simulatorProblems.push(m));
   simulator.start();

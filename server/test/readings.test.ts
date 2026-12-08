@@ -10,6 +10,7 @@ import { NotificationFeed } from "../src/db/notifications.js";
 import { SecretBox } from "../src/auth/secrets.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { envelopes } from "../src/contracts.js";
 import { recordHeartbeat } from "../src/services/cabinets.js";
 import { storeResult } from "../src/services/commands.js";
@@ -43,7 +44,7 @@ test.before(async () => {
   h.db = db; h.app = app;
   owner = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash) VALUES ($1, 'demo.owner', 'Demo owner', 'admin', 'x')`, [owner]);
-  await enableDemo(db.app, owner);
+  await enableDemo(db.app, owner, ALL_CONDITIONS);
 });
 test.after(async () => { await app.close(); await stream.stop(); feed.stop(); await db.drop(); });
 

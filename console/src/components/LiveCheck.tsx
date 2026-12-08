@@ -8,7 +8,7 @@ import { Badge } from "./ui";
 
 export function LiveCheck({ cabinetId, cabinetName, simulated = false }: { cabinetId: string; cabinetName: string; simulated?: boolean }) {
   const section = useRef<HTMLElement>(null);
-  // The guided demo links here with #live-check, so the panel is on screen when the step opens.
+  // The demo walkthrough links here with #live-check, so the panel is on screen when the step opens.
   useEffect(() => { if (window.location.hash === "#live-check") section.current?.scrollIntoView({ block: "start" }); }, []);
   const { rows, busy, start } = useChecks(cabinetId, CHECKS);
   const [copied, setCopied] = useState(false);

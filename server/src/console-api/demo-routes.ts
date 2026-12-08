@@ -5,7 +5,7 @@ import { consoleBodies } from "../contracts.js";
 import { boundTo, consumeStepUpToken } from "../auth/stepup.js";
 import { transaction } from "../db/db.js";
 import { demoStatus, disableDemo, enableDemo } from "../demo/demo.js";
-import { demoScenarios } from "../demo/scenarios.js";
+import { walkthroughStops } from "../demo/walkthrough.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
 
 export async function demoRoutes(app: FastifyInstance, o: ConsoleApiOptions & { guards: Guards }): Promise<void> {
@@ -24,8 +24,8 @@ export async function demoRoutes(app: FastifyInstance, o: ConsoleApiOptions & { 
     return demoStatus(o.pool);
   });
 
-  app.get("/api/demo/scenarios", async request => {
+  app.get("/api/demo/walkthrough", async request => {
     await o.guards.role(request, "tier1");
-    return { scenarios: await demoScenarios(o.pool) };
+    return { stops: await walkthroughStops(o.pool) };
   });
 }

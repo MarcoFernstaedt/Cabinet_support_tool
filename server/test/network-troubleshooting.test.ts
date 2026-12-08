@@ -12,6 +12,7 @@ import { SecretBox } from "../src/auth/secrets.js";
 import { paramsHash } from "../src/auth/canonical.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { DemoSimulator, enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { initialNet } from "../src/demo/network.js";
 import type { NetworkBaseline } from "../src/diagnose/network-findings.js";
 import { ISSUE } from "../src/services/rules.js";
@@ -72,7 +73,7 @@ test.before(async () => {
   h.db = db; h.app = app;
   const owner = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash) VALUES ($1, 'demo.owner', 'Demo owner', 'admin', 'x')`, [owner]);
-  await enableDemo(db.app, owner);
+  await enableDemo(db.app, owner, ALL_CONDITIONS);
   sim = new DemoSimulator(db.app, m => assert.fail(m), 25, [0, 20]);
   sim.start();
 });

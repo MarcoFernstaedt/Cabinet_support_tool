@@ -6,13 +6,15 @@ import type { NetworkBaseline } from "../diagnose/network-findings.js";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { SCHEMA_DIR } from "@mashura/cabinet-contracts/load";
-import type { Scenario } from "./fleet.js";
+import { DEMO_AGENT_VERSION, type Scenario } from "./fleet.js";
 import { demoConfigOutput } from "./config.js";
 
 const EXAMPLES = join(dirname(SCHEMA_DIR), "examples", "operations");
 
 export interface DemoContext {
   hostname: string; role: string; scenario: Scenario; subnet: string; index: number;
+  /** The agent version the cabinet reports; the version built here unless it is one behind. */
+  agentVersion?: string;
   firewallProfiles: { domain: boolean; private: boolean; public: boolean };
   /** The cabinet's own stored error events, newest first, so the event log matches its alerts. */
   events: { log: string; source: string; eventId: number; level: string; occurredAt: string; message: string; recordId: number }[];
@@ -47,11 +49,56 @@ export function example(operation: string, file?: string): any {
   if (!name) throw new Error(`no output example for ${operation}`);
   const key = `${operation}/${name}`;
   if (!cache.has(key)) cache.set(key, JSON.parse(readFileSync(join(dir, name), "utf8")));
-  return structuredClone(cache.get(key));
+  return onDemoClock(structuredClone(cache.get(key)), Date.now());
+}
+
+/** The day the output examples were written for: their dates are moved by whole days from it to the demo's clock. */
+const EXAMPLE_DAY = Date.UTC(2026, 10, 3);
+const DAY = 86_400_000;
+
+/** The month of an update named for when it was released, a whole number of months before now. */
+/** This month's cumulative update, the one the demo's cabinets installed (or failed to). */
+export const updateName = (now: number): string => `${updateMonth(now)} Cumulative Update for Windows 10 Version 21H2 (KB5050011)`;
+
+export function updateMonth(now: number, monthsAgo = 0): string {
+  const d = new Date(now);
+  const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - monthsAgo, 1));
+  return `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * An example output with its dates moved to the demo's clock: every timestamp and every yyyymmdd install date by the whole days between
+ * the examples' day and today, and an update named for its month ("2026-09 Cumulative Update") by the months between them.
+ */
+export function onDemoClock<T>(value: T, now: number): T {
+  const days = Math.floor((now - EXAMPLE_DAY) / DAY);
+  const ex = new Date(EXAMPLE_DAY), today = new Date(now);
+  const months = (today.getUTCFullYear() - ex.getUTCFullYear()) * 12 + today.getUTCMonth() - ex.getUTCMonth();
+  const shift = (text: string): string => {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(text)) {
+      const t = Date.parse(text);
+      return Number.isNaN(t) ? text : new Date(t + days * DAY).toISOString().replace(/\.000Z$/, "Z");
+    }
+    if (/^20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(text)) {
+      const d = new Date(Date.UTC(+text.slice(0, 4), +text.slice(4, 6) - 1, +text.slice(6, 8)) + days * DAY);
+      return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+    }
+    const named = /^(\d{4})-(\d{2}) (Cumulative Update|Security Update|Update)\b/.exec(text);
+    if (named) {
+      const m = new Date(Date.UTC(+named[1]!, +named[2]! - 1 + months, 1));
+      return `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, "0")}${text.slice(7)}`;
+    }
+    return text;
+  };
+  const walk = (v: unknown): unknown =>
+    typeof v === "string" ? shift(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+  return walk(value) as T;
 }
 
 const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
 const ago = (ctx: DemoContext, minutes: number) => iso(new Date(ctx.now.getTime() - minutes * 60_000));
+/** An install date as Windows lists it (yyyymmdd), some days before the demo's clock. */
+const installedDaysAgo = (ctx: DemoContext, days: number) => iso(new Date(ctx.now.getTime() - days * 86_400_000)).slice(0, 10).replaceAll("-", "");
 
 /** Standard UTC offset (minutes), display name, and whether the zone observes United States daylight saving. */
 const ZONES: Record<string, [number, string, boolean]> = {
@@ -97,7 +144,7 @@ export function demoOutput(operation: string, params: Record<string, any>, ctx: 
     case "system.info": {
       const o = example("system.info", "typical.json");
       return { ...o, hostname: ctx.hostname, cabinetRole: ctx.role, serialNumber: `5CG${ctx.subnet.replace(/\D/g, "").slice(-3)}${ctx.index}DMO`,
-        uptimeSeconds: ctx.scenario === "bsod" ? 1260 : 86_400 * (3 + ctx.index), agentVersion: "1.4.2",
+        uptimeSeconds: ctx.scenario === "bsod" ? 1260 : 86_400 * (3 + ctx.index), agentVersion: ctx.agentVersion ?? DEMO_AGENT_VERSION,
         osVersion: ctx.index % 2 ? "Windows 10 IoT Enterprise LTSC 2021" : "Windows 11 IoT Enterprise LTSC 2024", osBuild: ctx.index % 2 ? "19044.5011" : "26100.2033" };
     }
     case "peripheral.status": {
@@ -266,8 +313,8 @@ export function demoOutput(operation: string, params: Record<string, any>, ctx: 
       const o = example("updates.status", "typical.json");
       if (ctx.scenario !== "update_failure") return o;
       return { ...o, lastInstallResult: "failed", lastInstallAt: ago(ctx, 60 * 26),
-        installed: [{ title: "2026-10 Cumulative Update for Windows 10 Version 21H2 (KB5050011)", kb: "KB5050011", installedAt: ago(ctx, 60 * 26), result: "failed", errorCode: -2147023293 }, ...o.installed],
-        pending: [{ title: "2026-10 Cumulative Update for Windows 10 Version 21H2 (KB5050011)", kb: "KB5050011", classification: "Security Updates", isSecurity: true }, ...o.pending] };
+        installed: [{ title: updateName(ctx.now.getTime()), kb: "KB5050011", installedAt: ago(ctx, 60 * 26), result: "failed", errorCode: -2147023293 }, ...o.installed],
+        pending: [{ title: updateName(ctx.now.getTime()), kb: "KB5050011", classification: "Security Updates", isSecurity: true }, ...o.pending] };
     }
     case "network.config": {
       const o = example("network.config", "one-adapter.json");
@@ -299,7 +346,7 @@ export function demoOutput(operation: string, params: Record<string, any>, ctx: 
       o.proxy = { winHttp: null, userProxyEnabled: null, userProxyServer: null };
       // Some cabinets also have the drawer link: an Ethernet adapter on an unidentified network with a fixed address and no gateway.
       // Its counters grow with the clock so two readings seconds apart show traffic.
-      if (ctx.index % 3 === 0 || ctx.role === "sync") {
+      if (ctx.index % 3 === 0 || ctx.role === "sync" || ctx.scenario === "drawer_lost") {
         const secs = Math.floor(Date.now() / 1000) % 100_000;
         o.adapters.push({ ...JSON.parse(JSON.stringify(a)), interfaceIndex: a.interfaceIndex + 1, name: "Ethernet 2", description: "USB Ethernet Adapter (drawer link)",
           connected: true, linkSpeedBps: 100_000_000, macAddress: `00-E0-4C-68-${(16 + ctx.index).toString(16).toUpperCase().padStart(2, "0")}-A1`, ipv6Addresses: [],
@@ -443,9 +490,9 @@ export function demoOutput(operation: string, params: Record<string, any>, ctx: 
       // The cabinet's own software as well as Windows updates, so a fleet search for the scanner software finds every cabinet that was read.
       const o = example("software.list", "typical.json");
       return { ...o, takenAt: ago(ctx, 0), programs: [...o.programs,
-        { name: "BioScan Client", version: ctx.index % 3 ? "4.2.1" : "4.1.7", publisher: "BioScan Systems", installedOn: "20260215" },
-        { name: "BioScan Fingerprint Driver", version: "3.1.0.7", publisher: "BioScan Systems", installedOn: "20260215" },
-        { name: "Microsoft SQL Server 2019 Express LocalDB", version: "15.0.4382.1", publisher: "Microsoft Corporation", installedOn: "20260110" }] };
+        { name: "BioScan Client", version: ctx.index % 3 ? "4.2.1" : "4.1.7", publisher: "BioScan Systems", installedOn: installedDaysAgo(ctx, 295) },
+        { name: "BioScan Fingerprint Driver", version: "3.1.0.7", publisher: "BioScan Systems", installedOn: installedDaysAgo(ctx, 295) },
+        { name: "Microsoft SQL Server 2019 Express LocalDB", version: "15.0.4382.1", publisher: "Microsoft Corporation", installedOn: installedDaysAgo(ctx, 331) }] };
     }
     case "config.snapshot": return demoConfigOutput(ctx, params.categories);
     case "crash.list": {
