@@ -257,7 +257,7 @@ reaches.
 | GET | `/api/crash-signatures` | Tier 1 | crash-routes.ts |
 | GET | `/api/crash-signatures/report` | Tier 1 | crash-routes.ts |
 | GET | `/api/demo` | Tier 1 | demo-routes.ts |
-| GET | `/api/demo/scenarios` | Tier 1 | demo-routes.ts |
+| GET | `/api/demo/walkthrough` | Tier 1 | demo-routes.ts |
 | POST | `/api/diagnose/network` | Tier 1 | diagnose-routes.ts |
 | GET | `/api/diagnose/network/batches/:id` | Tier 1 | diagnose-routes.ts |
 | GET | `/api/diagnoses/:id` | Tier 1 | diagnose-routes.ts |

@@ -1,6 +1,7 @@
-// The guided demo tour (docs/platform/demo.md): a small panel at the side of the page, not a popup, that walks a presenter
-// through the platform while they use the real console. Each step says what to show and opens the right page; the
-// presenter can skip, go back, stop or start again at any time. Its position is kept for this browser tab only.
+// The walkthrough (docs/platform/demo.md): a small panel at the side of the page, not a popup, that goes through the console one area
+// at a time on the ordinary demo day. Each step opens the page, points at what it is about and says how it is used; nothing has to be
+// done to go on, and nothing it suggests trying can spoil a later step. The person can skip, go back, stop or start again at any time.
+// Its position is kept for this browser tab only.
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, describeError } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -9,22 +10,25 @@ import { useRouter } from "../lib/router";
 import { currentPath } from "../lib/base";
 import { useSpotlight, type Target } from "../lib/spotlight";
 
+/** Where each walkthrough stop is on this server's demo fleet (GET /api/demo/walkthrough), by its id. */
+type Stops = Record<string, string>;
 interface Step {
-  title: string; body: string; path: string | ((s: Scenarios) => string | null); target?: Target;
+  title: string; body: string;
+  /** A fixed page, or the stop whose page this is ("" stays on the page the step before opened). */
+  path: string | { stop: string };
+  target?: Target;
   /** What to say when the control never shows up (nothing has happened yet that would put it there). */
   missing?: string;
-  /** Gets the page ready when the step is reached by Next or Show me without the person having done the earlier click. */
-  ensure?: (ctx: { navigate: (to: string) => void; scenarios: Scenarios }) => Promise<void>;
-  /** What the person must do before Next works, and how the page shows it was done. Only asked for while the control is on the page. */
-  action?: { label: string; done: () => boolean };
+  /** Gets the page ready when the step is reached without the person having done the earlier click. */
+  ensure?: (ctx: { navigate: (to: string) => void; stops: Stops }) => Promise<void>;
 }
-const text = (selector: string, needle: string) => [...document.querySelectorAll(selector)].some(e => (e.textContent ?? "").includes(needle));
-type Scenarios = Record<string, { label: string; path: string }[]>;
+const stop = (id: string) => ({ stop: id });
+const pathOf = (s: Step, stops: Stops): string | null => typeof s.path === "string" ? s.path : stops[s.path.stop] ?? null;
 
-/** The whole-site check results: if the person skipped the click, run the check for them and open its page. */
-const siteCheck: Step["ensure"] = async ({ navigate, scenarios }) => {
+/** The whole-site diagnosis: if the person skipped the click, run it for them and open its page. */
+const siteCheck: Step["ensure"] = async ({ navigate, stops }) => {
   if (currentPath().startsWith("/network/diagnosis/")) return;
-  const siteId = scenarios.midtown?.[0]?.path.split("/")[2];
+  const siteId = stops["dns-site"]?.split("/")[2];
   if (!siteId) return;
   for (let tries = 0; tries < 30; tries++) {
     try { const r = await api<{ batchId: string }>("POST", "/api/diagnose/network", { siteId }); navigate(`/network/diagnosis/${r.batchId}`); return; }
@@ -32,30 +36,29 @@ const siteCheck: Step["ensure"] = async ({ navigate, scenarios }) => {
   }
 };
 
-/** The scenario's page whose label starts with this text. */
-const page = (id: string, label: string) => (s: Scenarios) => s[id]?.find(x => x.label.startsWith(label))?.path ?? null;
 export const TOURS: Record<string, { name: string; steps: Step[] }> = {
-  network: { name: "Midtown Manhattan", steps: [
-    { title: "Site overview", body: "One page for the whole site: every cabinet with its role, status and open alerts, plus the site's network baseline and standards. Here, the exam rooms report sync failures.", path: page("midtown", "The site") },
-    { title: "Single-cabinet network diagnosis", body: "Checks link, address, gateway, DNS, the sync cabinet and the firewall in order, and stops at the first broken layer with the readings behind it.", path: page("midtown", "One cabinet"), target: { selector: '[data-tour="diagnose"]' }, action: { label: "Click Diagnose network and wait for the results.", done: () => !!document.querySelector(".finding") } },
-    { title: "Site-wide network diagnosis", body: "The same diagnosis for every cabinet at the site in one run, grouped by cause.", path: page("midtown", "The site"), target: { selector: '[data-tour="site-diagnose"]' }, action: { label: "Click Diagnose network for the whole site.", done: () => window.location.pathname.startsWith("/network/diagnosis/") } },
-    { title: "Diagnosis results", body: "Each group shows its cause, the evidence and the cabinets affected. Here the network is healthy through DNS, and the sync cabinet's firewall is on where the client's policy says off.", path: "", target: { selector: '[data-tour="group-sync-firewall"]' }, ensure: siteCheck },
-    { title: "Remediation", body: "Confirm once to apply the fix; it is recorded in the audit log. The cabinet reverts by itself if it loses contact with the platform, and the site is re-checked afterwards.", path: "", target: { selector: '[data-tour="fix-apply_policy"]' }, ensure: siteCheck, action: { label: "Click Apply the policy on Midtown Sync and confirm.", done: () => text(".notice.ok", "Done:") } },
-    { title: "Full network reading", body: "Matching the baseline does not mean healthy. The full reading adds packet loss, jitter, adapter errors, DHCP lease, routes and the path, so a failing cable shows here. Once a problem is fixed, Save what fixed this keeps it for next time.", path: page("midtown", "Operating Room"), target: { selector: '[data-tour="full-read"]' }, action: { label: "Open Everything that was read.", done: () => !!document.querySelector('details[data-tour="full-read"][open]') } },
-    { title: "Drawer check", body: "Tests a drawer that is down: its adapter, IPv4 settings, packet counters and the firewall, which must be off. Applying the client's policy turns it off.", path: page("midtown", "Drawer"), target: { selector: '[data-tour="drawer-check"]' },
-      action: { label: "Click Check drawer, apply the firewall policy, and check again until the firewall reads off.", done: () => text('[data-tour="drawer-check"]', "Off on every profile") } },
-    { title: "Fingerprint scanner history", body: "Each disconnect with its time, USB port and driver install date. A drop after a driver install points to the driver; a drop with no change points to the cable or port.", path: page("midtown", "Procedure Room"), target: { selector: '[data-tour="scanner-drops"]' } },
-    { title: "Service start type", body: "A service set to Disabled cannot start. For an approved service, Tier 1 and Tier 2 set it back to Manual or Automatic with an authenticator code, and the change is read back from the cabinet.", path: page("midtown", "Service start type"), target: { selector: '[data-tour="start-type"]' },
-      action: { label: "Click Change… on the disabled service, choose Manual, review and confirm.", done: () => text("body", "start type changed from") } },
-    { title: "Unrecognized alerts", body: "Events that match no rule are listed, not discarded. Group them by source to see which error repeats. Here two cabinets log errors from the same fingerprint reader driver.", path: page("midtown", "Unrecognized"), target: { selector: '[data-cabinet="Reception"]' } },
-    { title: "Event log inspection", body: "Filter logs by level, time, source and event ID. Each entry shows how many other cabinets logged it in the last 30 days, so you can tell a local fault from a fleet-wide one.", path: page("midtown", "Reception: event"), target: { selector: '[data-tour="event-entry"]', text: "Biometrics" }, action: { label: "Open an entry in the log.", done: () => !!document.querySelector("#entry-heading") } },
-    { title: "Event-to-issue mapping", body: "Map an event (log, source and event ID, never a pattern) to an issue type. A preview shows which stored events match before anything changes; a Tier 2 confirms with the authenticator.", path: page("midtown", "Reception: alerts"), target: { selector: '[data-tour="map-to-issue"]' }, action: { label: "Click Map to issue, choose the issue and save the rule.", done: () => text("body", "The rule is live") } },
-    { title: "Fix approval", body: "A fix saved by a Tier 1 stays private until an Admin, or a Tier 2 with permission, approves it. Review the solution and the setup it was recorded on, then approve.", path: page("midtown", "Known fixes"), target: { selector: '[data-tour="fix-approve"]' }, missing: "Nothing is waiting. If you've already approved it, the demo can be reset from Admin, Setup.", action: { label: "Review the fix and click Approve.", done: () => text("body", "Approved “") } },
-    { title: "Learned fixes on the alert", body: "Approved fixes appear on the alert, with the differences between this cabinet and the one the fix came from. The next occurrence starts from the answer.", path: page("midtown", "Reception: alerts"), target: { selector: ".known-fixes" }, missing: "The fix shows here once the error is mapped to the Fingerprint scanner issue (two steps back) and the teammate's fix is approved." },
-    { title: "Enrollment: install the agent", body: "Create a single-use installer and double-click it on the cabinet, next to the agent files. The agent connects out over mutual TLS; nothing connects in.", path: "/admin/setup", target: { selector: '[data-tour="create-token"]' }, action: { label: "Click Create installer.", done: () => !!document.querySelector('a[download="Install-CabinetAgent.cmd"]') } },
-    { title: "Enrollment: approve the cabinet", body: "Check the host name and serial number, then assign a client, site, name and role, and choose its baseline. Nothing is accepted until an Admin approves it.", path: "/admin/pending", target: { selector: '[data-tour="approve-cabinet"]' }, missing: "Nothing is waiting yet. The computer shows up here within a minute of running the install commands, and this list refreshes by itself.", action: { label: "Fill in the client and site, choose the baseline and approve the cabinet.", done: () => text("body", "will come online within a minute") } },
+  walkthrough: { name: "The console", steps: [
+    { title: "Fleet", body: "Every client, site and cabinet, with its status and open alerts. On an ordinary day most cabinets are fine; the few that are not are what a support desk works through.", path: "/" },
+    { title: "Alerts", body: "Every open alert, the most severe first. Each opens with its evidence, the cabinet's recent changes and the runbook for it. Alerts close by themselves once the cabinet reads clean.", path: "/alerts" },
+    { title: "A site", body: "One page for the whole site: every cabinet with its role, status and open alerts, plus the site's network baseline and standards. Three of these four cabinets still point at the site's old DNS servers.", path: stop("dns-site") },
+    { title: "Site-wide network diagnosis", body: "Checks every cabinet at the site against its baseline in one run: link, address, gateway, DNS, the sync cabinet and the firewall. Try it: Diagnose network for the whole site.", path: stop("dns-site"), target: { selector: '[data-tour="site-diagnose"]' } },
+    { title: "Diagnosis results", body: "Results are grouped by cause, each with its evidence and the cabinets it affects. One confirmed fix sets the right DNS servers on all three; the site is checked again afterwards.", path: "", target: { selector: '[data-tour^="group-"]' }, ensure: siteCheck },
+    { title: "Diagnose one cabinet", body: "The same checks for one cabinet, in order, stopping at the first broken layer with the readings behind it.", path: stop("dns-cabinet"), target: { selector: '[data-tour="diagnose-cabinet"]' } },
+    { title: "Drawer check", body: "This cabinet's drawer adapter lost its fixed address this morning. Check drawer tests the adapter, its IPv4 settings, packet counters and the firewall, which must be off, and sets the drawer address back with a confirmation.", path: stop("drawer"), target: { selector: '[data-tour="drawer-check"]' } },
+    { title: "Fingerprint scanner", body: "Each disconnect with its time, USB port and the driver installed before it. A drop after a driver install points to the driver; a drop with no change points to the cable or port.", path: stop("scanner"), target: { selector: '[data-tour="scanner-drops"]' } },
+    { title: "Services", body: "The services the client keeps running, with their state and start type. The scanner service here will not start; a Tier 1 can start it or set its start type back, with an authenticator code, and the change is read back from the cabinet.", path: stop("service") },
+    { title: "Standards and enforcement", body: "What the client requires of every cabinet (firewall off, the scanner service running) and what the cabinet's broker put back. Here a clinic group policy keeps turning the firewall on, so the standard could not be held.", path: stop("enforcement"), target: { selector: 'section[aria-labelledby="enforcement-heading"]' } },
+    { title: "Time", body: "The cabinet's time zone and clock against the site's. This one is set to the wrong zone; correcting it is one confirmed change.", path: stop("time") },
+    { title: "A cabinet's alerts", body: "A drive below its free-space limits raises a warning, and major below the lower limit. Nothing is ever cleaned up on a cabinet; the alert links the runbook.", path: stop("disk") },
+    { title: "Unrecognized errors", body: "Events that match no rule are listed, not discarded. Group them by source to see which error repeats, then map it to an issue type (log, source and event ID, never a pattern).", path: "/alerts?view=unrecognized" },
+    { title: "Event logs", body: "Filter logs by level, time, source and event ID. Each entry shows how many other cabinets logged it in the last 30 days, so a local fault stands apart from a fleet-wide one.", path: stop("errors"), target: { selector: '[data-tour="event-entry"]' } },
+    { title: "Known fixes", body: "A fix saved by a Tier 1 stays private until an Admin, or a Tier 2 with permission, approves it. Approved fixes show on the next alert like it, with the differences between the two cabinets.", path: "/fixes", target: { selector: '[data-tour="fix-approve"]' }, missing: "Nothing is waiting for approval right now." },
+    { title: "Incidents", body: "Crashes on several cabinets after the same change are grouped into one incident, with what the crashed cabinets have in common. An ordinary day has none.", path: "/incidents" },
+    { title: "Fleet operations", body: "Read-only checks, Windows updates, library packages and agent upgrades across many cabinets at once, each with its own limits and confirmation.", path: "/fleet-operations" },
+    { title: "Enrollment: install the agent", body: "Create a single-use installer and double-click it on the cabinet, next to the agent files. The agent connects out over mutual TLS; nothing connects in.", path: "/admin/setup", target: { selector: '[data-tour="create-token"]' } },
+    { title: "Enrollment: approve the cabinet", body: "Check the host name and serial number, then assign a client, site, name and role, and choose its baseline. Nothing is accepted until an Admin approves it.", path: "/admin/pending", target: { selector: '[data-tour="approve-cabinet"]' }, missing: "Nothing is waiting yet. A computer shows up here within a minute of running the installer, and this list refreshes by itself." },
     { title: "Live verification", body: "Runs the read-only checks against the real machine: system, event logs, services, firewall, time, network, performance and listening ports. Each reports what it read, or why it could not.", path: "/admin/setup#live-check", target: { selector: '[data-tour="live-run"]' } },
-    { title: "Network reading from a live cabinet", body: "Network shows packet loss, jitter and a hop-by-hop path, and Diagnose network checks each layer on the real machine. If the site has no baseline yet, set one from this cabinet.", path: page("real", ""), target: { selector: '[data-tour="diagnose"]' } },
+    { title: "A live cabinet's network", body: "Network shows packet loss, jitter and a hop-by-hop path, and Diagnose network checks each layer on the real machine. If the site has no baseline yet, set one from this cabinet.", path: stop("real"), target: { selector: '[data-tour="diagnose"]' } },
   ] },
 };
 
@@ -69,86 +72,70 @@ const read = (): Place | null => {
 };
 const write = (p: Place | null) => { try { if (p === null) sessionStorage.removeItem(KEY); else sessionStorage.setItem(KEY, `${p.tour}:${p.step}`); } catch { /* storage unavailable */ } };
 
-/** Starts the tour from anywhere (Settings, the demo guide, the banner). */
-export function startDemoTour(tour = "network") { window.dispatchEvent(new CustomEvent("demo-tour", { detail: tour })); }
+/** Starts the walkthrough from anywhere (Settings, the demo guide, the banner). */
+export function startDemoTour(tour = "walkthrough") { window.dispatchEvent(new CustomEvent("demo-tour", { detail: tour })); }
 
 export function DemoTour() {
   const { navigate, path } = useRouter();
   const [place, setPlace] = useState<Place | null>(read);
-  const [scenarios, setScenarios] = useState<Scenarios>({});
+  // Null until the stops are known for this server's demo fleet.
+  const [stops, setStops] = useState<Stops | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [left, setLeft] = useState(false);
   const { me } = useSession();
-  // Setting the demo up: the guided demo only works from a fleet in its starting state, so an Admin confirms setting it up (or resetting it).
-  const [setup, setSetup] = useState<{ tour: string; reset: boolean } | null>(null);
+  // The walkthrough needs the demo fleet: with demo mode off, an Admin confirms turning it on.
+  const [setup, setSetup] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const start = useCallback((tour: string) => {
-    try { for (const k of Object.keys(sessionStorage)) if (k.startsWith("demo-step-done:")) sessionStorage.removeItem(k); } catch { /* storage unavailable */ }
-    write({ tour, step: 0 }); setPlace({ tour, step: 0 }); setOpening(currentPath());
-  }, []);
+  const start = useCallback((tour: string) => { write({ tour, step: 0 }); setPlace({ tour, step: 0 }); setOpening(currentPath()); }, []);
   useEffect(() => {
     const on = async (e: Event) => {
-      const tour = (e as CustomEvent<string>).detail ?? "network";
+      const tour = (e as CustomEvent<string>).detail ?? "walkthrough";
       setNotice(null);
       try {
-        const status = await api<{ enabled: boolean; storyReady: boolean }>("GET", "/api/demo");
-        if (status.storyReady) start(tour);
-        else if (me.role === "admin") setSetup({ tour, reset: status.enabled });
-        else setNotice(status.enabled ? "The demo has been used already. Ask an Admin to reset it (Admin, Setup), then start again." : "Demo mode is off. Ask an Admin to turn it on, then start the guided demo.");
+        const status = await api<{ enabled: boolean }>("GET", "/api/demo");
+        if (status.enabled) start(tour);
+        else if (me.role === "admin") setSetup(tour);
+        else setNotice("Demo mode is off. Ask an Admin to turn it on, then start the walkthrough.");
       } catch (err) { setNotice(describeError(err)); }
     };
     window.addEventListener("demo-tour", on);
     return () => window.removeEventListener("demo-tour", on);
   }, [me.role, start]);
+  // Read again at every step: a cabinet enrolled during the walkthrough adds its last stop. That stop comes last, so no earlier step moves.
   useEffect(() => {
     if (place === null) return;
-    api<{ scenarios: { id: string; steps: { label: string; path: string }[] }[] }>("GET", "/api/demo/scenarios")
-      .then(r => setScenarios(Object.fromEntries(r.scenarios.map(s => [s.id, s.steps]))), () => undefined);
+    api<{ stops: { id: string; path: string }[] }>("GET", "/api/demo/walkthrough")
+      .then(r => setStops(Object.fromEntries(r.stops.map(x => [x.id, x.path]))), () => setStops(s => s ?? {}));
   }, [place?.tour, place?.step]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Steps whose page is not available in this demo (no real cabinet yet, say) are left out.
-  const steps = place ? TOURS[place.tour]!.steps.filter(s => typeof s.path === "string" || Object.keys(scenarios).length === 0 || s.path(scenarios) !== null) : [];
+  // Steps whose page is not on this server (no real cabinet yet, say) are left out.
+  const steps = place && stops ? TOURS[place.tour]!.steps.filter(s => pathOf(s, stops) !== null) : [];
   const go = useCallback((n: number | null) => {
     if (n === null || !place) { write(null); setPlace(null); return; }
     const next = { tour: place.tour, step: n };
     write(next); setPlace(next);
     const s = steps[n];
-    if (!s) return;
-    const path = typeof s.path === "string" ? s.path : s.path(scenarios);
-    if (path) navigate(path);
-    if (s.ensure) void s.ensure({ navigate, scenarios });
-  }, [steps, scenarios, navigate, place]);
-  // Starting the tour takes you to its first page, once the scenario's pages are known.
+    if (!s || !stops) return;
+    const to = pathOf(s, stops);
+    if (to) navigate(to);
+    if (s.ensure) void s.ensure({ navigate, stops });
+  }, [steps, stops, navigate, place]);
+  // Starting the walkthrough takes you to its first page, once the stops are known.
   useEffect(() => {
-    if (opening === null || place === null || Object.keys(scenarios).length === 0) return;
+    if (opening === null || place === null || stops === null) return;
     setOpening(null);
     // Only if you are still where you started: if you have already clicked on, leave the page alone.
     if (path === opening || currentPath() === opening) go(place.step);
-  }, [opening, place, scenarios, go, path]);
+  }, [opening, place, stops, go, path]);
   const step = place?.step ?? null;
   const { found, el: targetEl, spot, pos, dim, panel, lookAgain } = useSpotlight(place ? steps[place.step]?.target : undefined, `${place?.tour}:${place?.step}:${path}`);
   // "Focus" in the guide turns the dimming off.
   const [focus, setFocus] = useState(true);
-  // A step that asks for something is complete once the page shows it was done; that is remembered, so going back and forward never asks twice.
-  const action = place && step !== null ? steps[step]?.action : undefined;
-  const [complete, setComplete] = useState(false);
-  useEffect(() => {
-    if (!action || !place) { setComplete(false); return; }
-    const key = `demo-step-done:${place.tour}:${place.step}`;
-    try { if (sessionStorage.getItem(key)) { setComplete(true); return; } } catch { /* storage unavailable */ }
-    setComplete(false);
-    const t = setInterval(() => {
-      let ok = false;
-      try { ok = action.done(); } catch { ok = false; }
-      if (ok) { try { sessionStorage.setItem(key, "1"); } catch { /* storage unavailable */ } setComplete(true); clearInterval(t); }
-    }, 150);
-    return () => clearInterval(t);
-  }, [place?.tour, place?.step]); // eslint-disable-line react-hooks/exhaustive-deps
-  const body = setup ? (setup.reset ? { enabled: true as const, reset: true as const } : { enabled: true as const }) : {};
+  const body = { enabled: true as const };
   const dialog = (
     <StepUpDialog open={setup !== null} action="demo.change" target="fleet" params={body} onClose={() => setSetup(null)}
-      description={<p>{setup?.reset ? "The guided demo needs the demo fleet in its starting state, and it has been used. This deletes the simulated fleet and builds it again." : "The guided demo needs the simulated fleet. This adds it."} Real cabinets are never touched.</p>}
+      description={<p>The walkthrough uses the simulated fleet. This adds it for all users. Real cabinets are never touched.</p>}
       onToken={async token => {
-        const tour = setup!.tour;
+        const tour = setup!;
         await api("PUT", "/api/admin/demo", { ...body, stepUpToken: token });
         window.dispatchEvent(new Event("demo-changed"));
         start(tour);
@@ -159,25 +146,23 @@ export function DemoTour() {
     {notice && <aside className="demo-tour" role="alert"><p>{notice}</p><button className="btn small" onClick={() => setNotice(null)}>Close</button></aside>}
   </>);
   const s = steps[step];
-  const gated = !!action && (found === "found" || !s.target);
   return (<>
     {dialog}
     {focus && dim && spot && <div className="tour-spot" aria-hidden="true" style={spot} />}
     <aside ref={panel} className={`demo-tour${left ? " left" : ""}${pos ? " anchored" : ""}`} aria-labelledby="demo-tour-title" aria-live="polite" style={pos ? { top: pos.top, left: pos.left } : undefined}>
-      <p className="muted small">Guided demo · {TOURS[place.tour]!.name} · step {step + 1} of {steps.length}</p>
+      <p className="muted small">Walkthrough · {TOURS[place.tour]!.name} · step {step + 1} of {steps.length}</p>
       <h2 id="demo-tour-title">{s.title}</h2>
       <p>{s.body}</p>
       {found === "looking" && <p className="muted small" role="status">Finding it on the page…</p>}
       {found === "missing" && <p className="small error" role="status">{s.missing ?? "It isn't on this page yet."} Try Look again.</p>}
-      {gated && <p className={`small ${complete ? "ok" : "muted"}`} role="status">{complete ? "Done." : `To continue: ${action!.label}`}</p>}
       <div className="row gap wrap">
         <button className="btn small" disabled={step === 0} onClick={() => go(step - 1)}>Back</button>
-        {step < steps.length - 1 ? <button className="btn small primary" disabled={gated && !complete} onClick={() => go(step + 1)}>Next</button>
+        {step < steps.length - 1 ? <button className="btn small primary" onClick={() => go(step + 1)}>Next</button>
           : <button className="btn small primary" onClick={() => go(null)}>Finish</button>}
         {found === "missing" && <button className="btn small ghost" onClick={() => { go(step); lookAgain(); }}>Look again</button>}
         {targetEl && <button className="btn small ghost" aria-pressed={focus} onClick={() => setFocus(f => !f)} title="Dim everything except what this step is about">Focus {focus ? "on" : "off"}</button>}
         <button className="btn small ghost" onClick={() => setLeft(l => !l)} aria-label="Move this panel to the other side of the screen" title="Move panel">{left ? "⇥" : "⇤"}</button>
-        <button className="btn small ghost" onClick={() => go(null)} aria-label="Stop the guided demo">Stop</button>
+        <button className="btn small ghost" onClick={() => go(null)} aria-label="Stop the walkthrough">Stop</button>
       </div>
     </aside>
   </>);

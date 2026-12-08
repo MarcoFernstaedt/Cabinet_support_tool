@@ -9,14 +9,14 @@ import { audit, isDeadlock, safeJson, transaction, type Pool, type Queryable } f
 import { recordHeartbeat } from "../services/cabinets.js";
 import { storeEvents } from "../services/events.js";
 import { storeResult, takeQueuedCommands } from "../services/commands.js";
-import { checkOffline } from "../services/alerts.js";
+import { checkOffline, upsertAlert } from "../services/alerts.js";
 import { evaluateDrift } from "../services/firewall-policy.js";
 import { checkQuietLoops, recordBoot } from "../services/crashes.js";
 import type { Event } from "../contracts.js";
-import { DEMO_FLEET, DRIFT_SECONDS, harborDriverWithoutCrash, harborStorageErrors, hostnameFor, wrongZoneFor, type Scenario } from "./fleet.js";
+import { DEMO_AGENT_VERSION, DEMO_AGENT_VERSION_BEHIND, DEMO_FLEET, DRIFT_SECONDS, harborDriverWithoutCrash, harborStorageErrors, hostnameFor, wrongZoneFor, type Scenario } from "./fleet.js";
 import { evaluateTime } from "../services/time.js";
 import { checkSiteOutages } from "../services/site-outage.js";
-import { demoOutput, examplesAvailable, type DemoContext } from "./outputs.js";
+import { demoOutput, examplesAvailable, updateName, type DemoContext } from "./outputs.js";
 import { applySetDns, applySetIp, baselineFor, initialNet, NET_SCENARIOS, netProblems, type DemoNet } from "./network.js";
 import { saveKnownFix } from "../services/known-fixes.js";
 import { ISSUE } from "../services/rules.js";
@@ -32,7 +32,6 @@ import { getDrawerAddresses } from "../services/drawer-addresses.js";
 const SETTING = "demo.enabled";
 /** A made-up Tier 1 teammate who has already submitted a fix, so the approval queue has something to review. They cannot sign in. */
 const DEMO_MEMBER = "demo.priya";
-const AGENT_VERSION = "1.4.2";
 type Profiles = { domain: boolean; private: boolean; public: boolean };
 const ALL_OFF: Profiles = { domain: false, private: false, public: false };
 
@@ -62,37 +61,21 @@ async function insertMany(db: Queryable, table: string, columns: readonly string
   }
 }
 
-/** Error sources only the demo's cabinets log. A rule someone maps for them during the guided demo goes when the demo is turned off or reset. */
+/** Error sources only the demo's cabinets log. A rule someone maps for them while trying the demo goes when the demo is turned off or reset. */
 const DEMO_ERROR_SOURCES = ["Microsoft-Windows-Biometrics", "WUDFHost", "BillingExport", "MedSyncAgent"];
-
-/**
- * Whether the guided demo's story can be followed from its first step: the sync cabinet's firewall is still wrong, nobody has mapped the
- * scanner driver's errors, the teammate's fix is still waiting, and Reception still has an unrecognized alert. Once any of that has been
- * used up, starting the guided demo resets the demo first.
- */
-export async function storyReady(pool: Pool): Promise<boolean> {
-  if (!(await demoEnabled(pool))) return false;
-  const r = (await pool.query<{ ok: boolean }>(
-    `SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM cabinets WHERE name = 'Midtown Sync' AND demo_scenario = 'firewall_drift')
-        AND NOT EXISTS (SELECT 1 FROM symptom_rules WHERE built_in = 0 AND state IN ('live', 'proposed') AND JSON_VALUE([match], '$.source') IN (SELECT value FROM OPENJSON($1)))
-        AND EXISTS (SELECT 1 FROM known_fixes f JOIN users u ON u.id = f.created_by WHERE u.username = $2 AND f.status = 'pending' AND f.removed_at IS NULL)
-        AND EXISTS (SELECT 1 FROM alerts a JOIN cabinets k ON k.id = a.cabinet_id WHERE k.name = 'Reception' AND k.demo_scenario IS NOT NULL AND a.issue_type_id IS NULL AND a.state <> 'resolved')
-        THEN 1 ELSE 0 END AS bit) AS ok`,
-    [DEMO_ERROR_SOURCES, DEMO_MEMBER])).rows[0]!;
-  return r.ok;
-}
 
 export async function demoStatus(pool: Pool) {
   const n = (await pool.query<{ clients: number; cabinets: number }>(
     `SELECT (SELECT count(*) FROM clients WHERE demo = 1) AS clients, (SELECT count(*) FROM cabinets WHERE demo_scenario IS NOT NULL) AS cabinets`)).rows[0]!;
-  return { enabled: await demoEnabled(pool), clients: Number(n.clients), cabinets: Number(n.cabinets), storyReady: await storyReady(pool) };
+  return { enabled: await demoEnabled(pool), clients: Number(n.clients), cabinets: Number(n.cabinets) };
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** The overnight incident: when the first cabinet crashed, and what came before it. */
 export const INCIDENT_HOURS_AGO = 20;
-export const INCIDENT_UPDATE = "2026-10 Cumulative Update for Windows 10 Version 21H2 (KB5050011)";
+/** The Windows update every demo cabinet installed this month: the one the crash incident's comparison shows does not stand out. */
+export const incidentUpdate = (now = Date.now()): string => updateName(now);
 export const INCIDENT_DRIVER = "iastorac.inf (Intel(R) Rapid Storage Technology 19.5.0.1037)";
 const LOOPING: Scenario[] = ["offline", "incident_loop", "site_outage"];
 /** Scenario B: when the site's cabinets stopped reporting, a few seconds apart. */
@@ -111,8 +94,8 @@ export function scenarioEvents(scenario: Scenario, now = Date.now(), n = 0): Eve
     source: { log: "System", source, eventId, level: level as never, recordId: record++ }, detail: { message } });
   const min = 60_000;
   const update = () => [
-    change(t0 - 52 * min, "Microsoft-Windows-WindowsUpdateClient", 43, `Installation Started: Windows has started installing the following update: ${INCIDENT_UPDATE}`),
-    change(t0 - 50 * min, "Microsoft-Windows-WindowsUpdateClient", 19, `Installation Successful: Windows successfully installed the following update: ${INCIDENT_UPDATE}`),
+    change(t0 - 52 * min, "Microsoft-Windows-WindowsUpdateClient", 43, `Installation Started: Windows has started installing the following update: ${incidentUpdate(now)}`),
+    change(t0 - 50 * min, "Microsoft-Windows-WindowsUpdateClient", 19, `Installation Successful: Windows successfully installed the following update: ${incidentUpdate(now)}`),
   ];
   const driver = () => [change(t0 - 35 * min, "Microsoft-Windows-UserPnp", 20001,
     `Driver Management concluded the process to install driver ${INCIDENT_DRIVER} for Device Instance ID PCI\\VEN_8086&DEV_282A with the following status: 0x0.`)];
@@ -165,7 +148,7 @@ export function scenarioEvents(scenario: Scenario, now = Date.now(), n = 0): Eve
     case "dns_errors":
       return [9, 7, 4, 2, 1].map(h => err(h, "Microsoft-Windows-DNS-Client", 1014, "Name resolution for the name sync.clinic.example timed out after none of the configured DNS servers responded.", "minor", "System", "warning"));
     case "update_failure":
-      return [50, 26].map(h => err(h, "Microsoft-Windows-WindowsUpdateClient", 20, "Installation Failure: Windows failed to install the following update with error 0x80070643: 2026-10 Cumulative Update (KB5050011)."));
+      return [50, 26].map(h => err(h, "Microsoft-Windows-WindowsUpdateClient", 20, `Installation Failure: Windows failed to install the following update with error 0x80070643: ${incidentUpdate(now)}.`));
     case "unknown_errors":
       return [
         ...[20, 8, 2].map(h => err(h, "Application Error", 1000, "Faulting application name: CabinetUI.exe, version: 7.2.1.0, faulting module name: ucrtbase.dll, exception code: 0xc0000409", "minor", "Application")),
@@ -199,13 +182,20 @@ export function scenarioEvents(scenario: Scenario, now = Date.now(), n = 0): Eve
       return [...update(),
         ...[9, 4, 1].map(h => err(h, "Microsoft-Windows-DNS-Client", 1014, "Name resolution for the name sync.clinic.example timed out after none of the configured DNS servers responded.", "minor", "System", "error")),
         ...[26, 3].map(h => err(h, "disk", 153, "The IO operation at logical block address 0x1d2f3 for Disk 0 was retried.", "minor", "System", "warning")),
-        err(20, "Microsoft-Windows-WindowsUpdateClient", 20, "Installation Failure: Windows failed to install the following update with error 0x80070643: 2026-10 Cumulative Update (KB5050011)."),
+        err(20, "Microsoft-Windows-WindowsUpdateClient", 20, `Installation Failure: Windows failed to install the following update with error 0x80070643: ${incidentUpdate(now)}.`),
         ...[7, 2].map(h => err(h, "BillingExport", 4012, "The nightly export to the clearing house failed: the file C:\\Billing\\out\\batch-0412.csv is locked by another process.", "minor", "Application")),
         err(5, "Application Error", 1000, "Faulting application name: StatementViewer.exe, version: 3.8.0.0, faulting module name: ucrtbase.dll, exception code: 0xc0000409", "minor", "Application")];
     case "scanner_errors":
       return [...update(),
         ...[11, 6, 2].map(h => err(h, "Microsoft-Windows-Biometrics", 1008, "The Windows Biometric Service could not start the biometric unit for Fingerprint Reader (USB\\VID_1234&PID_5678): the sensor did not respond.", "minor", "System", "error")),
         err(5.9, "WUDFHost", 10110, "The driver for device USB\\VID_1234&PID_5678\\6&2A1B3C4D&0&2 (Fingerprint Reader) failed to load and was stopped.", "minor", "System", "error")];
+    case "enforcement_failed":
+      // A clinic group policy turns the firewall back on every hour; the broker puts the client's policy back and it does not hold.
+      return [...update(), ...[3, 2, 1].map((h): Event => ({ eventId: randomUUID(), kind: "enforcement", occurredAt: at(h), severityHint: "major",
+        detail: { message: "The firewall policy was put back and did not hold: the domain profile was turned on again by group policy.",
+          fields: { category: "firewall.policy", revision: DEMO_POLICY_REVISION, outcome: "failed", profiles: "domain" } } }))];
+    case "drawer_lost": case "offline":
+      return update();
     case "net_dns_wrong": case "net_static_wrong": case "net_dhcp_failed": case "net_gateway_wrong": case "net_link_slow": case "net_flaky":
       // Network faults leave the cabinet otherwise ordinary: it got the same Windows update as everyone.
       return update();
@@ -214,6 +204,9 @@ export function scenarioEvents(scenario: Scenario, now = Date.now(), n = 0): Eve
   }
 }
 
+/** The revision of the signed policy a demo cabinet's broker enforces (a hash, as a real one is). */
+const DEMO_POLICY_REVISION = "5f1c0a9e7b3d4c2a8e6f0b1d9c7a5e3f2b4d6c8a0e9f7b5d3c1a2e4f6b8d0c9a";
+
 /** The scanner's update service: the demo's start-type scenario sets it from Disabled to Manual, and a start type is control. */
 export const DEMO_UPDATE_SERVICE = { key: "app:bioupdate", kind: "service", name: "BioScan update service", path: "C:\\Program Files\\BioScan\\BioUpdateSvc.exe", serviceName: "BioUpdateSvc" } as const;
 /** The scanner's own program, as the demo's process list reports it (contracts/examples processes.list typical.json): the program a demo may end. */
@@ -221,8 +214,15 @@ export const DEMO_SCANNER_APP = { key: "app:bioscan-kiosk", kind: "application",
 /** The scanner's service, as each demo client's approved-applications list names it. */
 export const DEMO_SCANNER_SERVICE = { key: "app:bioscan", kind: "service", name: "BioScan fingerprint service", path: "C:\\Program Files\\BioScan\\BioScanSvc.exe", serviceName: "BioScanSvc" } as const;
 
-/** Adds the simulated fleet. Idempotent: does nothing if it is already there. */
-export async function enableDemo(pool: Pool, userId: string): Promise<void> {
+/** The key a test uses to give one simulated cabinet another condition: its site and name. */
+export const cabinetKey = (site: string, cabinet: string) => `${site}/${cabinet}`;
+
+/**
+ * Adds the simulated fleet as it is on an ordinary day (fleet.ts). Idempotent: does nothing if the fleet is already there. A test that
+ * checks a condition the ordinary day does not have (the crash incident, a network fault) names the cabinets that show it; the console
+ * and the API never do.
+ */
+export async function enableDemo(pool: Pool, userId: string, conditions: ReadonlyMap<string, Scenario> = new Map()): Promise<void> {
   const cabinets: { id: string; scenario: Scenario }[] = [];
   const netAlerts: { id: string; problems: string[] }[] = [];
   await transaction(pool, async c => {
@@ -247,13 +247,14 @@ export async function enableDemo(pool: Pool, userId: string): Promise<void> {
         const ids = site.cabinets.map(() => randomUUID());
         const syncIndex = site.cabinets.findIndex(k => k.role === "sync");
         const syncId = syncIndex < 0 ? null : ids[syncIndex]!;
-        for (const [i, k] of site.cabinets.entries()) {
+        for (const [i, cabinet] of site.cabinets.entries()) {
           const id = ids[i]!;
+          const k = { ...cabinet, scenario: conditions.get(cabinetKey(site.name, cabinet.name)) ?? cabinet.scenario };
           cabinets.push({ id, scenario: k.scenario });
           const net = initialNet(k.scenario, baseline, site.subnet, i);
           const problems = netProblems(net, baseline);
           if (problems.length > 0) netAlerts.push({ id, problems });
-          cabinetRows.push([id, siteId, k.name, k.role, hostnameFor(siteIndex, i, k.role), `5CG${siteIndex}${i}DEMO${i}`, AGENT_VERSION, 86_400 * (2 + i), k.scenario,
+          cabinetRows.push([id, siteId, k.name, k.role, hostnameFor(siteIndex, i, k.role), `5CG${siteIndex}${i}DEMO${i}`, cabinet.behind ? DEMO_AGENT_VERSION_BEHIND : DEMO_AGENT_VERSION, 86_400 * (2 + i), k.scenario,
             safeJson(k.scenario === "firewall_drift" ? { domain: true, private: true, public: true } : ALL_OFF),
             k.scenario === "time_zone_wrong" ? wrongZoneFor(site.timeZone) : site.timeZone, k.scenario === "clock_drift" ? DRIFT_SECONDS : 0.3, safeJson(net), net.address,
             i === syncIndex ? `${site.subnet}.20` : null, i === syncIndex ? "admin" : null]);
@@ -274,11 +275,12 @@ export async function enableDemo(pool: Pool, userId: string): Promise<void> {
   });
   // Through the real paths, outside the transaction (as an agent's requests would be): heartbeats, then the events.
   const now = Date.now();
-  let n = 0, outageIndex = 0;
+  let n = 0, outageIndex = 0, offlineIndex = 0;
   for (const k of cabinets) {
     const index = k.scenario.startsWith("incident_") ? n++ : 0;
     if (k.scenario === "offline") {
-      await pool.query("UPDATE cabinets SET last_heartbeat_at = DATEADD(day, -6, SYSUTCDATETIME()) WHERE id = $1", [k.id]);
+      // The first was moved and is not back on the network yet; the other went quiet last night.
+      await pool.query("UPDATE cabinets SET last_heartbeat_at = DATEADD(hour, -$2, SYSUTCDATETIME()) WHERE id = $1", [k.id, OFFLINE_HOURS[Math.min(offlineIndex++, OFFLINE_HOURS.length - 1)]]);
       continue;
     }
     if (k.scenario === "site_outage") {
@@ -308,10 +310,25 @@ export async function enableDemo(pool: Pool, userId: string): Promise<void> {
   if (cabinets.length > 0) await seedDemoConfig(pool, userId);
   // What the platform's regular check of each cabinet against its site's baseline would have found.
   for (const a of netAlerts) await raiseBaselineAlert(pool, a.id, a.problems);
+  // The disk check leaves simulated cabinets out (disk-space.ts), so the demo raises what it would have found: the first nearly full
+  // drive is a warning, any other is below the major limit.
+  let low = 0;
+  for (const k of cabinets.filter(x => x.scenario === "disk_space_low")) {
+    const [free, size, severity] = low++ === 0 ? [7.4, 118.6, "minor"] as const : [1.6, 237.9, "major"] as const;
+    await upsertAlert(pool, { cabinetId: k.id, issueTypeId: ISSUE.diskSpace, severity, signature: `disk_low|${k.id.toLowerCase()}|C:`, seenAt: new Date(),
+      ruleId: null, eventId: null, title: `C: has ${free} GB free (${Math.round(free / size * 100)}%)` });
+  }
   await checkOffline(pool);
   await checkQuietLoops(pool);
   await checkSiteOutages(pool);
 }
+
+/**
+ * How long ago each offline cabinet was last heard from, in hours: Denver's Step-down, moved six days ago and not back on the network,
+ * then Harbor's, quiet since last night. Only the first has an offline alert: the platform raises it after 5 days by default
+ * (settings.ts).
+ */
+const OFFLINE_HOURS = [144, 14];
 
 /** One fix a Tier 1 teammate has already submitted for the fingerprint scanner issue, waiting for an Admin. */
 async function seedSubmittedFix(pool: Pool): Promise<void> {
@@ -336,18 +353,26 @@ export async function disableDemo(pool: Pool, userId: string): Promise<number> {
     // Fleet jobs on simulated cabinets go first (they point at their commands); a job left with no cabinet goes too.
     await c.query("DELETE FROM fleet_job_targets WHERE cabinet_id IN (SELECT CAST(value AS uniqueidentifier) FROM OPENJSON($1))", [ids]);
     await c.query("DELETE FROM fleet_jobs WHERE NOT EXISTS (SELECT 1 FROM fleet_job_targets t WHERE t.job_id = fleet_jobs.id)");
-    for (const table of ["known_fixes", "firewall_changes", "events", "alerts", "diagnoses", "commands", "cabinet_boots"])
+    for (const table of ["known_fixes", "firewall_changes", "enforcement_corrections", "events", "alerts", "diagnoses", "commands", "cabinet_boots"])
       await c.query(`DELETE FROM ${table} WHERE cabinet_id IN (SELECT CAST(value AS uniqueidentifier) FROM OPENJSON($1))`, [ids]);
     // Security alerts are never deleted (the app cannot); one about a simulated cabinet keeps its record without the link.
     // Upgrade rollouts never include simulated cabinets (rollouts.ts), so there are no rollout targets to remove.
     await c.query("UPDATE security_alerts SET cabinet_id = NULL WHERE cabinet_id IN (SELECT CAST(value AS uniqueidentifier) FROM OPENJSON($1))", [ids]);
-    // A rule mapped during the guided demo is switched off (rules and their history are never deleted), so the next run starts unmapped.
-    await c.query("UPDATE symptom_rules SET state = 'disabled', updated_at = SYSUTCDATETIME() WHERE built_in = 0 AND state IN ('live', 'proposed') AND JSON_VALUE([match], '$.source') IN (SELECT value FROM OPENJSON($1))", [DEMO_ERROR_SOURCES]);
+    // A rule mapped for a demo error source while the demo was on is switched off (rules and their history are never deleted), so the
+    // next run starts unmapped. Those sources are real Windows and app names, so a rule for them made before the demo stays as it is.
+    await c.query(`UPDATE symptom_rules SET state = 'disabled', updated_at = SYSUTCDATETIME() WHERE built_in = 0 AND state IN ('live', 'proposed')
+                     AND JSON_VALUE([match], '$.source') IN (SELECT value FROM OPENJSON($1))
+                     AND created_at >= (SELECT changed_at FROM settings WHERE [key] = $2)`, [DEMO_ERROR_SOURCES, SETTING]);
     await c.query("DELETE FROM known_fixes WHERE created_by IN (SELECT id FROM users WHERE username = $1)", [DEMO_MEMBER]);
     await c.query("DELETE FROM users WHERE username = $1", [DEMO_MEMBER]);
-    // Site and cabinet checks people ran (the guided demo runs one on Midtown) point at the demo sites.
-    await c.query(`DELETE FROM diagnosis_batches WHERE site_id IN (SELECT s.id FROM sites s JOIN clients n ON n.id = s.client_id WHERE n.demo = 1)
-                  OR EXISTS (SELECT 1 FROM OPENJSON(diagnosis_batches.cabinet_ids) b JOIN OPENJSON($1) x ON x.value = b.value)`, [ids]);
+    // Network checks people ran (the walkthrough runs one on Dallas Uptown): one of only simulated cabinets goes; one that also covered
+    // real cabinets keeps them and their results, with the simulated ones taken out of its list.
+    const simulated = "SELECT 1 FROM OPENJSON($1) x WHERE x.value = b.value";
+    await c.query(`DELETE FROM diagnosis_batches WHERE NOT EXISTS (SELECT 1 FROM OPENJSON(diagnosis_batches.cabinet_ids) b WHERE NOT EXISTS (${simulated}))`, [ids]);
+    await c.query(`UPDATE diagnosis_batches
+                      SET cabinet_ids = (SELECT '[' + STRING_AGG('"' + b.value + '"', ',') + ']' FROM OPENJSON(diagnosis_batches.cabinet_ids) b WHERE NOT EXISTS (${simulated})),
+                          total = (SELECT count(*) FROM OPENJSON(diagnosis_batches.cabinet_ids) b WHERE NOT EXISTS (${simulated}))
+                    WHERE EXISTS (SELECT 1 FROM OPENJSON(diagnosis_batches.cabinet_ids) b WHERE EXISTS (${simulated}))`, [ids]);
     await c.query("DELETE FROM cabinets WHERE id IN (SELECT CAST(value AS uniqueidentifier) FROM OPENJSON($1))", [ids]);
     await c.query("DELETE FROM error_daily WHERE client_id IN (SELECT id FROM clients WHERE demo = 1); DELETE FROM issue_daily WHERE client_id IN (SELECT id FROM clients WHERE demo = 1)");
     await c.query("DELETE FROM sites WHERE client_id IN (SELECT id FROM clients WHERE demo = 1)");
@@ -357,6 +382,8 @@ export async function disableDemo(pool: Pool, userId: string): Promise<number> {
         AND NOT EXISTS (SELECT 1 FROM sites x WHERE scope_kind = 'site' AND x.id = TRY_CAST(scope_id AS uniqueidentifier)) AND NOT EXISTS (SELECT 1 FROM cabinets x WHERE scope_kind = 'cabinet' AND x.id = TRY_CAST(scope_id AS uniqueidentifier))`;
     await c.query(`DELETE FROM baseline_versions WHERE baseline_id IN (SELECT id FROM baselines WHERE ${orphan})`);
     await c.query(`DELETE FROM baselines WHERE ${orphan}`);
+    // What the console changed on simulated cabinets (a start type, a power setting, the drawer address) goes with them.
+    await c.query("DELETE FROM settings WHERE [key] LIKE 'demo.starttype:%' OR [key] LIKE 'demo.power:%' OR [key] LIKE 'demo.drawer:%'");
     await upsertSetting(c, SETTING, "false", userId);
     await audit(c, { actorKind: "user", actorId: userId, action: "demo.disable", outcome: "succeeded", details: { cabinets: ids.length } });
     return ids.length;
@@ -368,8 +395,8 @@ export async function disableDemo(pool: Pool, userId: string): Promise<number> {
 const WINDOWS_FACTS = ["system.hardware", "system.identity", "network.hosts"];
 
 async function seedHistory(pool: Pool, userId: string): Promise<void> {
-  const rows = (await pool.query<{ id: string; scenario: string; offline: boolean }>(
-    "SELECT id, demo_scenario AS scenario, CAST(CASE WHEN demo_scenario IN (SELECT value FROM OPENJSON($1)) THEN 1 ELSE 0 END AS bit) AS offline FROM cabinets WHERE demo_scenario IS NOT NULL", [["offline", "site_outage", "incident_loop"]])).rows;
+  const rows = (await pool.query<{ id: string; scenario: string; offline: boolean; heard: Date | null }>(
+    "SELECT id, demo_scenario AS scenario, CAST(CASE WHEN demo_scenario IN (SELECT value FROM OPENJSON($1)) THEN 1 ELSE 0 END AS bit) AS offline, last_heartbeat_at AS heard FROM cabinets WHERE demo_scenario IS NOT NULL", [["offline", "site_outage", "incident_loop"]])).rows;
   // Every 10 minutes of the last day, for each cabinet that is heard from: a few thousand rows in a few statements.
   const samples: { k: string; t: string; c: number; m: number; d: number }[] = [];
   for (const k of rows.filter(r => !r.offline)) {
@@ -390,7 +417,7 @@ async function seedHistory(pool: Pool, userId: string): Promise<void> {
     if (!ctx) continue;
     for (const operation of k.offline ? ["system.security", "software.list", "startup.list", "power.status", "shares.list", ...WINDOWS_FACTS] : ["software.list", ...WINDOWS_FACTS]) {
       const output = demoOutput(operation, {}, ctx);
-      const at = new Date(Date.now() - (k.scenario === "offline" ? 6 * 86_400_000 : 3_600_000));
+      const at = new Date((k.offline && k.heard ? k.heard.getTime() : Date.now()) - 3_600_000);
       const commandId = randomUUID();
       stored.push([commandId, k.id, operation, "{}", userId, at, new Date(at.getTime() + 300_000), "succeeded", at,
         safeJson({ commandId, status: "succeeded", startedAt: iso(at.getTime()), finishedAt: iso(at.getTime()), output }), at]);
@@ -415,9 +442,9 @@ function demoHealth(cabinetId: string, scenario: string, at = Date.now()): { cpu
 
 async function heartbeat(pool: Pool, cabinetId: string, profiles?: Profiles): Promise<void> {
   // The simulated cabinet's zone and clock offset live in its own row, as a real agent's would on the cabinet.
-  const r = (await pool.query<{ uptime: string | number; zone: string | null; skew: number | null; scenario: string | null }>(
-    "SELECT uptime_seconds AS uptime, time_zone_id AS zone, clock_skew_seconds AS skew, demo_scenario AS scenario FROM cabinets WHERE id = $1", [cabinetId])).rows[0];
-  const { firewallChanged, timeCheck } = await recordHeartbeat(pool, cabinetId, { agentVersion: AGENT_VERSION, uptimeSeconds: Number(r?.uptime ?? 0) + 60,
+  const r = (await pool.query<{ uptime: string | number; zone: string | null; skew: number | null; scenario: string | null; version: string | null }>(
+    "SELECT uptime_seconds AS uptime, time_zone_id AS zone, clock_skew_seconds AS skew, demo_scenario AS scenario, agent_version AS version FROM cabinets WHERE id = $1", [cabinetId])).rows[0];
+  const { firewallChanged, timeCheck } = await recordHeartbeat(pool, cabinetId, { agentVersion: r?.version ?? DEMO_AGENT_VERSION, uptimeSeconds: Number(r?.uptime ?? 0) + 60,
     readOnlyMode: false, firewallProfiles: profiles ?? await profilesOf(pool, cabinetId), health: demoHealth(cabinetId, r?.scenario ?? "healthy"),
     ...(r?.zone ? { timeZoneId: r.zone } : {}), ...(r?.skew !== null && r?.skew !== undefined ? { clockSkewSeconds: r.skew } : {}) });
   if (firewallChanged) await evaluateDrift(pool, { cabinetId });
@@ -425,9 +452,9 @@ async function heartbeat(pool: Pool, cabinetId: string, profiles?: Profiles): Pr
 }
 
 async function context(pool: Pool, cabinetId: string): Promise<DemoContext | null> {
-  const k = (await pool.query<{ hostname: string; role: string; scenario: Scenario; site_sync: string | null; firewall_profiles: Profiles | null; watched_services: string[] | null; sync_blocked: boolean; pos: number;
+  const k = (await pool.query<{ hostname: string; role: string; scenario: Scenario; agent_version: string | null; site_sync: string | null; firewall_profiles: Profiles | null; watched_services: string[] | null; sync_blocked: boolean; pos: number;
                                zone: string | null; skew: number | null; demo_net: DemoNet | null; network_baseline: NetworkBaseline | null }>(
-    `SELECT k.hostname, k.role, k.demo_scenario AS scenario,
+    `SELECT k.hostname, k.role, k.demo_scenario AS scenario, k.agent_version,
             (SELECT TOP (1) y.sync_address FROM cabinets y WHERE y.site_id = k.site_id AND y.role = 'sync' AND y.sync_address IS NOT NULL ORDER BY y.name) AS site_sync, k.firewall_profiles, k.time_zone_id AS zone, k.clock_skew_seconds AS skew, k.demo_net, s.network_baseline,
             COALESCE(k.watched_services, s.watched_services, c.watched_services) AS watched_services,
             CAST(CASE WHEN k.role <> 'sync' AND EXISTS (SELECT 1 FROM cabinets y WHERE y.site_id = k.site_id AND y.role = 'sync' AND y.id <> k.id
@@ -451,7 +478,7 @@ async function context(pool: Pool, cabinetId: string): Promise<DemoContext | nul
   const drawerValue = (await pool.query<{ value: unknown }>("SELECT [value] FROM settings WHERE [key] = $1", [`demo.drawer:${cabinetId}`])).rows[0]?.value;
   const drawer = drawerValue === undefined || drawerValue === null ? null : String(drawerValue);
   const subnet = (k.site_sync ?? "10.0.0.20").split(".").slice(0, 3).join(".");
-  return { hostname: k.hostname, role: k.role, scenario: k.scenario, subnet,
+  return { hostname: k.hostname, role: k.role, scenario: k.scenario, subnet, agentVersion: k.agent_version ?? DEMO_AGENT_VERSION,
     index: Number(k.pos), firewallProfiles: k.firewall_profiles ?? ALL_OFF, watchedServices: k.watched_services ?? [], startTypes, power, drawer, syncBlocked: k.sync_blocked, now: new Date(),
     timeZoneId: k.zone ?? "Eastern Standard Time", clockSkewSeconds: k.skew ?? 0,
     baseline: k.network_baseline ?? baselineFor(subnet), net: k.demo_net ?? initialNet(k.scenario, k.network_baseline ?? baselineFor(subnet), subnet, Number(k.pos)),
@@ -557,6 +584,11 @@ async function seedDemoConfig(pool: Pool, adminId: string): Promise<void> {
     if (picked.some(p => p.id === r.id)) { await evaluateBaselineDrift(pool, r.id); await evaluateHealth(pool, r.id); return; }
     // Fine yesterday, switched on since: the earlier report is what "last known healthy" will point at.
     if (r.scenario === "firewall_drift") await upload(r, observedFor(r) - 26 * 3_600_000, ALL_OFF);
+    // The drawer adapter held its address until this morning, and since then Windows has given it one of its own.
+    if (r.scenario === "drawer_lost") {
+      await upload(r, observedFor(r) - 2 * 3_600_000);
+      await upsertSetting(pool, `demo.drawer:${r.id}`, JSON.stringify("unset"));
+    }
     await upload(r);
   };
   // A few cabinets at a time (each cabinet's own reports stay in order).

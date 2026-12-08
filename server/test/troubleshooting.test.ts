@@ -11,6 +11,7 @@ import { NotificationFeed } from "../src/db/notifications.js";
 import { SecretBox } from "../src/auth/secrets.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { DemoSimulator, enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { BUILT_IN_RUNBOOKS } from "../src/services/runbooks-builtin.js";
 import { checkRunbookBody } from "../src/services/runbooks.js";
 import { runErrorTrends } from "../src/services/error-trends.js";
@@ -51,7 +52,7 @@ test.before(async () => {
   });
   const owner = randomUUID();
   await db.app.query(`INSERT INTO users (id, username, name, role, password_hash) VALUES ($1, 'demo.owner', 'Demo owner', 'admin', 'x')`, [owner]);
-  await enableDemo(db.app, owner);
+  await enableDemo(db.app, owner, ALL_CONDITIONS);
   sim = new DemoSimulator(db.app, () => {}, 100, [10, 50]);
   sim.start();
 });

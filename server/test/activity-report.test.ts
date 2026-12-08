@@ -9,6 +9,7 @@ import { ResultStream } from "../src/console-api/stream.js";
 import { SecretBox } from "../src/auth/secrets.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { enableDemo } from "../src/demo/demo.js";
+import { ALL_CONDITIONS } from "./demo-conditions.js";
 import { describeChange } from "../src/services/activity-report.js";
 import { ConsoleHarness, ORIGIN } from "./console-harness.js";
 import { createTestDatabase, type TestDatabase, startFeed } from "./database.js";
@@ -29,7 +30,7 @@ test.before(async () => {
   h.db = db; h.app = app;
   const owner = randomUUID();
   await db.app.query<any>(`INSERT INTO users (id, username, name, role, password_hash) VALUES ($1, 'demo.owner', 'Demo owner', 'admin', 'x')`, [owner]);
-  await enableDemo(db.app, owner);
+  await enableDemo(db.app, owner, ALL_CONDITIONS);
 });
 test.after(async () => { await app.close(); await stream.stop(); await db.drop(); });
 
