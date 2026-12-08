@@ -39,7 +39,7 @@ flowchart TB
     subgraph server["Node.js server (one image, SERVER_ROLES)"]
       capi["Console API<br/>sign-in, roles, step-up,<br/>writes, administration"]
       aapi["Agent API<br/>mutual TLS, long poll,<br/>heartbeats, events, results"]
-      jobs["Background jobs<br/>alerts, rollouts, retention,<br/>notifications, backups"]
+      jobs["Background jobs<br/>alerts, rollouts, retention,<br/>notifications"]
       spa["Console files<br/>(React, served by the server)"]
     end
     db[("SQL Server 2022<br/>platform database")]
@@ -188,7 +188,8 @@ flowchart LR
 - **Console to server.** The console may hide a button; the server checks role, ability, step-up and parameters on every request.
 - **Server to agent.** The server is assumed compromisable. The agent runs only compiled-in catalog operations, checks every command,
   and accepts packages, releases, approved lists and enforcement policies only when their signatures verify against keys compiled
-  into it. No signing key is on the server.
+  into it. The release key, the approved-list key and the publisher root stay off the server. The issuing key that signs cabinet
+  certificates is on the server, and its root stays offline.
 - **Network service to broker.** The network service is the only process with network access and has no administrator rights. The
   broker has the rights and no network code; it trusts nothing the network service says it has checked.
 
@@ -203,6 +204,7 @@ sequenceDiagram
   participant A as Agent API
   participant D as Database
   participant P as Admin (console)
+  participant C as Console API
   I->>N: install with the site token
   N->>A: POST /agent/v1/enroll (CSR, token, fingerprints)
   A->>D: consume one token use, store the pending request
@@ -210,8 +212,9 @@ sequenceDiagram
     N->>A: GET /agent/v1/enroll/{requestId}
     A-->>N: pending
   end
-  P->>A: approve (client, site, name, role) with a code
-  A->>D: sign the CSR with the issuing key, record the cabinet
+  P->>C: POST /api/admin/enrollments/:id/approve (client, site, name, role) with a code
+  C->>C: sign the CSR with the issuing key
+  C->>D: record the cabinet
   N->>A: GET /agent/v1/enroll/{requestId}
   A-->>N: certificate
   N->>A: first heartbeat over mutual TLS
@@ -258,7 +261,7 @@ sequenceDiagram
   N->>N: catalog, cabinet, expiry, replay, schema, write limit, read-only
   N->>B: typed request over the pipe
   B->>B: caller's account, schema again, own write limit, own read-only check
-  B->>B: snapshot, apply, start the 2-minute safety net
+  B->>B: snapshot, arm the safety net, apply the change, set its deadline
   B-->>N: output
   N->>A: POST /agent/v1/results
   alt server reached within 2 minutes
@@ -324,14 +327,15 @@ sequenceDiagram
   participant T as Tier 2 and Admins
   R->>S: start a rollout or an action run
   S->>S: one decision table: allow, require approval, or refuse
-  S->>T: /api/stream: request ID and risk only (Tier 2 first)
+  S->>T: /api/stream: request ID, state and risk
+  S->>R: /api/stream: request ID, state and risk
   T->>S: fetch the request (scope-checked)
   alt approved with a reason
     S->>S: run it as recorded, exact parameters
   else denied
     S->>S: closed with the reason
   else no decision
-    S->>T: to Admins after 5 minutes, expired after 30
+    S->>T: Admins see it at once and may decide from 5 minutes after it was asked, expires after 30 minutes
   end
 ```
 

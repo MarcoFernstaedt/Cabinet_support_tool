@@ -212,7 +212,8 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 server's and the agent's components, a deployment, and the trust boundaries, then follows seven flows step by step: enrollment
 (and a replacement cabinet), the heartbeat and long poll, a privileged write through the broker, a package checked on the
 cabinet, a staged rollout, an approval request, and the enforcement policy's signing and offline hold. Each diagram has a short
-text saying what it shows and naming the spec section it comes from. The top-level README, `docs/platform/README.md` and 01 link
+text saying what it shows. The flow diagrams name the spec section or code file their steps come from.
+The top-level README, `docs/platform/README.md` and 01 link
 to it.
 
 **Why.** The specs state each rule in text, one component at a time. Following a request across the console, server, agent and
@@ -232,7 +233,7 @@ broker meant reading four files; a reviewer at the end-of-project review needs t
 - The link check passes, including every link and heading the new page names.
 - Each flow was checked against the code it draws: package staging (the network process downloads to its own folder, the broker
   copies it to staging, then checks hash, signature and publisher), a replacement's settings put back, and approval escalation
-  (Tier 2 first, Admins after 5 minutes, expiry at 30).
+  (a Tier 2 decides first, an Admin can decide from 5 minutes, and the request expires after 30 minutes).
 
 ---
 
