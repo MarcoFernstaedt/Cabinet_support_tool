@@ -241,7 +241,7 @@ test("lock(): a deadlock between named locks is a retryable deadlock, and a held
   let release!: () => void, holds!: () => void;
   const holdsIt = new Promise<void>(r => { holds = r; });
   const holding = db.app.transaction(async c => { await lock(c, held); holds(); await new Promise<void>(r => { release = r; }); });
-  await holdsIt;
+  await Promise.race([holdsIt, holding]);
   const started = Date.now();
   await assert.rejects(db.app.transaction(c => lock(c, held)), /could not take the lock/);
   const waited = Date.now() - started;

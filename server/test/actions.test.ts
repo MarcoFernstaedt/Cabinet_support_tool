@@ -165,7 +165,7 @@ test("the newest signed version wins: an older waiting version cannot be signed 
   assert.equal((await decide(signer, v4, "sign")).state, "signed");
 });
 
-test("two Admins signing two waiting versions at the same moment leave the newest signed, never an older one", async () => {
+test("one Admin signing two waiting versions at the same moment leaves the newest signed, never an older one", async () => {
   const v1 = await proposeAction(db.app, author, named({ name: "Cache", steps: [{ operation: "dns.cache", params: {} }] }, `Cache ${randomBytes(3).toString("hex")}`));
   const name = (await actionById(db.app, v1)).name;
   await decide(signer, v1, "sign");

@@ -139,11 +139,12 @@ test("alerts in the console: map an unrecognized error, approve it, and race to 
       claimedBy = (await db.app.query<{ claimed_by: string | null }>("SELECT claimed_by FROM alerts WHERE issue_type_id = $1", [ISSUE.scanner])).rows[0]?.claimed_by?.toLowerCase() ?? undefined;
     const won = ids.findIndex(id => id.toLowerCase() === claimedBy);
     assert.ok(won >= 0, "one console claimed it");
-    await pages[won]!.getByRole("heading", { name: "ICU cabinet", level: 1 }).waitFor({ timeout: 30_000 });
+    const winner = people[won]!;
+    await Promise.all(pages.map((p, i) => i === won
+      ? p.getByRole("heading", { name: "ICU cabinet", level: 1 }).waitFor({ timeout: 30_000 })
+      : toasts[i]!.getByText(`Claimed by ${winner.name}`).waitFor()));
     const opened = await Promise.all(pages.map(p => p.getByRole("heading", { name: "ICU cabinet", level: 1 }).count().then(n => n > 0)));
     assert.deepEqual(opened, pages.map((_, i) => i === won), "only the console that claimed it opened the cabinet");
-    const winner = people[won]!;
-    for (const i of pages.keys()) if (!opened[i]) await toasts[i]!.getByText(`Claimed by ${winner.name}`).waitFor();
     const claimed = (await db.app.query<{ state: string; claimed_by: string }>("SELECT state, claimed_by FROM alerts WHERE issue_type_id = $1", [ISSUE.scanner])).rows;
     assert.deepEqual(claimed, [{ state: "claimed", claimed_by: ids[won] }]);
 
