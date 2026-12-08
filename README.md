@@ -42,12 +42,13 @@ flowchart LR
 
 - A cabinet only ever connects out. Commands reach it over a long poll. The server announces new commands, so delivery takes milliseconds ([performance](docs/platform/performance.md)).
 - Each command is checked by the agent itself: the operation is in its compiled-in catalog, the cabinet is its own, the command is unexpired and not replayed, the parameters pass their schema, and writes stay within limits and read-only mode. The server cannot add an operation.
-- The full design is in [architecture](docs/spec/01-architecture.md) and the [security model](docs/spec/02-security-model.md).
+- The full design is in [architecture](docs/spec/01-architecture.md) and the [security model](docs/spec/02-security-model.md); the containers, deployment, trust boundaries and the main flows are drawn in [architecture and flows](docs/platform/architecture.md).
 
 ## Where each kind of document lives
 
 | You want | Read |
 |---|---|
+| How the parts fit and how the main flows run, in diagrams | [architecture and flows](docs/platform/architecture.md) |
 | What the platform does, component by component | [docs/spec](docs/spec/00-README.md), starting with the [architecture](docs/spec/01-architecture.md) and the [security model](docs/spec/02-security-model.md) |
 | Every operation, contract, server setting and console route, with who may use it | the [reference](docs/reference/operations.md), written from the code: [operations](docs/reference/operations.md), [contracts](docs/reference/contracts.md), [server configuration](docs/reference/server-configuration.md), [console permissions](docs/reference/console-permissions.md) |
 | Why something is the way it is | the [decision log](docs/platform/decision-log.md), newest first, with an index at the top |
