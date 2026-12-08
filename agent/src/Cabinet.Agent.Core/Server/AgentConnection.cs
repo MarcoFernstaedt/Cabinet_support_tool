@@ -346,13 +346,20 @@ public sealed class AgentConnection(AgentConnectionOptions o)
     }
 
     /// <summary>
+    /// How long the poll waits for a reconnectAfterMs: at least <see cref="MinPollWait"/>, so an answer of 0 cannot make the poll spin
+    /// (a shutdown spreads its answers from 0 ms), and never more than <see cref="Connectivity.MaxServerWait"/>.
+    /// </summary>
+    internal static TimeSpan PollWait(long ms) =>
+        TimeSpan.FromMilliseconds(Math.Clamp(ms, (long)MinPollWait.TotalMilliseconds, (long)Connectivity.MaxServerWait.TotalMilliseconds));
+
+    /// <summary>The shortest a poll sent away waits, the same second an empty answer holds it.</summary>
+    internal static readonly TimeSpan MinPollWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>
     /// How long a loop waits after a failure only it should wait for (a shed 503, a quota, or an answer the server refused): its own
     /// backoff, or the server's Retry-After when that is longer. A Retry-After is never trusted past <see cref="Connectivity.MaxServerWait"/>
     /// (the client already clamps it; this keeps the wait bounded whatever reaches here) and a negative or missing one counts as none.
     /// </summary>
-    /// <summary>How long the poll waits for a reconnectAfterMs: never negative, never more than <see cref="Connectivity.MaxServerWait"/>.</summary>
-    internal static TimeSpan PollWait(long ms) => TimeSpan.FromMilliseconds(Math.Clamp(ms, 0, (long)Connectivity.MaxServerWait.TotalMilliseconds));
-
     internal static TimeSpan LocalWait(AgentApiException e, Backoff backoff, TimeSpan? cap = null)
     {
         TimeSpan wait = backoff.Next();

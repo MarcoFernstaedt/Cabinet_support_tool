@@ -395,6 +395,20 @@ public sealed class ConnectionLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task A_poll_sent_away_with_a_wait_of_zero_does_not_spin()
+    {
+        var server = new FakeServer();
+        int polls = 0;
+        server.Commands = (_, _) =>
+        {
+            Interlocked.Increment(ref polls);
+            return Task.FromResult(FakeServer.Json($$"""{"serverTime":"{{FakeServer.ServerTime}}","commands":[],"reconnectAfterMs":0}"""));
+        };
+        await Run(Connection(server), async _ => await Task.Delay(2500));
+        Assert.InRange(Volatile.Read(ref polls), 1, 3);
+    }
+
+    [Fact]
     public async Task Loops_wait_for_the_shared_connection_and_resume_together()
     {
         var server = new FakeServer();

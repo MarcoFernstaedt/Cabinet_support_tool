@@ -23,7 +23,7 @@
       "maximum": 110
     },
     "reconnectAfterMs": {
-      "description": "The server is shutting down or shedding load: wait this long (already randomised by the server) before the next request.",
+      "description": "The server is shutting down or shedding load: the next poll waits this long (already randomised by the server), and at least a second. It holds the poll only; the heartbeat, results and events go on.",
       "type": "integer",
       "minimum": 0,
       "maximum": 600000

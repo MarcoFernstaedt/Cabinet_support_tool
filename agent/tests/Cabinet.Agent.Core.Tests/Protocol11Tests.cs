@@ -111,13 +111,16 @@ public sealed class ConnectivityTests
     }
 
     [Theory]
-    [InlineData(-1L, 0L)]
-    [InlineData(0L, 0L)]
+    [InlineData(long.MinValue, 1000L)]
+    [InlineData(-1L, 1000L)]
+    [InlineData(0L, 1000L)]
+    [InlineData(999L, 1000L)]
+    [InlineData(1000L, 1000L)]
     [InlineData(1500L, 1500L)]
     [InlineData(600_000L, 600_000L)]
     [InlineData(600_001L, 600_000L)]
     [InlineData(long.MaxValue, 600_000L)]
-    public void A_polls_wait_is_never_negative_and_never_more_than_ten_minutes(long ms, long expected) =>
+    public void A_polls_wait_is_never_under_a_second_and_never_more_than_ten_minutes(long ms, long expected) =>
         Assert.Equal(TimeSpan.FromMilliseconds(expected), AgentConnection.PollWait(ms));
 
     [Fact]

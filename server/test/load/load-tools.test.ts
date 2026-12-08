@@ -350,3 +350,43 @@ test("a 1.1 agent against a 1.1 server: HTTP/2, acks, repeat offer, intervals, 4
     assert.ok(seen.events >= 40);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a poll sent away is not contact, and a wait of 0 holds it a second; the heartbeat is contact", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "load-test-pki-"));
+  try {
+    const key = await developmentIssuingKey(dir);
+    const tls = await developmentServerCertificate(key, dir, ["localhost"]);
+    const cabinetId = "6f1c2a3b-4d5e-4f60-8a71-b2c3d4e5f608";
+    const k = ecKey();
+    const cert = await issueAgentCertificate(key, csrFor(k), cabinetId);
+    let polls = 0, beats = 0;
+    const server = createSecureServer({ allowHTTP1: true, key: tls.keyPem, cert: tls.certPem, ca: key.certificatePem, requestCert: true, rejectUnauthorized: true }, (req, res) => {
+      req.resume();
+      req.on("end", () => {
+        const serverTime = new Date().toISOString();
+        const send = (status: number, body: unknown): void => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+        if (req.url!.startsWith("/agent/v1/commands")) { polls++; send(200, { serverTime, commands: [], pollSeconds: 20, reconnectAfterMs: 0 }); return; }
+        if (req.url === "/agent/v1/heartbeat") { beats++; send(200, { serverTime, scanner: { hardwareIds: null }, intervals: { heartbeatSeconds: 60, pollSeconds: 20, eventsPaceMs: 0 } }); return; }
+        send(200, { serverTime });
+      });
+    });
+    await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as { port: number }).port;
+    let contacts = 0;
+    const hooks = {
+      phase: () => "test", outputs: {}, request: () => undefined, received: () => undefined, drained: () => undefined, bytes: () => undefined,
+      contact: () => { contacts++; }, resultDone: () => undefined, count: () => undefined, handshake: () => undefined,
+    };
+    const agent = new SimAgent({ index: 0, cabinetId, keyPem: k.keyPem, certPem: cert.pem }, new AgentLink(FAST, Math.random),
+      { protocol: "1.1", host: "localhost", port, servername: "localhost", ca: key.certificatePem, eventsPerHour: 0, storm: false, timeCompression: 1,
+        installMinutes: 0, gzip: "auto", clockOffsetMs: 0, httpOffer: "auto", keepaliveSec: 20 }, hooks as never);
+    const running = agent.run(0);
+    await new Promise(r => setTimeout(r, 2_500));
+    agent.stop();
+    await running;
+    server.close();
+    assert.ok(polls >= 1 && polls <= 3, `${polls} polls in 2.5 s`);
+    assert.ok(beats >= 1);
+    assert.equal(contacts, beats, "only the heartbeats were contact");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

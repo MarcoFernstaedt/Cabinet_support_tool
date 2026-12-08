@@ -217,11 +217,15 @@ where) or **worked out** from limits in the code; nothing here is an estimate pr
 connection down for that long, so the heartbeat stopped with it; on a loaded server that is the request that keeps a cabinet
 current (offline detection, the session freshness check). Now only the poll waits. The heartbeat, results and events go on, and
 each meets the server's own answer: sent normally, or turned away with a `503` and a `Retry-After` that only that loop waits out
-(Protocol 1.1 already worked that way for a `503` or `429`). The parser refuses a value out of range; the wait is also clamped to 0 to 10 minutes where it is
-applied. Only a network failure, no answer at all, still holds every loop.
+(Protocol 1.1 already worked that way for a `503` or `429`). The parser refuses a value out of range; the wait is also clamped to 1 second to 10 minutes where it is
+applied. The floor matters on shutdown: the server spreads its answers over 0 to 60 s in milliseconds, so about one in sixty says 0,
+and before this change that answer went through the shared backoff, so it could not make the poll spin. Only a network failure, no
+answer at all, still holds every loop.
 - The load simulator (`server/test/load/agent-sim.ts`) now behaves as the agent does in both cases: `reconnectAfterMs` holds the
   poll only, and a `502`, `503` or `504` is local to the loop that got it. Before, the simulator put every loop on hold on either,
-  so a load run showed a shed fleet going quiet where real agents would have kept heartbeating.
+  so a load run showed a shed fleet going quiet where real agents would have kept heartbeating. It also counted a poll sent away
+  as contact, though the server answers it before it notes any; now only a poll that was not sent away counts, which is what a load
+  run's offline figures rest on.
 
 The issue's other two questions are answered as they stand: a heartbeat is not sheltered from the shed on the server (the shed is
 what protects the database, and the heartbeat is a database write), and enrollment status already retries a `503` after its
@@ -242,7 +246,11 @@ them. On shutdown the other loops meet the server's `503` and wait it out each o
 **Proven.**
 - A poll answered with `reconnectAfterMs` of 1,500 ms: the next poll comes at least 1.4 s later, and at least two heartbeats are sent
   in that window. On main the same scenario was asserted to send none, and passed; that test is replaced by this one.
-- The poll's wait: -1 and 0 give 0, 1,500 ms gives 1,500 ms, and 600,001 ms and the largest long give 10 minutes.
+- The poll's wait: the smallest long, -1, 0 and 999 ms give 1 second, 1,500 ms gives 1,500 ms, and 600,001 ms and the largest long
+  give 10 minutes.
+- A server that sends every poll away with 0: one to three polls in 2.5 s. With the floor at 0, the same test counted 29 million.
+- In the simulator, against a 1.1 server that sends every poll away with 0: one to three polls in 2.5 s, and the cabinet's contacts
+  are exactly its heartbeats. With the contact counted before the check, or the wait taken as sent, the test fails.
 - The whole agent core suite passes (932, one skipped; the SQL Server test run with an endpoint); the load simulator's own tests pass, with a `503`
   now leaving the shared state connected and a wait sent with a network failure still capped at 10 minutes.
 

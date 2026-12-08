@@ -375,13 +375,14 @@ export class SimAgent {
       }
       this.link11.reached();
       local.reset();
-      this.contact();
+      const ra = clamp(body.reconnectAfterMs, 0, 600_000);
+      // A poll sent away is answered before the server notes any contact, so it is not contact here either.
+      if (ra === null) this.contact();
       ack = this.takeCommands(body.commands);
       const ps = clamp(body.pollSeconds, 15, 110);
       if (ps !== null) { if (!this.server11) this.hooks.count("server11.detected"); this.server11 = true; this.pollSeconds = ps; }
-      const ra = clamp(body.reconnectAfterMs, 0, 600_000);
-      // Only the poll comes back later; the heartbeat and the other loops go on (#297).
-      if (ra !== null) { this.hooks.count("poll.reconnectAfterMs"); await this.sleepOrStop(ra); }
+      // Only the poll comes back later, never sooner than a second; the heartbeat and the other loops go on (#297).
+      if (ra !== null) { this.hooks.count("poll.reconnectAfterMs"); await this.sleepOrStop(Math.max(1_000, ra)); }
       else if (body.commands.length === 0 && Date.now() - started < 1_000) await sleep(1_000);
     }
   }
