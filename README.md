@@ -14,7 +14,7 @@ The specification in [docs/spec](docs/spec/00-README.md) is the source of truth.
 | Folder | What | Stack |
 |---|---|---|
 | [`contracts/`](contracts/README.md) | JSON Schemas for every message and operation, valid and hostile examples, generated TypeScript types. The agent, server and console are all built against them. | JSON Schema 2020-12, Ajv |
-| [`server/`](server/README.md) | Two APIs:<br>• the agent API (mutual TLS, long poll, heartbeats, events, results, packages, upgrades);<br>• the console API (sign-in, roles, step-up, alerts, writes, administration).<br>Plus the alerts engine, audit log and CLI. | Node.js 22, TypeScript, Fastify 5, SQL Server 2022 |
+| [`server/`](server/README.md) | Two APIs:<br>• the agent API (mutual TLS, long poll, heartbeats, events, results, packages, upgrades);<br>• the console API (sign-in, roles, step-up, alerts, writes, administration).<br>Plus the alerts engine, audit log and CLI. | Node.js 22, TypeScript, Fastify 5, SQL Server 2025 |
 | [`console/`](console/README.md) | The support console, served by the server from the same origin. | React 19, TypeScript, Vite |
 | [`agent/`](agent/README.md) | The Windows agent:<br>• a low-privilege network service;<br>• a LocalSystem broker with no network code;<br>• a signed updater;<br>• install and release scripts. | C# .NET 10 (LTS), self-contained |
 | [`deploy/`](deploy/README.md) | Runs the whole platform on one Linux VPS with Docker Compose (SQL Server, server, console behind Caddy HTTPS), and builds the Windows agent package the console offers for download. For demos and pilots. | Docker, Caddy |
@@ -31,7 +31,7 @@ flowchart LR
     aapi["agent API<br/>(mutual TLS)"]
     jobs["alerts engine, audit log,<br/>rollouts, scheduled jobs"]
   end
-  server --- db[("SQL Server 2022")]
+  server --- db[("SQL Server 2025")]
   subgraph cabinet["each cabinet (Windows 10/11)"]
     net["network service<br/>(no admin rights)"]
     broker["broker<br/>(LocalSystem, no network)"]
