@@ -47,6 +47,10 @@ public sealed class ServiceWatcher(IServicePlatform platform, StateFile<ServiceW
     /// <summary>The approved list in force, read again at every check; left unset, nothing is approved and nothing is started.</summary>
     public Func<ApprovedApps> Approved { get; set; } = static () => ApprovedApps.None;
 
+    public EnforcementJournal? Corrections { get; set; }
+
+    public Func<string?> EnforcementRevision { get; set; } = static () => null;
+
     /// <summary>Replaces the list (from the console, through the network service). Names are checked again here.</summary>
     public void SetList(IReadOnlyList<string> names)
     {
@@ -139,6 +143,7 @@ public sealed class ServiceWatcher(IServicePlatform platform, StateFile<ServiceW
             r.LastError = null;
             if (r.State != WatchState.Failing) r.State = WatchState.Restarted;
             log($"Watched service {name} was stopped; started it again.");
+            RecordCorrection(key, now);
         }
         catch (ServiceControlException e)
         {
@@ -147,6 +152,19 @@ public sealed class ServiceWatcher(IServicePlatform platform, StateFile<ServiceW
             r.State = r.ConsecutiveFailures >= FailuresBeforeAlert ? WatchState.Failing : WatchState.Restarted;
             if (r.ConsecutiveFailures >= FailuresBeforeAlert && r.BackoffUntil is null) r.BackoffUntil = now + Backoff;
             log($"Watched service {name} would not start (Windows error {e.Code}); failure {r.ConsecutiveFailures} in a row.");
+        }
+    }
+
+    private void RecordCorrection(string name, DateTimeOffset now)
+    {
+        try
+        {
+            if (Corrections is { } corrections && EnforcementRevision() is { } revision)
+                corrections.Append("services.watched", revision, now, found: $"service={name};state=stopped");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log($"Watched service {name}: its correction could not be recorded ({e.GetType().Name}).");
         }
     }
 

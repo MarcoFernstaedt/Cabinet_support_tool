@@ -32,11 +32,12 @@ export async function recordEnforcementCorrection(c: Queryable, cabinetId: strin
   const category = e.detail?.fields?.category;
   if (typeof category !== "string" || !(category in CATEGORY_TITLE)) return;
   const revision = typeof e.detail?.fields?.revision === "string" ? e.detail.fields.revision : null;
+  const found = typeof e.detail?.fields?.found === "string" ? e.detail.fields.found : null;
   const failed = e.detail?.fields?.outcome === "failed";
   const occurred = new Date(e.occurredAt);
   const at = (Number.isNaN(occurred.getTime()) ? new Date() : occurred).toISOString();
-  await c.query("INSERT INTO enforcement_corrections (cabinet_id, category, revision, outcome, event_id, at) VALUES ($1, $2, $3, $4, $5, $6)",
-    [cabinetId, category, revision, failed ? "failed" : "corrected", e.eventId, at]);
+  await c.query("INSERT INTO enforcement_corrections (cabinet_id, category, revision, outcome, event_id, at, [found]) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    [cabinetId, category, revision, failed ? "failed" : "corrected", e.eventId, at, found]);
   if (failed) {
     await upsertAlert(c, { cabinetId, issueTypeId: ISSUE.enforcementFailed, severity: "major",
       signature: failedSignature(cabinetId, category), title: `${CATEGORY_TITLE[category]} could not be held`,
@@ -52,12 +53,15 @@ export async function recordEnforcementCorrection(c: Queryable, cabinetId: strin
 }
 
 /** One cabinet's recent corrections and failures, grouped by category, for the console. */
-export async function cabinetCorrections(db: Queryable, cabinetId: string): Promise<{ category: string; count: number; failed: number; lastAt: string }[]> {
-  const rows = (await db.query<{ category: string; n: number; failed: number; last_at: Date | string }>(
-    `SELECT category, COUNT(*) AS n, SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed, MAX(at) AS last_at FROM enforcement_corrections
-       WHERE cabinet_id = $1 AND at >= DATEADD(hour, -${RECENT_WINDOW_HOURS}, SYSUTCDATETIME())
-       GROUP BY category ORDER BY category`, [cabinetId])).rows;
-  return rows.map(r => ({ category: r.category, count: Number(r.n), failed: Number(r.failed), lastAt: typeof r.last_at === "string" ? r.last_at : r.last_at.toISOString() }));
+export async function cabinetCorrections(db: Queryable, cabinetId: string): Promise<{ category: string; count: number; failed: number; lastAt: string; found: string | null }[]> {
+  const rows = (await db.query<{ category: string; n: number; failed: number; last_at: Date | string; found: string | null }>(
+    `WITH recent AS (
+       SELECT category, outcome, at, [found], ROW_NUMBER() OVER (PARTITION BY category ORDER BY at DESC) AS latest
+         FROM enforcement_corrections WHERE cabinet_id = $1 AND at >= DATEADD(hour, -${RECENT_WINDOW_HOURS}, SYSUTCDATETIME())
+     )
+     SELECT category, COUNT(*) AS n, SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed, MAX(at) AS last_at,
+       MAX(CASE WHEN latest = 1 THEN [found] END) AS found FROM recent GROUP BY category ORDER BY category`, [cabinetId])).rows;
+  return rows.map(r => ({ category: r.category, count: Number(r.n), failed: Number(r.failed), lastAt: typeof r.last_at === "string" ? r.last_at : r.last_at.toISOString(), found: r.found ?? null }));
 }
 
 /** Corrections are kept this many days. Only the last day is ever read; each correction's history stays in the events table. */
