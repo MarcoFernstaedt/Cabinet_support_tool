@@ -83,19 +83,21 @@ The whole platform runs on one machine: SQL Server in Docker, the server, the co
 docker run -d --name cabinet-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' \
   -p 1433:1433 mcr.microsoft.com/mssql/server:2025-latest
 
-# 2. Create the database, its migrations, and the application's own login
-cd server
+# 2. Dependencies: the contracts package the server is built against, then the server
+cd server && (cd ../contracts && npm ci) && npm ci
+
+# 3. Create the database, its migrations, and the application's own login
 export DATABASE_OWNER_URL='sqlserver://sa:<strong password>@localhost:1433/cabinet?trustServerCertificate=true'   # creation and migrations only
 node ../deploy/database-setup.mjs create
-npm ci && npm run build && npm run admin -- migrate
+npm run build && npm run admin -- migrate
 APP_DB_PASSWORD=<24 to 128 letters and digits> node ../deploy/database-setup.mjs login
 export DATABASE_URL='sqlserver://cabinet_app_login:<that password>@localhost:1433/cabinet?trustServerCertificate=true'
 
-# 3. The server's own settings
+# 4. The server's own settings
 export DEV_PKI_DIR=$HOME/.cabinet-dev-pki AGENT_API_HOSTNAMES=localhost,<this machine's name or IP>
 export CONSOLE_ORIGIN=http://localhost:8080 CONSOLE_PORT=8080 CONSOLE_SECRET_KEY=$(openssl rand -base64 32)
 
-# 4. Build the console the server serves, then start it
+# 5. Build the console the server serves, then start it
 (cd ../console && npm ci && npm run build)
 npm start        # agent API on :8443, console on http://localhost:8080
 ```
