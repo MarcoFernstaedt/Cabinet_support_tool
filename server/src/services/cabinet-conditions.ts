@@ -53,7 +53,12 @@ export const CLOCK_OFF_SQL = `k.clock_skew_seconds IS NOT NULL AND ABS(k.clock_s
 export const FIREWALL_PROFILES = ["domain", "private", "public"] as const;
 
 /** The policy that applies to cabinet k (joined to its site s and client cl), as JSON text; placeholder `$n` is the fleet policy. */
-export const firewallPolicySql = (n: number): string => `COALESCE(s.firewall_policy, cl.firewall_policy, $${n})`;
+const roleFirewallPolicySql = `(SELECT CASE WHEN
+       JSON_VALUE(CASE WHEN ISJSON([value]) = 1 THEN [value] END, '$.domain') IN ('on', 'off')
+       AND JSON_VALUE(CASE WHEN ISJSON([value]) = 1 THEN [value] END, '$.private') IN ('on', 'off')
+       AND JSON_VALUE(CASE WHEN ISJSON([value]) = 1 THEN [value] END, '$.public') IN ('on', 'off')
+       THEN [value] END FROM settings WHERE [key] = CONCAT('firewall.policy.role.', k.role))`;
+export const firewallPolicySql = (n: number): string => `COALESCE(s.firewall_policy, cl.firewall_policy, ${roleFirewallPolicySql}, $${n})`;
 
 /**
  * Whether cabinet k differs from its policy; placeholder `$n` is the fleet policy (JSON text). A profile the cabinet did not report as
