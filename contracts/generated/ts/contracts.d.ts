@@ -2862,6 +2862,7 @@ export interface StepUpRequest {
     | "settings.sync"
     | "client.firewall_policy"
     | "fleet.firewall_policy"
+    | "role.firewall_policy"
     | "site.firewall_policy"
     | "site.network_baseline"
     | "runbook.approve"
