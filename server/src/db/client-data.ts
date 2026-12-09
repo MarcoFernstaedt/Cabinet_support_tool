@@ -72,10 +72,13 @@ export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   packages: "platform",
   replacement_reapply: "client",
   replacement_reapply_steps: "client",
+  remote_sessions: "client",
   rollout_targets: "client",
   rollouts: "platform",
   runbooks: "platform",
   security_alerts: "platform",
+  session_shell_commands: "client",
+  session_shell_frames: "client",
   sessions: "platform",
   settings: "platform",
   sign_ins: "platform",
@@ -86,6 +89,7 @@ export const TABLE_PLACEMENT: Readonly<Record<string, Placement>> = {
   trend_state: "platform",
   user_devices: "platform",
   user_networks: "platform",
+  user_permissions: "platform",
   user_grants: "platform",
   users: "platform",
 };
@@ -109,6 +113,7 @@ export const CROSS_REFERENCES: readonly string[] = [
   "action_run_targets -> action_runs",
   "rollout_targets -> rollouts",
   "enforcement_policies -> users",
+  "remote_sessions -> users",
 ];
 
 /** Columns that name a client's cabinet, site or client directly, for a client table with no foreign key to the directory. */

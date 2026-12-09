@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { ListSigningKeys } from "../src/services/approved-list-signing.js";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { buildConsoleApi } from "../src/console-api/server.js";
@@ -82,7 +83,7 @@ test.before(async () => {
   const staticDir = tempDir();
   mkdirSync(join(staticDir, "assets"));
   writeFileSync(join(staticDir, "index.html"), "<!doctype html><title>Console</title>");
-  app = await buildConsoleApi({ pool: db.app, secrets, issuingKey: await developmentIssuingKey(tempDir()), origin: ORIGIN, stream, staticDir, logger: false, now: () => clock });
+  app = await buildConsoleApi({ pool: db.app, secrets, issuingKey: await developmentIssuingKey(tempDir()), origin: ORIGIN, stream, staticDir, logger: false, now: () => clock, listKeys: ListSigningKeys.none() });
   const admin = await account("tier2");
   const clientId = randomUUID(), siteId = randomUUID();
   cabinetId = randomUUID(); outside = randomUUID();

@@ -53,6 +53,9 @@ export class ListSigningKeys {
     return new ListSigningKeys(keys);
   }
 
+  /** No keys at all: the state of a platform that has not set signing up, which tests name explicitly rather than inherit. */
+  static none(): ListSigningKeys { return new ListSigningKeys(new Map()); }
+
   /** Whether the signature over these exact bytes verifies with a held key, and if not, whether the key or the signature is wrong. */
   verify(bytes: Buffer, signature: ApprovedListSignature): "ok" | "key" | "signature" {
     const key = this.keys.get(signature.keyId);

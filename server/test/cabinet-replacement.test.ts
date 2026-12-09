@@ -13,6 +13,7 @@ import { NotificationFeed } from "../src/db/notifications.js";
 import { developmentIssuingKey } from "../src/pki/issuing.js";
 import { approveEnrollment, createBootstrapToken, submitEnrollment } from "../src/services/enrollment.js";
 import { readLevelState } from "../src/services/approved-apps.js";
+import { ListSigningKeys } from "../src/services/approved-list-signing.js";
 import { ISSUE } from "../src/services/rules.js";
 import { ConsoleHarness, ORIGIN, type Account } from "./console-harness.js";
 import { createTestDatabase, type TestDatabase } from "./database.js";
@@ -35,7 +36,7 @@ test.before(async () => {
   stream = new ResultStream(feed, db.app);
   await stream.start();
   key = await developmentIssuingKey(tempDir());
-  app = await buildConsoleApi({ pool: db.app, secrets, issuingKey: key, origin: ORIGIN, stream, logger: false, now: () => h.clock });
+  app = await buildConsoleApi({ pool: db.app, secrets, issuingKey: key, origin: ORIGIN, stream, logger: false, now: () => h.clock, listKeys: ListSigningKeys.none() });
   h.db = db; h.app = app;
   [ada, tier2] = [await h.account("admin"), await h.account("tier2")];
 });
