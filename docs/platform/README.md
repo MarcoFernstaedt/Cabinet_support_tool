@@ -1,20 +1,15 @@
 # Platform documents
 
-The build specification is in [`../spec/`](../spec/00-README.md). These files are about the platform as it actually is:
-how it is run, what was decided, and what is left.
+The build specification is in [`../spec/`](../spec/00-README.md). These files are about the platform as it actually is and how it is run. The decision log and plan to completion are kept in the project vault.
 
 ## Read these first
 
-- [plan-to-completion.md](plan-to-completion.md): **what is left**, item by item, with what proves each and its size. The one
-  place the remaining work is counted.
 - [architecture.md](architecture.md): the containers, components, deployment and trust boundaries, and sequence diagrams of the
   main flows.
 - [docs/reference](../reference/operations.md): the agent's operations, the contracts, the server's environment variables and the
   console API's routes with the role each needs. Written from the code by `server/src/reference.ts`; CI fails when they differ.
 - [testing.md](testing.md): each test suite, what it proves and how to run it, what CI runs, and the check that every console page has a
   browser test.
-- [decision-log.md](decision-log.md): every choice made while building, with why, the alternatives and the cost. Newest first,
-  with an index at the top.
 - [fleet-install.md](fleet-install.md): installing the agent on a site's cabinets from a remote management tool.
 - [operations.md](operations.md): how to run, deploy and support the live platform.
 - [first-sign-in.md](first-sign-in.md): what a new account sees on the way in.
@@ -45,9 +40,8 @@ comment, and some name `18-built-designs.md` §1 or §2 in `docs/spec`, a file r
 never edited: read those as the architecture sections "The second Windows architecture (32-bit)" and "The diagnostic engine
 foundation".
 
-The milestone and roadmap specs (08, 12, 13 and 17) and the built-designs spec (18) were retired on 2026-12-07 (decision-log D198):
-what they described as built is in the component specs, what is still to do is in the
-[plan to completion](plan-to-completion.md), and git history keeps their text. Answered questions moved from
+The milestone and roadmap specs (08, 12, 13 and 17) and the built-designs spec (18) were retired on 2026-12-07 (decision log D198):
+what they described as built is in the component specs, what is still to do is in the plan to completion kept in the project vault, and git history keeps their text. Answered questions moved from
 [09-open-decisions.md](../spec/09-open-decisions.md) to [10-decided-questions.md](../spec/10-decided-questions.md).
 
 Retired earlier: `hardening-and-roadmap.md` (now [security-review.md](security-review.md) and the plan), `remaining-phases.md`

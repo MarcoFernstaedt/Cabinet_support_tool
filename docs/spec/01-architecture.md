@@ -161,7 +161,7 @@ same operations, same signing flow. The code needs no change; all four programs 
   the shell: `$env:PROCESSOR_ARCHITECTURE` answers `x86` from a 32-bit PowerShell on 64-bit Windows.
 - **Registry.** The installer and the updater read `HKLM\SOFTWARE` in the 64-bit view, so both PowerShells find the same install.
 - **Not done.** ARM64 is refused politely, nothing more. The acceptance on a real 32-bit cabinet is a hardware gate
-  (docs/platform/plan-to-completion.md).
+  (the plan to completion kept in the project vault).
 
 ## The diagnostic engine foundation
 

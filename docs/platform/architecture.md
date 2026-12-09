@@ -340,7 +340,7 @@ sequenceDiagram
 ```
 
 An approval request is a Tier 2 decision on a request; the second-Admin code for a library package is a signature, a different flow
-([plan to completion](plan-to-completion.md#12-approval-requests-built-for-rollouts-d169)).
+(the plan to completion kept in the project vault, section 1.2, D169).
 
 ### Enforcement: signing and the offline hold
 

@@ -1,7 +1,7 @@
 # Decided Questions
 
 Questions first raised in [09-open-decisions.md](09-open-decisions.md) that the owner has answered, kept as they were
-written. Code and specs cite them by heading. Newer decisions are in the [decision log](../platform/decision-log.md).
+written. Code and specs cite them by heading. Newer decisions are in the decision log kept in the project vault.
 
 Every section here is answered. Because each is kept as written, two still carry a line from before the answer: "Signing key location"
 says the provider question is open, which its 2026-11-23 decision above it settled (offline keys), and "Operations telemetry and
@@ -67,7 +67,7 @@ On one 4-core development machine shared by the server, the database and the loa
 
 ## Milestones 8 to 12 (decided, October 2026)
 
-Asked of and answered by the product owner; specified then in 12-milestones-8-to-12.md, since retired ([D198](../platform/decision-log.md#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07)). What was
+Asked of and answered by the product owner; specified then in 12-milestones-8-to-12.md, since retired (the decision log kept in the project vault, D198). What was
 built is in the component specs, [04](04-agent-spec.md) to [06](06-console-spec.md).
 
 - **Firewall default.** Each client has a firewall policy, all three profiles off by default, because that fixes most satellite-to-sync connection problems. Drift is shown and raises a minor alert; a person applies the policy with one click. The platform never applies it on its own (the product owner chose this over automatic enforcement).
@@ -80,7 +80,7 @@ built is in the component specs, [04](04-agent-spec.md) to [06](06-console-spec.
 ## Before milestone 11 (decided, October 2026)
 
 Asked of and answered by the product owner; specified then in 12-milestones-8-to-12.md under "Milestone 11 additions" and "Console
-redesign", since retired ([D198](../platform/decision-log.md#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07)). The console redesign is [06, "Visual design"](06-console-spec.md#visual-design).
+redesign", since retired (the decision log kept in the project vault, D198). The console redesign is [06, "Visual design"](06-console-spec.md#visual-design).
 
 - **Installing Windows updates.** Tier 1, Tier 2 and Admin, with one click; the confirmation says updates can take a long time. Security and quality updates only: never Windows version upgrades, and never drivers from Windows Update (drivers come from the software library). Updates come from Microsoft or the client's WSUS through the Windows Update Agent, never from the platform.
 - **Restart after updates.** Never automatic. The cabinet shows "restart pending" and a person restarts it now or schedules it.
@@ -103,7 +103,7 @@ Decided by the owner: no email features of any kind. The platform counts its own
 
 ## Approved applications: who approves, and what an empty list means (October 2026)
 
-The control half of milestone 10 (the roadmap, since retired by [D198](../platform/decision-log.md#d198-the-specs-describe-what-is-built-milestone-and-roadmap-specs-retire-and-a-link-check-holds-every-reference-2026-12-07): `process.end` and `app.restart` "with a per-client allowlist") needs a list of exact programs per scope. `contracts/schemas/console/approved-apps.schema.json`, migration `0006_approved_apps.sql` and `server/src/services/approved-apps.ts` build it as a scope setting beside the watched services: one JSON column per level, the fleet default as one settings row, the most specific level with a list winning whole.
+The control half of milestone 10 (the roadmap, since retired by the decision log kept in the project vault, D198: `process.end` and `app.restart` "with a per-client allowlist") needs a list of exact programs per scope. `contracts/schemas/console/approved-apps.schema.json`, migration `0006_approved_apps.sql` and `server/src/services/approved-apps.ts` build it as a scope setting beside the watched services: one JSON column per level, the fleet default as one settings row, the most specific level with a list winning whole.
 
 - **Server administrators only**, not Tier 2 and up, although the spec's milestone 10 wording is "an admin". Everywhere else, changing a client's, site's or cabinet's own list is a Tier 2 action with a confirmation click; the fleet default is Admin only. A program the platform may start, stop or restart is an owner's decision, and the list is the thing a lost Tier 2 session would most want to widen. Say if a Tier 2 account should be able to propose a list that an Admin approves.
 - **An empty list is a level of its own**: it approves nothing at that level and still wins over the level above. `entries null` instead removes the level's list, so the level above applies. The spec does not distinguish the two, and the console's editor needs to show them differently.
@@ -229,42 +229,42 @@ Answered by the owner (2026-10-29): no. Every module applies to every client's c
 ## What opens an incident (2026-11-03)
 
 The spec and the execution plan define the incident record but not what creates one. Answered by the owner (2026-11-03): a diagnosis
-that finds a problem opens it; later runs add to it and a clean run closes it. Built; details and limits in docs/platform/decision-log.md, D16.
+that finds a problem opens it; later runs add to it and a clean run closes it. Built; details and limits are in the decision log, D16.
 
 
 ## Drive risk classes: what is configurable (2026-11-03)
 
 **Removed 2026-11-25 (D152).** The owner keeps free space only: the platform no longer reads drive health (SMART), keeps no drive history, raises no drive-risk alert and has no drive thresholds. The free-space forecast stayed and ran from the daily job until 2026-12-07, when a threshold alert on every drive replaced it ("Low disk space on every drive" below, D187). An agent before D152 still sends its SMART report and `smart_warning`; both are accepted and ignored until the agent drops them (plan item 4.16). What follows is the record of what was built.
 
-The roadmap asks for Healthy, Attention, High risk, Critical and Unknown "from configurable rules" without saying what is configurable. Answered by the owner (2026-11-03): an Admin sets the thresholds, with defaults that follow the common drive-maker and field-study metrics. Built; details in docs/platform/decision-log.md, D18.
+The roadmap asks for Healthy, Attention, High risk, Critical and Unknown "from configurable rules" without saying what is configurable. Answered by the owner (2026-11-03): an Admin sets the thresholds, with defaults that follow the common drive-maker and field-study metrics. Built; details are in the decision log, D18.
 
 ## How short is a short uptime (2026-11-04)
 
-The roadmap's agent monitors raise an event on a "short uptime" without saying how short. Set to under 20 minutes, worked out from the existing reboot-loop rule (3 starts within 60 minutes), not measured; a constant the owner can change. Built; details in docs/platform/decision-log.md, D20.
+The roadmap's agent monitors raise an event on a "short uptime" without saying how short. Set to under 20 minutes, worked out from the existing reboot-loop rule (3 starts within 60 minutes), not measured; a constant the owner can change. Built; details are in the decision log, D20.
 
 ## What opens and closes a crash incident (2026-11-04)
 
-Engine part 5b needs crashes to open incidents, which the spec does not define. Answered by the owner (2026-11-04): a blue-screen or reboot-loop alert opens one incident per cabinet, later crash alerts join it, and it closes when all its crash alerts are resolved; the same alert is shown once with how many times it occurred, never once per occurrence. Built; details in docs/platform/decision-log.md, D21.
+Engine part 5b needs crashes to open incidents, which the spec does not define. Answered by the owner (2026-11-04): a blue-screen or reboot-loop alert opens one incident per cabinet, later crash alerts join it, and it closes when all its crash alerts are resolved; the same alert is shown once with how many times it occurred, never once per occurrence. Built; details are in the decision log, D21.
 
 ## Fleet-wide patterns (2026-11-04)
 
-The spec flags the same issue at one site within an hour; it does not say when a problem across many sites becomes one alert. Answered by the owner (2026-11-04): the same problem at 5 or more sites within 24 hours raises one fleet alert, with a report of the clients, sites and cabinets affected and what they have in common; it must cover reboot loops across many sites; both numbers are Admin settings. Built; details in docs/platform/decision-log.md, D22.
+The spec flags the same issue at one site within an hour; it does not say when a problem across many sites becomes one alert. Answered by the owner (2026-11-04): the same problem at 5 or more sites within 24 hours raises one fleet alert, with a report of the clients, sites and cabinets affected and what they have in common; it must cover reboot loops across many sites; both numbers are Admin settings. Built; details are in the decision log, D22.
 
 ## How people hear about a fleet-wide problem (2026-11-04)
 
-Answered by the owner (2026-11-04): console only. Every signed-in console gets a red banner, a sound and a desktop notification within seconds of a fleet pattern opening; nothing is sent outside the platform, keeping the October no-email decision. Built; details in docs/platform/decision-log.md, D23.
+Answered by the owner (2026-11-04): console only. Every signed-in console gets a red banner, a sound and a desktop notification within seconds of a fleet pattern opening; nothing is sent outside the platform, keeping the October no-email decision. Built; details are in the decision log, D23.
 
 ## Which fleet problems ring the alarm (2026-11-04)
 
-D23 made every fleet pattern ring every open console, which also rang for minor warnings. Answered by the owner (2026-11-04): major problems ring as soon as they open; a minor one is listed quietly and rings only once it reaches a number of sites an Admin sets (20 by default). Each report also says what to do: the runbook for a known issue, or how to name an unknown error. Built; details in docs/platform/decision-log.md, D25.
+D23 made every fleet pattern ring every open console, which also rang for minor warnings. Answered by the owner (2026-11-04): major problems ring as soon as they open; a minor one is listed quietly and rings only once it reaches a number of sites an Admin sets (20 by default). Each report also says what to do: the runbook for a known issue, or how to name an unknown error. Built; details are in the decision log, D25.
 
 ## Who may restart a cabinet (2026-11-04)
 
-Answered by the owner (2026-11-04): everyone may restart a cabinet, since it is a common fix; services should be restartable (they already are, Tier 2 for approved services). Built: `system.restart` is open to Tier 1, keeping the authenticator code; shutdown stays Admin only; no bulk restarts. Device-level restart (one hardware device) is not built: the answer was about the machine. Details in docs/platform/decision-log.md, D28.
+Answered by the owner (2026-11-04): everyone may restart a cabinet, since it is a common fix; services should be restartable (they already are, Tier 2 for approved services). Built: `system.restart` is open to Tier 1, keeping the authenticator code; shutdown stays Admin only; no bulk restarts. Device-level restart (one hardware device) is not built: the answer was about the machine. Details are in the decision log, D28.
 
 ## Should the agent send an application crash's faulting module and exception code (2026-11-07, decided)
 
-Application crashes are now grouped by program (D29). The agent sends only the first line of an event's message, and for an Application Error 1000 the faulting module and exception code are on later lines, so they never reach the server. Two crashes of the same program for different reasons (say, a bad driver and an out-of-memory) therefore share one alert. **Recommendation:** the agent sends those two values as event fields for Application Error 1000 only, as it already does for Kernel-Power 41 (D19), with each value bounded and checked against the event schema; the server then adds them to the signature and the title. It needs an agent release and a test on a real cabinet. **Answered by the owner (2026-11-07):** go with the recommendation, with the reasons recorded. Decided as D30 in docs/platform/decision-log.md. The agent side reaches cabinets with the first signed release after F1.
+Application crashes are now grouped by program (D29). The agent sends only the first line of an event's message, and for an Application Error 1000 the faulting module and exception code are on later lines, so they never reach the server. Two crashes of the same program for different reasons (say, a bad driver and an out-of-memory) therefore share one alert. **Recommendation:** the agent sends those two values as event fields for Application Error 1000 only, as it already does for Kernel-Power 41 (D19), with each value bounded and checked against the event schema; the server then adds them to the signature and the title. It needs an agent release and a test on a real cabinet. **Answered by the owner (2026-11-07):** go with the recommendation, with the reasons recorded. Decided in the decision log, D30. The agent side reaches cabinets with the first signed release after F1.
 
 ## Automatic closes not yet on the audit chain (F4, November 2026, done)
 
@@ -277,7 +277,7 @@ alert clearing itself (`ops-health.ts`) was already audited, as `security_alert.
 
 Asked whether a role template is keyed by the three cabinet roles (sync, satellite, standalone) or is a named template an Admin creates
 and assigns, the owner chose the three roles. Built: a `role` baseline scope between the fleet's and a model's (docs/spec/15-baselines-and-config.md
-"Baselines"), counted at enrollment. Details and reasons in docs/platform/decision-log.md, D33.
+"Baselines"), counted at enrollment. Details and reasons are in the decision log, D33.
 
 Still to build in F7, each its own piece: expectations for processes (built 2026-11-26 in the server and contracts, decision-log D155: category `processes`, `present` with optional CPU and memory limits or `absent`, judged against the latest stored `processes.list` answer; the console adds and shows them, D156) and for scheduled tasks (a healthy last run, which
 needs F9's task fields from the agent; their shape decided 2026-11-23, decision-log D142: items of the role baseline, judged against
@@ -289,7 +289,7 @@ services, decision-log D34; expected processes and drivers come with the process
 
 Asked how one installer for several cabinets of a site should be bounded, the owner chose the recommendation: the Admin sets how many
 cabinets it is for (1 to 100, default 10) and for how long (1 to 30 days, default 7); it stops at either limit, can be revoked early, and
-each use is audited. Built as described in 02-security-model.md "Control 4". Details and reasons in docs/platform/decision-log.md, D35.
+each use is audited. Built as described in 02-security-model.md "Control 4". Details and reasons are in the decision log, D35.
 
 Still to build in F6, each its own piece: approving a batch of pending cabinets in one action (R2, built: decision-log D36), "apply this site's standards" as a
 saved action (R3, built: decision-log D37), bulk create and import of clients, sites and cabinets (R4, built for clients and sites: decision-log D39; cabinets arrive through R1 and R2), and the console showing where each inherited setting came
@@ -315,7 +315,7 @@ feature's rules, or accepting the writers as exceptions, which would stop anythi
 
 ## Which attributes a fleet incident compares (roadmap module 11, plan item 2.3, 2026-11-26, decided)
 
-Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D157.
+Taken on the owner's standing instruction: the recommended choice, recorded in the decision log, D157.
 
 - **Compared:** the model (manufacturer and model), the Windows build (from each cabinet's latest stored `system.info` answer), the
   BIOS version and the agent version.
@@ -331,7 +331,7 @@ Asked by the owner, not left open: the software library deploys packages, driver
 and site in batched rollouts, even to a single cabinet. Agent upgrades work the same way, so both get proper canary rollouts. And it
 is "an ability that can be given permission to execute": a Tier 1 person can run one if an Admin grants it.
 
-Recorded in docs/platform/decision-log.md, D160, and planned as items 2.11 to 2.14 of docs/platform/plan-to-completion.md.
+Recorded in the decision log, D160, and planned as items 2.11 to 2.14 of the plan to completion; both are kept in the project vault.
 - **One engine** for agent releases and library packages.
 - **The target and batches:** the target is one cabinet, chosen cabinets, a site or a whole client. Batch 1 is a canary the person
   names; later batches are a size or a share.
@@ -341,8 +341,8 @@ Recorded in docs/platform/decision-log.md, D160, and planned as items 2.11 to 2.
 
 ## The change watch, the library beyond drivers, and the prune pass (the owner, 2026-11-26, decided)
 
-Asked by the owner and taken on their standing instruction: the recommended choices, recorded in docs/platform/decision-log.md, D165,
-and planned as items 2.15 to 2.17 and 4.17 of docs/platform/plan-to-completion.md.
+Asked by the owner and taken on their standing instruction: the recommended choices, recorded in the decision log, D165,
+and planned as items 2.15 to 2.17 and 4.17 of the plan to completion; both are kept in the project vault.
 - **Change watch:**
   - **Watched:** every change a cabinet receives, for 72 hours.
   - **Compared:** with the same cabinets' 7 days before it, and with the target's cabinets not yet changed.
@@ -358,8 +358,8 @@ and planned as items 2.15 to 2.17 and 4.17 of docs/platform/plan-to-completion.m
 
 ## The approved plan and capability reporting (the owner, 2026-11-30, decided)
 
-The owner approved the revised plan to completion with eleven decisions, recorded in docs/platform/decision-log.md,
-D167, and in docs/platform/plan-to-completion.md, which replaces the earlier numbering: item numbers such as 2.15 or
+The owner approved the revised plan to completion with eleven decisions, recorded in the decision log,
+D167, and in the plan to completion, both kept in the project vault. The plan replaces the earlier numbering: item numbers such as 2.15 or
 4.17 above refer to the plan before it.
 - **Capability reporting (item 0):** each agent reports what it can run and where. The server refuses work a report
   does not cover, and an agent that sends no report is held to what agents had before reports began.
@@ -369,14 +369,14 @@ D167, and in docs/platform/plan-to-completion.md, which replaces the earlier num
 
 ## Abilities an Admin grants (plan item 1.1, 2026-11-30, decided)
 
-Taken on the owner's approval of the plan, and recorded in docs/platform/decision-log.md, D168. An Admin grants a person
+Taken on the owner's approval of the plan, and recorded in the decision log, D168. An Admin grants a person
 of any role an ability for every client or for named clients. The server checks it for every client the work reaches,
 before it starts and again before each batch. A withdrawn ability pauses running work. Run rollouts is the first one
 enforced; the others are enforced by the plan items that build the work they allow.
 
 ## Which work waits for an approval (plan item 1.2, 2026-11-30, decided)
 
-Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D169.
+Taken on the owner's standing instruction: the recommended choice, recorded in the decision log, D169.
 - **Covered:** only the work the plan adds: rollouts, library packages, actions and SQL. Today's single cabinet
   commands do not wait.
 - **When it waits:** a Tier 1 without the skip-approval ability for its risk waits for a Tier 2. Anyone below Admin
@@ -386,7 +386,7 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
 
 ## The batch engine's first part (plan section 3, 2026-12-01, decided)
 
-Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D172.
+Taken on the owner's standing instruction: the recommended choice, recorded in the decision log, D172.
 - **A satellite canary whose sync cabinet is outside the rollout** is allowed. The plan refused it, but that would make a one-cabinet
   job on a satellite impossible, and a sync cabinet outside the rollout is not being changed.
 - **"Back" after a sync cabinet's change** means in contact again, until plan section 5 reports which services must be running.
@@ -395,7 +395,7 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
 
 ## Building and signing actions (plan section 2.1, 2026-12-01, decided)
 
-Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D173.
+Taken on the owner's standing instruction: the recommended choice, recorded in the decision log, D173.
 - **Risk follows the single-cabinet confirmation:** high where a code is asked, a change where a click is asked. A step's bound
   arguments can only raise it; none of today's operations needs more than that.
 - **Fleet-wide means read only.** The plan has each destructive step declare whether it may run fleet-wide, but the owner's
@@ -407,7 +407,7 @@ Taken on the owner's standing instruction: the recommended choice, recorded in d
 
 ## Running an action (plan section 2.2, 2026-12-02, decided)
 
-Taken on the owner's standing instruction: the recommended choice, recorded in docs/platform/decision-log.md, D174.
+Taken on the owner's standing instruction: the recommended choice, recorded in the decision log, D174.
 - **One cabinet first.** Running an action on a site, client or the fleet goes through the batch engine (section 3) and is the
   next slice; this PR runs an action on one cabinet, which the cabinet and site views both need first.
 - **Risk picks the ability and the approval.** Running needs Run read / change / high-risk actions by the action's risk. A Tier 1
@@ -438,7 +438,7 @@ in its load samples. Asked, the owner chose (2026-12-07) to have the agent repor
 - **The free-space forecast is gone** (owner's decision with the plan: threshold alerts only, no trend), and the first check closes its
   open alerts.
 
-Built; details in docs/platform/decision-log.md, D187.
+Built; details are in the decision log, D187.
 
 ## Drawer link lost (plan PR 2, 2026-12-07, decided)
 

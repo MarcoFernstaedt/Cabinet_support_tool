@@ -57,7 +57,7 @@ USE msdb; CREATE USER [cabinet_app_login] FOR LOGIN [cabinet_app_login]; GRANT S
 
 ## Upgrading SQL Server to 2025
 
-The platform runs on SQL Server 2025 or later ([D203](decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)). On an older server, a new install stops
+The platform runs on SQL Server 2025 or later (the decision log kept in the project vault, D203). On an older server, a new install stops
 before it creates the database, and `migrate` stops before it changes an existing one; both say which version they found.
 
 The upgrade cannot be undone in place: on its first start SQL Server 2025 upgrades the databases in its volume, and a 2022 server

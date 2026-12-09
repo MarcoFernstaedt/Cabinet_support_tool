@@ -2,7 +2,7 @@
 
 What is still open: each item has a recommended default, written into the other specs, so work goes on until the owner
 chooses. Questions that have been answered are in [10-decided-questions.md](10-decided-questions.md); decisions taken since
-November 2026 are in the [decision log](../platform/decision-log.md).
+November 2026 are in the decision log kept in the project vault.
 
 ## Hosting (needed by milestone 2)
 
@@ -10,7 +10,7 @@ On Mashura's own servers or in a cloud. Default: whichever your infrastructure t
 
 ## Database hosting (needed by milestone 2)
 
-The platform database (05-server-spec.md) runs Microsoft SQL Server 2025 (decided by the owner in October 2026 as SQL Server 2022, and moved to 2025 on 2026-12-07, [D203](../platform/decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)). Still to decide: the edition (Express is free to 50 GB and fits a small deployment; Standard or Enterprise for more) and a managed database service or one your team runs. Default: managed, with daily encrypted backups and a restore test before the client beta.
+The platform database (05-server-spec.md) runs Microsoft SQL Server 2025 (decided by the owner in October 2026 as SQL Server 2022, and moved to 2025 on 2026-12-07; see the decision log kept in the project vault, D203). Still to decide: the edition (Express is free to 50 GB and fits a small deployment; Standard or Enterprise for more) and a managed database service or one your team runs. Default: managed, with daily encrypted backups and a restore test before the client beta.
 
 ## Trusted publisher list (needed by milestone 5, waiting on vendor details)
 
@@ -346,7 +346,7 @@ it. Still to confirm:
   - The proposed safeguards for uploads and captures, to confirm when phase 2 is specified: Admin only, an authenticator code, encrypted in transit and at rest, kept 30 days, every access audited.
   - Captures are limited to 60 seconds, one host or port, and a size cap.
   - The Security log stays unreadable.
-- **Order.** Blue screens and storage first; then network, updates, restarts and time; then fleet operations and the support call workflow ([plan to completion](../platform/plan-to-completion.md)).
+- **Order.** Blue screens and storage first; then network, updates, restarts and time; then fleet operations and the support call workflow (the plan to completion kept in the project vault).
 - **Excluded by the owner:** Wake-on-LAN, and every database diagnostic or repair.
 - **Fingerprint scanners.** The owner confirmed two DigitalPersona models in the field: "DigitalPersona" and "DigitalPersona 36". Lumidigm is named in the module list but not confirmed as deployed.
 - **Still to confirm:** each scanner model's USB hardware IDs and the vendor service it needs. Until then the platform finds scanners automatically (the Biometric device class) and a technician can pick the model on the cabinet's Fingerprint scanner page.
@@ -390,7 +390,7 @@ All of this is built on `main`; the design is in [16-network-troubleshooting.md]
 7. **Migration numbers.** `main` has 0019 to 0022. The `baseline-recovery` branch has its own 0019, so one side gets renumbered when they meet.
 8. **Agent version.** The agent projects are 0.2.0. Release with `New-AgentRelease.ps1 -Version 0.2.0 -MinimumVersion 0.1.0`. Cabinets still on 0.1.x answer the new reads with an error, and the diagnosis says "not traced".
 9. **Known fixes.** Decided: a member submits, an Admin or a granted Tier 2 approves, and an approver's own fix needs no second approver (a confirmation dialog, then it is logged). Fixes never expire. A fix applies to every cabinet in the fleet. A fix saved from an alert is written into the alert's resolution.
-10. **Demo fleet.** Four clients with one to seven sites each, single-cabinet sites, and large sites of 20 (Harbor is four sites of 20). The guided demo is one story and ends by onboarding a real agent. (Changed by the owner on 2026-12-08, [D201](../platform/decision-log.md#d201-the-demo-is-an-ordinary-day-with-no-stories-and-the-guided-demo-is-a-walkthrough-of-the-console-on-it-2026-12-08): no stories; a walkthrough teaches the console on the ordinary day and still ends on a real agent.)
+10. **Demo fleet.** Four clients with one to seven sites each, single-cabinet sites, and large sites of 20 (Harbor is four sites of 20). The guided demo is one story and ends by onboarding a real agent. (Changed by the owner on 2026-12-08; see the decision log kept in the project vault, D201: no stories; a walkthrough teaches the console on the ordinary day and still ends on a real agent.)
 11. **Live test.** "Test <cabinet>" runs eleven read-only checks on one cabinet and can copy a plain report ([live-test.md](../platform/live-test.md)). It also shows on simulated cabinets, marked as simulated.
 
 ## Troubleshooting reads (handbook round)
@@ -566,7 +566,7 @@ enforced). The committed per-cabinet `enforcement-policy` schema stands; PR 5 bu
   firewall journal). The agent build compiles the whole solution and runs its Core and Contracts tests; the firewall and USB runtime
   behaviour is proven on windows-latest CI and the owner's Windows testing.
 
-**Still deferred:** the handover hold (PR 5b) and capture-on-deploy (PR 8), as scoped above. In the order approved on 2026-12-07 (docs/platform/plan-to-completion.md) they are PRs 45 and 46.
+**Still deferred:** the handover hold (PR 5b) and capture-on-deploy (PR 8), as scoped above. In the order approved on 2026-12-07 in the plan to completion kept in the project vault, they are PRs 45 and 46.
 
 **PR 5 review (2026-12-06, owner).** Four refinements from the owner's review of the PR, confirmed and built:
 - **Read-only cabinets are never put back, and the broker records nothing there.** On a cabinet the client runs read-only, `EnforcementWatcher` returns before it compares anything: no put-back, no journalled correction and so no repeated-correction alert. It still acknowledges the held revision, and the hold resumes the moment read-only is turned off. What the console shows for such a cabinet is the state the cabinet already reports of itself (its firewall profiles, and the services and power reads). A read-only cabinet does not *report* drift either: decided by the owner on 2026-12-07, since an enforced standard alerts only when enforcement fails (corrected 2026-12-07 after the owner's review: an earlier wording said it recorded drift, which it never did).
@@ -653,7 +653,7 @@ The agent already checked each drive's own health report once a day (`disk.smart
 
 ## Database engine changed to SQL Server (October 2026)
 
-Decided by the owner: the platform database is Microsoft SQL Server (2025 since 2026-12-07, [D203](../platform/decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)), because the owner's teams already run SQL Server and its management tools. How the code talks to it, and what differs on purpose, is in `docs/platform/sqlserver-port.md`.
+Decided by the owner: the platform database is Microsoft SQL Server (2025 since 2026-12-07; see the decision log kept in the project vault, D203), because the owner's teams already run SQL Server and its management tools. How the code talks to it, and what differs on purpose, is in `docs/platform/sqlserver-port.md`.
 
 Open: the edition (Express is free to 50 GB on SQL Server 2025 and fits a small deployment; Standard or Enterprise for more or for high availability), and backups for a managed deployment (the compose kit documents a BACKUP DATABASE routine; a production install should use the owner's existing backup tooling).
 
@@ -882,7 +882,7 @@ Open:
 
 ## Checking the CI SQL Server Express installer (2026-11-01)
 
-Half built. The owner agreed the Windows CI job should check the SQL Server Express installer before running it as administrator: a valid Authenticode signature from Microsoft, and a SHA-256 pinned in the repository. Since D203 the job installs SQL Server 2025 Express from Microsoft's own download and checks each file it runs (the bootstrapper, the media package and its setup): Windows must accept the signature and the signer's organization must be exactly Microsoft Corporation. Each file's SHA-256 is printed in the job's log. What remains is pinning those hashes, from a CI run's log, once the download is known to stay the same between runs. Reasoning in docs/platform/decision-log.md, D2 and D203.
+Half built. The owner agreed the Windows CI job should check the SQL Server Express installer before running it as administrator: a valid Authenticode signature from Microsoft, and a SHA-256 pinned in the repository. Since D203 the job installs SQL Server 2025 Express from Microsoft's own download and checks each file it runs (the bootstrapper, the media package and its setup): Windows must accept the signature and the signer's organization must be exactly Microsoft Corporation. Each file's SHA-256 is printed in the job's log. What remains is pinning those hashes, from a CI run's log, once the download is known to stay the same between runs. Reasoning is in the decision log, D2 and D203.
 
 
 ## How the faulting driver of a blue screen is found (2026-11-04, waiting on a sample)

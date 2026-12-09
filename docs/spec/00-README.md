@@ -9,8 +9,8 @@ component specs, and 14, 15 and 16 cover areas specified later. 09 lists the que
 11 is the summary for your head of development.
 
 The specs describe what the platform does. What is left to build is in
-[../platform/plan-to-completion.md](../platform/plan-to-completion.md), and why each thing is as it is, decision by decision, is in
-the [decision log](../platform/decision-log.md).
+the plan to completion kept in the project vault, and why each thing is as it is, decision by decision, is in
+the decision log kept there.
 
 ## Files
 

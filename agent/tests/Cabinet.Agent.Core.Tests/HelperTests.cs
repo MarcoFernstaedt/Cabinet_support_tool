@@ -455,7 +455,7 @@ public sealed class NetworkTesterTests
         Assert.Equal(100, down.Statistics!.LossPercent);
         // A closed port is named as refused on every platform (each connection gets 5 s, because the refusal sometimes
         // arrived after the 2-second limit had expired on Windows; why, and how long Windows takes, are not measured --
-        // decision-log.md D1), and the refusal ends the series: one connection tried, not three.
+        // the decision log, D1), and the refusal ends the series: one connection tried, not three.
         Assert.Contains("refused", down.Error);
         Assert.Equal(1, down.Statistics.Sent);
         Assert.Equal(0, down.Statistics.Received);

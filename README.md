@@ -9,6 +9,13 @@ Changes to a cabinet are limited to a small, audited catalog of operations: netw
 
 The specification in [docs/spec](docs/spec/00-README.md) is the source of truth. Standing rules for working on the code are in [CLAUDE.md](CLAUDE.md).
 
+- [Layout](#layout)
+- [How it fits together](#how-it-fits-together)
+- [Where each kind of document lives](#where-each-kind-of-document-lives)
+- [Build and test](#build-and-test)
+- [Run it locally](#run-it-locally)
+- [Where it stands](#where-it-stands)
+
 ## Layout
 
 | Folder | What | Stack |
@@ -51,8 +58,8 @@ flowchart LR
 | How the parts fit and how the main flows run, in diagrams | [architecture and flows](docs/platform/architecture.md) |
 | What the platform does, component by component | [docs/spec](docs/spec/00-README.md), starting with the [architecture](docs/spec/01-architecture.md) and the [security model](docs/spec/02-security-model.md) |
 | Every operation, contract, server setting and console route, with who may use it | the [reference](docs/reference/operations.md), written from the code: [operations](docs/reference/operations.md), [contracts](docs/reference/contracts.md), [server configuration](docs/reference/server-configuration.md), [console permissions](docs/reference/console-permissions.md) |
-| Why something is the way it is | the [decision log](docs/platform/decision-log.md), newest first, with an index at the top |
-| What is left to build | the [plan to completion](docs/platform/plan-to-completion.md) |
+| Why something is the way it is | the decision log, kept in the project vault, newest first, with an index at the top |
+| What is left to build | the plan to completion, kept in the project vault |
 | Questions waiting on the owner | [open decisions](docs/spec/09-open-decisions.md); answered ones are in [decided questions](docs/spec/10-decided-questions.md) |
 | How to run, deploy and support it | [operations](docs/platform/operations.md), [public internet deployment](docs/deploy/public-internet.md), [deploy](deploy/README.md), the [platform documents](docs/platform/README.md) |
 | What each test suite proves, and what CI runs | the [testing guide](docs/platform/testing.md) |
@@ -207,7 +214,7 @@ Do not install the agent on a production cabinet from a developer build. Release
 
 ## Where it stands
 
-Built: the agent, both APIs, the console, signed upgrades, the firewall policy, services, network diagnosis with the full read and path trace, crash investigation, time zones, fleet operations, evidence packages, known fixes with approval, and demo mode. The agent's catalog has 54 operations (`contracts/schemas/operations/catalog.json`). The Midnight Navy and Electric Cyan design system is used throughout. What is left, item by item with what proves each, is the [plan to completion](docs/platform/plan-to-completion.md).
+Built: the agent, both APIs, the console, signed upgrades, the firewall policy, services, network diagnosis with the full read and path trace, crash investigation, time zones, fleet operations, evidence packages, known fixes with approval, and demo mode. The agent's catalog has 54 operations (`contracts/schemas/operations/catalog.json`). The Midnight Navy and Electric Cyan design system is used throughout. What is left, item by item with what proves each, is in the plan to completion kept in the project vault.
 
 The platform is live on the VPS, and real Windows machines have run the agent ([testing a live agent](docs/platform/live-test.md) has the detail):
 
@@ -216,7 +223,7 @@ The platform is live on the VPS, and real Windows machines have run the agent ([
 - **2026-11-13, read-write, a 64-bit desktop:** of the 44 checks in the write sweep, 21 passed, each checked in the machine's own state and put back (time, DNS, the DHCP lease, firewall rules and profiles, power, the cancel path of a restart, and the rights refusals). The service and process writes have not run on real hardware: they wait for an Admin to set an approved-programs list, which is the intended default. The same run found and fixed a broker that refused three of its own reads, which had stopped every install since 2026-11-03 (#239).
 - **2026-11-13, the 32-bit package** ran on that 64-bit machine, installed on purpose with `-AllowArchitectureMismatch` (#241), and the platform recorded it as `windows-x86`.
 
-Still to do before a field rollout, in the [plan to completion](docs/platform/plan-to-completion.md):
+Still to do before a field rollout, from the plan to completion kept in the project vault:
 
 - The production issuing CA, from our own offline root (D143). Nothing is bought: the publisher root is ours and the installer pins it.
 - The rest of the write sweep on real hardware (the service and process writes, once an approved-programs list is set), and both sweeps on a real 32-bit machine. A 32-bit process on 64-bit Windows (the `-AllowArchitectureMismatch` test install) is shown the 32-bit registry, so there `software.list` lists only 32-bit programs; an install check alone covers neither.

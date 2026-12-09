@@ -1,6 +1,6 @@
 # Microsoft SQL Server: how the platform talks to its database
 
-The platform database is **Microsoft SQL Server 2025** (the owner chose SQL Server in October 2026 and moved to 2025 on 2026-12-07, [D203](decision-log.md#d203-the-platform-moves-to-sql-server-2025-express-holds-50-gb-the-server-refuses-an-older-version-and-databases-run-at-compatibility-level-170-2026-12-08)). `server/migrations/0001_baseline.sql`
+The platform database is **Microsoft SQL Server 2025** (the owner chose SQL Server in October 2026 and moved to 2025 on 2026-12-07; see the decision log kept in the project vault, D203). `server/migrations/0001_baseline.sql`
 is the schema's baseline; later migrations add to it and are never edited once applied.
 
 ## The data layer (`server/src/db/db.ts`)

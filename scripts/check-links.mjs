@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Checks every link between the repository's own files: relative links in Markdown, inline and reference-style (with their
 // #heading); the docs/ paths that code, scripts, configuration and Markdown text name, with the name quoted after the path (a heading,
-// or a term in the text); and that the decision log's index lists every entry. Applied migrations are skipped: their text is checksummed
-// and never edited. So is the decision log's own text, which records what was true when each entry was written; its links are checked.
+// or a term in the text). Applied migrations are skipped: their text is checksummed and never edited.
 // Usage: node scripts/check-links.mjs   (exit code 1 and one line per broken link when any is broken)
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -46,7 +45,6 @@ const textCache = new Map();
 const textOf = path => { if (!textCache.has(path)) textCache.set(path, readFileSync(path, "utf8").replace(/`/g, "").toLowerCase()); return textCache.get(path); };
 
 const broken = [];
-const LOG = "docs/platform/decision-log.md";
 /** A docs/ path named in plain text, with the heading or term quoted after it, checked from the repository root. */
 function checkNamedPaths(file, line, text) {
   for (const m of text.matchAll(/(?<![\w/.-])((?:\.\.\/)*docs\/[\w./-]+?\.md)(?:#([\w-]+))?(?:,? \\?"([^"\\]{3,120})\\?")?/g)) {
@@ -84,19 +82,11 @@ for (const file of files(root)) {
         check(file, i + 1, target);
       }
       // A docs/ path written as text rather than linked (links themselves were checked above).
-      if (name !== LOG) checkNamedPaths(file, i + 1, text.replace(/\]\([^)]*\)/g, "]"));
+      checkNamedPaths(file, i + 1, text.replace(/\]\([^)]*\)/g, "]"));
     });
   } else if (CODE.some(ext => name.endsWith(ext))) {
     readFileSync(file, "utf8").split("\n").forEach((text, i) => checkNamedPaths(file, i + 1, text));
   }
-}
-
-const log = join(root, LOG);
-if (existsSync(log)) {
-  const text = readFileSync(log, "utf8");
-  const listed = new Set([...text.matchAll(/\]\(#(d\d+)[\w-]*\)/g)].map(m => m[1]));
-  for (const m of text.matchAll(/^## (D\d+)\./gm))
-    if (!listed.has(m[1].toLowerCase())) broken.push(`docs/platform/decision-log.md: ${m[1]} is not in the index`);
 }
 
 if (broken.length > 0) {

@@ -60,7 +60,7 @@ const HARBOR_BEHIND: readonly number[] = [75, 76, 77];
 const c = (name: string, role: DemoCabinet["role"], scenario: Scenario = "healthy"): DemoCabinet => ({ name, role, scenario });
 
 /**
- * The fleet. At rest it looks like an ordinary Monday morning (docs/platform/plan-to-completion.md "The demo fleet at rest"):
+ * The fleet. At rest it looks like an ordinary Monday morning (the plan to completion, kept in the project vault, "The demo fleet at rest"):
  * 16 of the 121 cabinets have something open, 6 of them major, and nothing is fleet-wide.
  */
 export const DEMO_FLEET: DemoClient[] = [

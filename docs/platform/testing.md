@@ -46,8 +46,7 @@ One file: `npm run build`, then `node --test dist/test/<name>.test.js`. The sett
 | `CONSOLE_PAGES_FILE` | Records every address the browser tests open, for the page coverage check below. |
 
 The whole suite takes about 20 minutes with two files at a time. A test that fails only under load is a bug in the test or the code,
-never a flake to re-run: the decision log has the ones found so far ([D196](decision-log.md#d196-five-tests-that-failed-on-timing-not-on-what-they-check-now-wait-for-the-event-they-depend-on-2026-12-07),
-[D197](decision-log.md#d197-the-plan-cache-tests-survive-another-tests-database-work-the-lock-test-waits-for-its-holder-the-claim-race-waits-for-the-claim-and-the-signing-test-reports-what-happened-when-one-admin-signs-two-waiting-versions-at-the-same-moment-2026-12-07)).
+never a flake to re-run: the decision log kept in the project vault has the ones found so far (D196 and D197).
 
 ## What CI runs
 

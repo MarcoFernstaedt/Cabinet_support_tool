@@ -22,7 +22,7 @@ import { SQL_SERVER_PORT, type DatabaseRun } from "./sql-findings.js";
 import { failDiagnosis, finishDiagnosis, recordDiagnosisCommands, recordUnstartedDiagnosis, startDiagnosis } from "./diagnoses.js";
 
 /**
- * How long a diagnosis waits for its reads (docs/platform/decision-log.md, D11). The wait ends as soon as every read has answered, so a
+ * How long a diagnosis waits for its reads (the decision log, D11). The wait ends as soon as every read has answered, so a
  * healthy cabinet is no slower for a longer limit; the limit only decides how much of a slow case is kept. Worked out from the agent's
  * own limits, a sync cabinet that answers nothing costs about 21 s for its 10-request ping series, 41 s for four port series that each
  * stop after two silent tries, and about 12 s more for the trace towards it, on top of the other reads: past one minute, so the last

@@ -4,7 +4,7 @@ namespace Cabinet.Agent.Core.Monitoring;
 
 /// <summary>
 /// The fixed drives' size and free space for the heartbeat, at most once an hour: the server alerts on each drive by percent and by
-/// size (docs/platform/plan-to-completion.md, PR 1). Reading the drives is a plain file-system query that needs no rights. A drive
+/// size (the plan to completion kept in the project vault, PR 1). Reading the drives is a plain file-system query that needs no rights. A drive
 /// that cannot be read is left out; nothing is sent when none can be.
 /// </summary>
 public sealed class VolumeReport(Func<IEnumerable<VolumeReport.Reading>> read, TimeProvider clock)
