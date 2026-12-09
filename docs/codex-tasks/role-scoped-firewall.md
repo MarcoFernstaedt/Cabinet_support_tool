@@ -2,7 +2,7 @@
 
 ## Branch
 
-`feat/role-scoped-firewall`, cut from `main` after the services task merges. Repo root `/home/marco/cabinet-main-live`.
+`feat/role-scoped-firewall`, cut from `origin/main` at `f75e211f`. Repo root `/home/marco/cabinet-main-live`.
 
 ## What exists today (read, not assumed)
 
