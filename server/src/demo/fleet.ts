@@ -108,7 +108,7 @@ export const DEMO_FLEET: DemoClient[] = [
 ];
 
 /** The agent version built from this repository (the Version in each agent project file), which every simulated cabinet reports. A test holds them equal. */
-export const DEMO_AGENT_VERSION = "0.5.0";
+export const DEMO_AGENT_VERSION = "0.5.2";
 /** The release before it, still on the few cabinets a rollout has not reached yet. */
 export const DEMO_AGENT_VERSION_BEHIND = "0.3.0";
 
