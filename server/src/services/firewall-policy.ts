@@ -138,7 +138,7 @@ export async function setFleetPolicy(pool: Pool, adminId: string, policy: Firewa
 export async function setRolePolicy(pool: Pool, adminId: string, role: string, policy: FirewallPolicy | null, stepUpToken: string): Promise<void> {
   if (!(CABINET_ROLES as readonly string[]).includes(role)) throw new Refused("invalid_request", 400, "a role is sync, satellite or standalone");
   await transaction(pool, async c => {
-    await consumeStepUpToken(c, stepUpToken, adminId, "role.firewall_policy", role);
+    await consumeStepUpToken(c, stepUpToken, adminId, "role.firewall_policy", "fleet");
     if (policy === null) await removeSetting(c, rolePolicyKey(role));
     else await upsertSetting(c, rolePolicyKey(role), policy, adminId);
     await audit(c, { actorKind: "user", actorId: adminId, action: "role.firewall_policy", outcome: "succeeded", details: { role, policy } });

@@ -146,7 +146,7 @@ test("a role firewall policy wins over fleet, loses to client and site, and supp
 
   let r = await call("PUT", "/api/admin/firewall-policy", { policy: fleet, stepUpToken: await stepUp(boss, bossCookie, "fleet.firewall_policy", "fleet", { policy: fleet }) }, bossCookie);
   assert.deepEqual([r.status, r.body], [200, { ok: true }]);
-  r = await call("PUT", "/api/admin/firewall-policy/role/standalone", { policy: role, stepUpToken: await stepUp(boss, bossCookie, "role.firewall_policy", "standalone", { policy: role }) }, bossCookie);
+  r = await call("PUT", "/api/admin/firewall-policy/role/standalone", { policy: role, stepUpToken: await stepUp(boss, bossCookie, "role.firewall_policy", "fleet", { policy: role }) }, bossCookie);
   assert.deepEqual([r.status, r.body], [200, { ok: true }]);
   assert.deepEqual((await call("GET", "/api/admin/firewall-policy/role/standalone", undefined, tier1Cookie)).body, { policy: role });
   assert.deepEqual((await call("GET", `/api/cabinets/${cabinet}/firewall-policy`, undefined, tier1Cookie)).body.policy, role);
@@ -167,13 +167,13 @@ test("a role firewall policy wins over fleet, loses to client and site, and supp
   const enforcement = (await call("GET", `/api/cabinets/${cabinet}/enforcement`, undefined, tier1Cookie)).body.items.find((x: { category: string }) => x.category === "firewall.policy");
   assert.deepEqual([enforcement.source, enforcement.desired], ["role", { domain: true, private: false, public: false }]);
 
-  r = await call("PUT", "/api/admin/firewall-policy/role/standalone", { policy: null, stepUpToken: await stepUp(boss, bossCookie, "role.firewall_policy", "standalone", { policy: null }) }, bossCookie);
+  r = await call("PUT", "/api/admin/firewall-policy/role/standalone", { policy: null, stepUpToken: await stepUp(boss, bossCookie, "role.firewall_policy", "fleet", { policy: null }) }, bossCookie);
   assert.deepEqual([r.status, r.body], [200, { ok: true }]);
   assert.deepEqual([(await call("GET", `/api/cabinets/${cabinet}/firewall-policy`, undefined, tier1Cookie)).body.source,
     (await call("GET", "/api/admin/firewall-policy/role/standalone", undefined, tier1Cookie)).body.policy], ["fleet", null]);
 
-  await call("PUT", "/api/admin/firewall-policy/role/standalone", { policy: role, stepUpToken: await stepUp(boss, bossCookie, "role.firewall_policy", "standalone", { policy: role }) }, bossCookie);
-  r = await call("PUT", "/api/admin/firewall-policy/role/standalone", { stepUpToken: await stepUp(boss, bossCookie, "role.firewall_policy", "standalone") }, bossCookie);
+  await call("PUT", "/api/admin/firewall-policy/role/standalone", { policy: role, stepUpToken: await stepUp(boss, bossCookie, "role.firewall_policy", "fleet", { policy: role }) }, bossCookie);
+  r = await call("PUT", "/api/admin/firewall-policy/role/standalone", { policy: null, stepUpToken: await stepUp(boss, bossCookie, "role.firewall_policy", "fleet", { policy: null }) }, bossCookie);
   assert.deepEqual([r.status, r.body], [200, { ok: true }]);
   assert.equal((await call("GET", "/api/admin/firewall-policy/role/standalone", undefined, tier1Cookie)).body.policy, null);
   await call("PUT", "/api/admin/firewall-policy", { policy: null, stepUpToken: await stepUp(boss, bossCookie, "fleet.firewall_policy", "fleet", { policy: null }) }, bossCookie);
