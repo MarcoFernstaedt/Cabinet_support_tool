@@ -54,7 +54,7 @@ flowchart LR
 | Why something is the way it is | the [decision log](docs/platform/decision-log.md), newest first, with an index at the top |
 | What is left to build | the [plan to completion](docs/platform/plan-to-completion.md) |
 | Questions waiting on the owner | [open decisions](docs/spec/09-open-decisions.md); answered ones are in [decided questions](docs/spec/10-decided-questions.md) |
-| How to run, deploy and support it | [operations](docs/platform/operations.md), [deploy](deploy/README.md), the [platform documents](docs/platform/README.md) |
+| How to run, deploy and support it | [operations](docs/platform/operations.md), [public internet deployment](docs/deploy/public-internet.md), [deploy](deploy/README.md), the [platform documents](docs/platform/README.md) |
 | What each test suite proves, and what CI runs | the [testing guide](docs/platform/testing.md) |
 | How each part builds and tests | the README in [contracts](contracts/README.md), [server](server/README.md), [console](console/README.md) and [agent](agent/README.md) |
 
@@ -76,50 +76,43 @@ To run the platform on a VPS and deploy it with a real fleet, see [deploy/README
 
 ## Run it locally
 
-The whole platform runs on one machine: SQL Server in Docker, the server, the console it serves, and optionally the Windows agent. You need Node 22 and Docker; the agent additionally needs .NET 10 and Windows.
+Run this single local procedure from the repository root. It needs Node 22, Docker and OpenSSL. Replace every angle-bracketed value with a local value; do not reuse these development credentials in a deployment.
 
-```sh
-# 1. SQL Server 2025, listening on localhost:1433
-docker run -d --name cabinet-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' \
-  -p 1433:1433 mcr.microsoft.com/mssql/server:2025-latest
+```bash
+# SQL Server 2025 on localhost:1433. This is the same pinned image as deploy/compose.yaml.
+docker run -d --name cabinet-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' -p 1433:1433 \
+  mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04@sha256:ee45df93117986941f5e47e1b074897b115c62d6733f2f0b24b1d51259a77723
 
-# 2. Dependencies: the contracts package the server is built against, then the server
-cd server && (cd ../contracts && npm ci) && npm ci
-
-# 3. Create the database, its migrations, and the application's own login
-export DATABASE_OWNER_URL='sqlserver://sa:<strong password>@localhost:1433/cabinet?trustServerCertificate=true'   # creation and migrations only
+cd server
+(cd ../contracts && npm ci)
+npm ci
+export DATABASE_OWNER_URL='sqlserver://sa:<password>@localhost:1433/cabinet?trustServerCertificate=true'   # creation and migrations only
 node ../deploy/database-setup.mjs create
-npm run build && npm run admin -- migrate
-APP_DB_PASSWORD=<24 to 128 letters and digits> node ../deploy/database-setup.mjs login
-export DATABASE_URL='sqlserver://cabinet_app_login:<that password>@localhost:1433/cabinet?trustServerCertificate=true'
-
-# 4. The server's own settings
-export DEV_PKI_DIR=$HOME/.cabinet-dev-pki AGENT_API_HOSTNAMES=localhost,<this machine's name or IP>
+npm run build
+npm run admin -- migrate
+export APP_DB_PASSWORD='<24-to-128-letters-and-digits>'
+node ../deploy/database-setup.mjs login
+export DATABASE_URL='sqlserver://cabinet_app_login:<that password>@localhost:1433/cabinet?trustServerCertificate=true'   # use encrypt with a real certificate in production
+export DEV_PKI_DIR='<absolute-local-PKI-directory>' AGENT_API_HOSTNAMES='localhost,<this-machine-name-or-IP>'
 export CONSOLE_ORIGIN=http://localhost:8080 CONSOLE_PORT=8080 CONSOLE_SECRET_KEY=$(openssl rand -base64 32)
-
-# 5. Build the console the server serves, then start it
 (cd ../console && npm ci && npm run build)
-npm start        # agent API on :8443, console on http://localhost:8080
+npm start                                                           # agent API on :8443, console on http://localhost:8080
 ```
 
-Sign in at `http://localhost:8080` and set up an authenticator on the first sign-in. Then, still in `server`:
+Open `http://localhost:8080`. In another terminal, return to the `server` directory and create the first Admin. Sign in with the temporary password, change it and set up an authenticator before running the remaining commands.
 
-```sh
-npm run admin -- user add --username you --name "Your Name" --role admin   # prints a temporary password
-npm run admin -- token create --as you --code <six digits>                 # for a cabinet's first enrollment
+```bash
+npm run admin -- user add --username you --name "Your Name" --role admin   # prints a temporary password; sign in at the console
+# Every command that changes something needs --as and --code: the 6-digit code from your authenticator (set up at your first console sign-in).
+npm run admin -- token create --as you --code <code>
 npm run admin -- pending
-npm run admin -- approve <requestId> --as you --code <six digits> --client "Client" --site "Site" --cabinet "Cabinet 1" --role standalone
+npm run admin -- approve <requestId> --as you --code <code> --client "Client" --site "Site" --cabinet "Cabinet 1" --role standalone --baseline capture
 npm run admin -- cabinets
-npm run admin -- issue <cabinetId> peripheral.status --as you --code <six digits>
+npm run admin -- issue <cabinetId> peripheral.status --as you --code <code>
+npm run admin -- command <commandId>
 ```
 
-To connect a Windows machine as a test cabinet, install the agent from an elevated PowerShell and pass it that token and `$DEV_PKI_DIR/dev-issuing-ca.cert.pem`:
-
-```powershell
-./agent/install/Install-CabinetAgent.ps1 -PlatformServerHost <server> -PlatformServerPort 8443 -PlatformCaFile dev-issuing-ca.cert.pem -BootstrapTokenFile token.txt
-```
-
-`server/README.md` carries the same steps with the reasoning behind each setting, `agent/README.md` the agent's own build and install, and `deploy/README.md` the same platform in containers.
+For a Windows test cabinet, follow the build and install procedure in [agent/README.md](agent/README.md#try-it-on-a-windows-machine). The installer requires the platform CA's SHA-256 as well as the CA file and token.
 
 Do not install the agent on a production cabinet from a developer build. Release builds come only from the build pipeline, signed ([upgrade channel](docs/spec/07-upgrade-channel.md)).
 

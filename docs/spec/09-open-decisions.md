@@ -176,9 +176,8 @@ Decided here, open to change:
   - Writes can be paused fleet-wide or per client. A paused cabinet still accepts diagnostics.
   - A user who goes over their hourly limit (20 by default) has their writes paused until an Admin resumes them.
   - This holds on every write path: a single command, a fleet job and a bulk firewall change (owner's decision, 2026-10-31). A fleet job or bulk change counts as one write however many cabinets it covers, so working across many cabinets does not reach the limit sooner. Resuming restarts the count. A person who needs more can be given a higher limit on the Users screen.
-  - The pause and resume controls are on the command line (`platform-admin writes pause|resume`, `user resume-writes`) until Milestone 6's Fleet safety screen.
-  - The console shows the pause banner now.
-- **Command-line writes skip step-up.** `platform-admin issue … --write` needs a Tier 2 or Admin account, is audited with `via: "cli"`, and still obeys every pause, limit and read-only check. It exists for operators on the server itself and for CI. **Superseded by F3 (decision-log D31):** it now needs that person's authenticator code too.
+  - The pause and resume controls are on the Fleet safety screen and on the command line (`platform-admin writes pause|resume`, `user resume-writes`). The console shows the pause banner.
+- **Command-line writes authenticate the person acting.** `platform-admin issue … --write` needs a Tier 2 or Admin account and either that person's authenticator code or their signed-in command-line session. It is audited with `via: "cli"` and still obeys every pause, limit and read-only check.
 - **Open (F3): recovering when no Admin can produce a code.** If every Admin has lost their authenticator, or is locked, no command line change can be made, and the CLI offers no way around that on purpose. The recommendation is to keep at least two Admins with authenticators (approving a package already needs two). A break-glass path, if one is wanted, would go through the database owner's credentials, which the application never holds, and needs its own decision.
 - **Package downloads.** A cabinet can download a package only while it has a delivered `package.install` command for it that is under 30 minutes old. Each download is audited. Packages are stored read-only, named by their SHA-256.
 - **The Windows CI shows these on real Windows:**
@@ -731,25 +730,20 @@ Removing a cabinet revokes its certificate (02-security-model.md) and takes it o
 - **Also say if** a removed cabinet's alert history should stay readable somewhere (an archive or a filter that shows retired cabinets on purpose), or whether resolving them is enough.
 - Found because two retired test cabinets (PetFolk / Scottsdale: `Exam Room (removed 2026-10-22)` and `Enrollment Test`) left twelve open alerts behind after their enrollment tests.
 
-## Deployment: generic main, local overrides (October 2026)
+## Deployment: main is generic, one machine's setup is local (October 2026)
 
-Main carried one machine's deployment (a tailnet front, Tailscale Funnel, a console origin on a personal domain, the server's public IP and tailnet names, and unsigned development upgrades switched on). Decided with the owner:
+Main once carried a single machine's deployment. Decided with the owner:
 
 - **Main is generic.** `deploy/compose.yaml` publishes the console (Caddy, 80 and 443) and the agent API (8443) on every interface, takes every machine-specific value from `deploy/.env`, and builds with `ALLOW_UNSIGNED_DEVELOPMENT_UPGRADES=false` unless `.env` says otherwise.
-- **The tailnet setup is local, used when needed.** `deploy/compose.override.yaml` and `deploy/Caddyfile.local` are git-ignored; `deploy/examples/tailnet/` documents them with placeholders.
-- **Console and agent API public for the test period** (cabinets on separate networks must reach the agent API). The spec's Control 3 (console on an internal network or VPN) still applies before production: set `CONSOLE_ALLOW_FROM` or keep the console behind the tailnet.
+- **One machine's setup is local, never in main.** `deploy/compose.override.yaml` and `deploy/Caddyfile.local` are git-ignored; `deploy/examples/tailnet/` documents them with placeholders. The product does not require a tailnet: that example exists only to keep the console off the public internet.
+- **Console and agent API public for the test period** (cabinets on separate networks must reach the agent API). The spec's Control 3 (console on an internal network or VPN) still applies before production: set `CONSOLE_ALLOW_FROM` or keep the console behind a private front.
 - **Open:** confirm the release private key does not live on the server host. With unsigned development upgrades on, that key alone decides what every cabinet runs.
 
 ## Sign-in limits: one person cannot lock everyone at an address out (October 2026)
 
 Control 6 limits sign-in "per account and per address". Behind a proxy that hid the browser's address, every person shared one address, so thirty wrong passwords from anyone refused every sign-in for 15 minutes.
 
-**The real address reaches the server.**
-- Caddy sends the server exactly one address, the one it determined (`header_up X-Forwarded-For {client_ip}`).
-- The tailnet example trusts `X-Forwarded-For` only from the Docker gateway Tailscale connects through. Tailscale Serve and Funnel (HTTP mode) overwrite that header with the address that connected to them, so a browser cannot plant one.
-- Two assumptions follow:
-  - Serve or Funnel in raw TCP mode would make the header spoofable.
-  - Trusting the gateway trusts every process on the host.
+**The real address reaches the server.** Caddy sends the server exactly one address, the one it determined (`header_up X-Forwarded-For {client_ip}`).
 
 **The address limit no longer locks out people it cannot tell apart.**
 - **What is counted:** an IPv4 address, an IPv6 /64 (30 failures in 15 minutes), and an IPv6 /48 (120).
