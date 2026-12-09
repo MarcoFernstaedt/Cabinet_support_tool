@@ -60,7 +60,8 @@ export async function cabinetCorrections(db: Queryable, cabinetId: string): Prom
          FROM enforcement_corrections WHERE cabinet_id = $1 AND at >= DATEADD(hour, -${RECENT_WINDOW_HOURS}, SYSUTCDATETIME())
      )
      SELECT category, COUNT(*) AS n, SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed, MAX(at) AS last_at,
-       MAX(CASE WHEN latest = 1 THEN [found] END) AS found FROM recent GROUP BY category ORDER BY category`, [cabinetId])).rows;
+       (SELECT TOP 1 held.[found] FROM recent AS held WHERE held.category = recent.category AND held.[found] IS NOT NULL ORDER BY held.at DESC) AS found
+       FROM recent GROUP BY category ORDER BY category`, [cabinetId])).rows;
   return rows.map(r => ({ category: r.category, count: Number(r.n), failed: Number(r.failed), lastAt: typeof r.last_at === "string" ? r.last_at : r.last_at.toISOString(), found: r.found ?? null }));
 }
 

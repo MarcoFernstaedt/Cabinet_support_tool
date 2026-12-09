@@ -113,10 +113,14 @@ export const TABLE_OWNERS: Readonly<Record<string, Ownership>> = {
   packages: { owner: "services/packages.ts", also: [] },
   replacement_reapply: { owner: "services/replacement-reapply.ts", also: [] },
   replacement_reapply_steps: { owner: "services/replacement-reapply.ts", also: [] },
+  // The remote-access schema (migrations 0034-0037) is ahead of its server module; nothing writes these yet.
+  remote_sessions: { owner: "services/remote-sessions.ts", also: [] },
   rollout_targets: { owner: "services/rollouts.ts", also: [] },
   rollouts: { owner: "services/rollouts.ts", also: [] },
   runbooks: { owner: "services/runbooks.ts", also: [] },
   security_alerts: { owner: "services/security.ts", also: [], accepted: ["demo/demo.ts"] },
+  session_shell_commands: { owner: "services/remote-sessions.ts", also: [] },
+  session_shell_frames: { owner: "services/remote-sessions.ts", also: [] },
   sessions: { owner: "auth/sessions.ts", also: [] },
   settings: { owner: "services/settings.ts", also: [], accepted: ["demo/demo.ts", "services/usb-sql.ts"] },
   sign_ins: { owner: "auth/sessions.ts", also: [] },
@@ -128,6 +132,7 @@ export const TABLE_OWNERS: Readonly<Record<string, Ownership>> = {
   trend_state: { owner: "services/error-trends.ts", also: [], accepted: ["demo/troubleshooting.ts"] },
   user_devices: { owner: "auth/devices.ts", also: [] },
   user_networks: { owner: "auth/devices.ts", also: [] },
+  user_permissions: { owner: "services/permissions.ts", also: [] },
   user_grants: { owner: "services/grants.ts", also: [] },
   users: { owner: "services/users.ts", also: [], accepted: ["demo/demo.ts"] },
 };
