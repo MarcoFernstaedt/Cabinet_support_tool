@@ -8,7 +8,7 @@ import { appLevels } from "./approved-apps.js";
 import { approvedFor, cabinetScopes } from "./baselines.js";
 import { scannerLevels, syncPortsForSite } from "./device-settings.js";
 import { Refused } from "./errors.js";
-import { sitePolicy } from "./firewall-policy.js";
+import { cabinetPolicy } from "./firewall-policy.js";
 import { siteClockTolerance, siteTimeZone } from "./time.js";
 import { checkStoredUsbPolicy } from "./usb-policy.js";
 import { usbPolicyLevels } from "./usb-store.js";
@@ -50,10 +50,10 @@ export async function settingOrigins(db: Queryable, cabinetId: string): Promise<
   const out: SettingOrigin[] = [];
 
   // The firewall policy has a built-in default at the fleet level: with nothing stored anywhere, the default applies.
-  const fw = await sitePolicy(db, siteId);
+  const fw = await cabinetPolicy(db, cabinetId);
   const fleetFw = (await db.query("SELECT 1 AS x FROM settings WHERE [key] = 'firewall.policy'")).rows.length > 0;
   out.push({ setting: "firewallPolicy", source: fw.source === "fleet" && !fleetFw ? "default" : fw.source,
-    setAt: present({ site: fw.own, client: fw.client, fleet: fleetFw ? fw.fleet : null }), rejected: [], count: null });
+    setAt: present({ site: fw.site, client: fw.client, role: fw.role, fleet: fleetFw ? fw.fleet : null }), rejected: [], count: null });
 
   // The network baseline is set per site only.
   const net = (await db.query<{ b: string | null }>("SELECT network_baseline AS b FROM sites WHERE id = $1", [siteId])).rows[0]?.b ?? null;

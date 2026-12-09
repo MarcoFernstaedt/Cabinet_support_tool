@@ -3,7 +3,7 @@
 import { boundTo } from "../auth/stepup.js";
 import type { FastifyInstance } from "fastify";
 import { consoleBodies } from "../contracts.js";
-import { bulkApply, bulkTargets, cabinetPolicy, fleetPolicy, setClientPolicy, setFleetPolicy, setSitePolicy, sitePolicy, BULK_LIMIT } from "../services/firewall-policy.js";
+import { bulkApply, bulkTargets, cabinetPolicy, fleetPolicy, rolePolicy, setClientPolicy, setFleetPolicy, setRolePolicy, setSitePolicy, sitePolicy, BULK_LIMIT } from "../services/firewall-policy.js";
 import { Refused } from "../services/errors.js";
 import { id } from "./fleet-routes.js";
 import type { ConsoleApiOptions, Guards } from "./server.js";
@@ -50,6 +50,19 @@ export async function firewallRoutes(app: FastifyInstance, o: ConsoleApiOptions 
     const u = await o.guards.role(request, "admin");
     const b = consoleBodies.firewallPolicy.parse(request.body);
     await setFleetPolicy(o.pool, u.userId, b.policy, boundTo(b.stepUpToken, b));
+    return { ok: true };
+  });
+
+  app.get<{ Params: { role: string } }>("/api/admin/firewall-policy/role/:role", async request => {
+    await o.guards.role(request, "tier1");
+    return { policy: await rolePolicy(o.pool, request.params.role) };
+  });
+
+  app.put<{ Params: { role: string } }>("/api/admin/firewall-policy/role/:role", async request => {
+    const u = await o.guards.role(request, "admin");
+    const body = request.body;
+    const b = consoleBodies.firewallPolicy.parse(body);
+    await setRolePolicy(o.pool, u.userId, request.params.role, b.policy, boundTo(b.stepUpToken, body as object));
     return { ok: true };
   });
 
