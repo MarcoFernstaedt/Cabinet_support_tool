@@ -72,7 +72,52 @@ pwsh -File agent/install/tests/run-tests.ps1             # the publisher root, t
 (cd server && npm ci && npm test)                        # needs SQL Server; see server/README.md
 ```
 
-To run the platform on a VPS and demo it with your own laptop and a simulated fleet, see [deploy/README.md](deploy/README.md) and the [demo guide](docs/platform/demo.md). To run the whole platform locally and connect a Windows test cabinet, see [server/README.md "Run it locally"](server/README.md#run-it-locally) and [agent/README.md](agent/README.md).
+To run the platform on a VPS and deploy it with a real fleet, see [deploy/README.md](deploy/README.md) and the [demo guide](docs/platform/demo.md).
+
+## Run it locally
+
+The whole platform runs on one machine: SQL Server in Docker, the server, the console it serves, and optionally the Windows agent. You need Node 22 and Docker; the agent additionally needs .NET 10 and Windows.
+
+```sh
+# 1. SQL Server 2025, listening on localhost:1433
+docker run -d --name cabinet-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' \
+  -p 1433:1433 mcr.microsoft.com/mssql/server:2025-latest
+
+# 2. Create the database, its migrations, and the application's own login
+cd server
+export DATABASE_OWNER_URL='sqlserver://sa:<strong password>@localhost:1433/cabinet?trustServerCertificate=true'   # creation and migrations only
+node ../deploy/database-setup.mjs create
+npm ci && npm run build && npm run admin -- migrate
+APP_DB_PASSWORD=<24 to 128 letters and digits> node ../deploy/database-setup.mjs login
+export DATABASE_URL='sqlserver://cabinet_app_login:<that password>@localhost:1433/cabinet?trustServerCertificate=true'
+
+# 3. The server's own settings
+export DEV_PKI_DIR=$HOME/.cabinet-dev-pki AGENT_API_HOSTNAMES=localhost,<this machine's name or IP>
+export CONSOLE_ORIGIN=http://localhost:8080 CONSOLE_PORT=8080 CONSOLE_SECRET_KEY=$(openssl rand -base64 32)
+
+# 4. Build the console the server serves, then start it
+(cd ../console && npm ci && npm run build)
+npm start        # agent API on :8443, console on http://localhost:8080
+```
+
+Sign in at `http://localhost:8080` and set up an authenticator on the first sign-in. Then, still in `server`:
+
+```sh
+npm run admin -- user add --username you --name "Your Name" --role admin   # prints a temporary password
+npm run admin -- token create --as you --code <six digits>                 # for a cabinet's first enrollment
+npm run admin -- pending
+npm run admin -- approve <requestId> --as you --code <six digits> --client "Client" --site "Site" --cabinet "Cabinet 1" --role standalone
+npm run admin -- cabinets
+npm run admin -- issue <cabinetId> peripheral.status --as you --code <six digits>
+```
+
+To connect a Windows machine as a test cabinet, install the agent from an elevated PowerShell and pass it that token and `$DEV_PKI_DIR/dev-issuing-ca.cert.pem`:
+
+```powershell
+./agent/install/Install-CabinetAgent.ps1 -PlatformServerHost <server> -PlatformServerPort 8443 -PlatformCaFile dev-issuing-ca.cert.pem -BootstrapTokenFile token.txt
+```
+
+`server/README.md` carries the same steps with the reasoning behind each setting, `agent/README.md` the agent's own build and install, and `deploy/README.md` the same platform in containers.
 
 Do not install the agent on a production cabinet from a developer build. Release builds come only from the build pipeline, signed ([upgrade channel](docs/spec/07-upgrade-channel.md)).
 
