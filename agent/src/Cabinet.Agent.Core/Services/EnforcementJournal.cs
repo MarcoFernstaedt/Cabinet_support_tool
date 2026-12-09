@@ -3,7 +3,7 @@ using Cabinet.Agent.Core.Monitoring;
 namespace Cabinet.Agent.Core.Services;
 
 /// <summary>One put-back the broker made, as the network service reads it to report a correction (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)").</summary>
-public readonly record struct EnforcementCorrection(long Seq, string Category, string Revision, DateTimeOffset At, bool Failed = false);
+public readonly record struct EnforcementCorrection(long Seq, string Category, string Revision, DateTimeOffset At, bool Failed = false, string? Found = null);
 
 /// <summary>
 /// The broker's record of the enforcement policy it is holding and the corrections it has made, kept in a file in the broker's own
@@ -25,6 +25,7 @@ public sealed class EnforcementJournal(StateFile<EnforcementJournal.Log> store)
         public DateTimeOffset At { get; set; }
         /// <summary>True when the put-back was refused or did not hold; false (and absent in older files) for a correction that held.</summary>
         public bool Failed { get; set; }
+        public string? Found { get; set; }
     }
 
     public sealed class Log
@@ -69,14 +70,14 @@ public sealed class EnforcementJournal(StateFile<EnforcementJournal.Log> store)
     /// category's latest entry has the same outcome and is less than <see cref="ReportEvery"/> old (or newer, if the clock went back by
     /// less than that). Returns whether it was recorded.
     /// </summary>
-    public bool Append(string category, string revision, DateTimeOffset at, bool failed = false)
+    public bool Append(string category, string revision, DateTimeOffset at, bool failed = false, string? found = null)
     {
         lock (_gate)
         {
             Log log = store.Load();
             Entry? latest = log.Items.Where(i => i.Category == category).MaxBy(i => i.Seq);
             if (latest is not null && latest.Failed == failed && (at - latest.At).Duration() < ReportEvery) return false;
-            log.Items.Add(new Entry { Seq = log.Next++, Category = category, Revision = revision, At = at, Failed = failed });
+            log.Items.Add(new Entry { Seq = log.Next++, Category = category, Revision = revision, At = at, Failed = failed, Found = found });
             if (log.Items.Count > Keep) log.Items.RemoveRange(0, log.Items.Count - Keep);
             store.Save(log);
             return true;
@@ -95,6 +96,6 @@ public sealed class EnforcementJournal(StateFile<EnforcementJournal.Log> store)
     {
         lock (_gate)
             return store.Load().Items.Where(i => i.Seq > afterSeq).OrderBy(i => i.Seq)
-                .Select(i => new EnforcementCorrection(i.Seq, i.Category, i.Revision, i.At, i.Failed)).ToList();
+                .Select(i => new EnforcementCorrection(i.Seq, i.Category, i.Revision, i.At, i.Failed, i.Found)).ToList();
     }
 }

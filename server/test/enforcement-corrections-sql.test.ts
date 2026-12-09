@@ -32,8 +32,12 @@ test("only a put-back that fails raises an alert, and it closes when the standar
   const openAlerts = () => count("SELECT COUNT(*) AS n FROM alerts WHERE cabinet_id = $1 AND issue_type_id = $2 AND state <> 'resolved'", [id.cabinet, ISSUE.enforcementFailed]);
 
   // Corrections that held, however many and with or without an outcome field, are recorded and raise nothing: that is the hold working.
-  for (let i = 0; i < 8; i++) await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy", i % 2 ? { outcome: "corrected" } : {})] });
+  const oldAgentCorrection = correction("firewall.policy");
+  await storeEvents(db.app, id.cabinet, { events: [oldAgentCorrection] });
+  for (let i = 1; i < 8; i++) await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy", i % 2 ? { outcome: "corrected" } : {})] });
   assert.equal(await count("SELECT COUNT(*) AS n FROM enforcement_corrections WHERE cabinet_id = $1 AND outcome = 'corrected'", [id.cabinet]), 8);
+  assert.equal((await db.app.query<{ found: string | null }>("SELECT [found] AS found FROM enforcement_corrections WHERE event_id = $1", [oldAgentCorrection.eventId])).rows[0]?.found, null);
+  assert.equal((await cabinetCorrections(db.app, id.cabinet)).find(c => c.category === "firewall.policy")?.found, null);
   assert.equal(await openAlerts(), 0, "successful put-backs never alert");
 
   // A failure raises a major alert for its category; another failure folds into it.
@@ -43,12 +47,14 @@ test("only a put-back that fails raises an alert, and it closes when the standar
   assert.equal(await count("SELECT COUNT(*) AS n FROM alerts WHERE cabinet_id = $1 AND signature = $2 AND severity = 'major'", [id.cabinet, `enforcement_failed|${id.cabinet}|firewall.policy`]), 1);
 
   // A failure in another category is its own alert; a correction in an unrelated category closes neither.
-  await storeEvents(db.app, id.cabinet, { events: [correction("services.disabled", { outcome: "failed" })] });
-  await storeEvents(db.app, id.cabinet, { events: [correction("usb.suspendOff")] });
+  await storeEvents(db.app, id.cabinet, { events: [correction("services.disabled", { outcome: "failed", found: "service=BioScanSvc;startType=Automatic" })] });
+  await storeEvents(db.app, id.cabinet, { events: [correction("usb.suspendOff", { found: "suspendOff=false" })] });
   assert.equal(await openAlerts(), 2);
 
   // The firewall held again: its alert closes by itself, the other stays open.
-  await storeEvents(db.app, id.cabinet, { events: [correction("firewall.policy", { outcome: "corrected" })] });
+  const firewallHeld = correction("firewall.policy", { outcome: "corrected", found: "domain=on" });
+  firewallHeld.occurredAt = new Date(Date.now() + 1_000).toISOString();
+  await storeEvents(db.app, id.cabinet, { events: [firewallHeld] });
   assert.equal(await openAlerts(), 1);
   assert.equal(await count("SELECT COUNT(*) AS n FROM alerts WHERE cabinet_id = $1 AND signature = $2 AND state = 'resolved'", [id.cabinet, `enforcement_failed|${id.cabinet}|firewall.policy`]), 1);
 
@@ -60,8 +66,11 @@ test("only a put-back that fails raises an alert, and it closes when the standar
   const grouped = Object.fromEntries((await cabinetCorrections(db.app, id.cabinet)).map(g => [g.category, g]));
   assert.equal(grouped["firewall.policy"]?.count, 11);
   assert.equal(grouped["firewall.policy"]?.failed, 2);
+  assert.equal(grouped["firewall.policy"]?.found, "domain=on");
   assert.equal(grouped["services.disabled"]?.failed, 1);
+  assert.equal(grouped["services.disabled"]?.found, "service=BioScanSvc;startType=Automatic");
   assert.equal(grouped["usb.suspendOff"]?.failed, 0);
+  assert.equal(grouped["usb.suspendOff"]?.found, "suspendOff=false");
 
   // A correction that happened before the open failure (an event arriving late) leaves the alert open; a newer one closes it.
   const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString();

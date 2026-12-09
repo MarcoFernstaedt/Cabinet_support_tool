@@ -183,6 +183,7 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
             {
                 ["category"] = c.Category, ["revision"] = c.Revision, ["outcome"] = c.Failed ? "failed" : "corrected",
             };
+            if (c.Found is not null) fields["found"] = c.Found;
             Add(new AgentEvent
             {
                 EventId = EventIds.For($"enforcement|{c.Category}|{c.Revision}|{c.Seq}"),

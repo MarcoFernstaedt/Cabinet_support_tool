@@ -71,6 +71,8 @@ public sealed class BrokerService : ServiceBase
         var enforcementPolicy = new EnforcementPolicyFile(Path.Combine(AgentPaths.State, "monitor-settings.json"), AgentPaths.EnforcementHeld, cabinetId, _log.Write, EnforcementPolicyTrust.Compiled);
         serviceWatcher.Policy = () => enforcementPolicy.Current;
         var enforcementJournal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(AgentPaths.EnforcementJournal));
+        serviceWatcher.Corrections = enforcementJournal;
+        serviceWatcher.EnforcementRevision = () => enforcementPolicy.Current.Revision;
         var enforcementWatcher = new EnforcementWatcher(servicePlatform, firewall, new WindowsUsbSuspend(), () => enforcementPolicy.Current, enforcementJournal,
             () => AgentConfigLoader.Load(AgentPaths.Config).ReadOnlyMode, clock, _log.Write);
         // Time zone and clock (module 21): time.status, time.setZone, time.sync.

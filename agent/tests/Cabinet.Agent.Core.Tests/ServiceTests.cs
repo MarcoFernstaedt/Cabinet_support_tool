@@ -165,7 +165,10 @@ public class ServiceWatcherTests
     [Fact]
     public void A_watched_service_that_stops_is_started_again_and_counted()
     {
+        var corrections = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(null));
         var w = Watcher();
+        w.Corrections = corrections;
+        w.EnforcementRevision = () => "rev";
         SetList(["BioScanSvc"]);
         w.Tick();
         Assert.Equal(WatchState.Running, Of(w, "BioScanSvc").State);
@@ -174,6 +177,8 @@ public class ServiceWatcherTests
         w.Tick();
         var s = Of(w, "BioScanSvc");
         Assert.Equal((WatchState.Restarted, 1L, ServiceState.Running), (s.State, s.RestartsToday, _fake.Services["BioScanSvc"].State));
+        EnforcementCorrection correction = Assert.Single(corrections.Since(0));
+        Assert.Equal(("services.watched", "rev", "service=BioScanSvc;state=stopped"), (correction.Category, correction.Revision, correction.Found));
         _clock.Advance(TimeSpan.FromMinutes(11));
         w.Tick();
         Assert.Equal(WatchState.Running, Of(w, "BioScanSvc").State);

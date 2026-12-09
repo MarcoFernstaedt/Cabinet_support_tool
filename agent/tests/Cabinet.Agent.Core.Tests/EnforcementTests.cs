@@ -380,6 +380,7 @@ public class EnforcementTests
         EnforcementCorrection one = Assert.Single(journal.Since(-1));
         Assert.Equal("services.disabled", one.Category);
         Assert.Equal(Rev, one.Revision);
+        Assert.Equal("service=BioScanSvc;startType=Automatic", one.Found);
         Assert.Equal(Rev, journal.HeldRevision);
 
         // No drift now: a second tick changes nothing and records no new correction.
@@ -412,7 +413,9 @@ public class EnforcementTests
 
         watcher.Tick();
         Assert.All(firewall.Profiles.Values, p => Assert.False(p.Enabled));
-        Assert.Equal("firewall.policy", Assert.Single(journal.Since(-1)).Category);
+        EnforcementCorrection correction = Assert.Single(journal.Since(-1));
+        Assert.Equal("firewall.policy", correction.Category);
+        Assert.Equal("domain=on,private=on,public=on", correction.Found);
 
         watcher.Tick(); // no drift: no second correction
         Assert.Single(journal.Since(-1));
@@ -428,7 +431,9 @@ public class EnforcementTests
 
         watcher.Tick();
         Assert.Equal([true], usb.Sets);
-        Assert.Equal("usb.suspendOff", Assert.Single(journal.Since(-1)).Category);
+        EnforcementCorrection correction = Assert.Single(journal.Since(-1));
+        Assert.Equal("usb.suspendOff", correction.Category);
+        Assert.Equal("suspendOff=false", correction.Found);
 
         watcher.Tick();                                 // already off: nothing more
         Assert.Single(usb.Sets);
@@ -504,6 +509,19 @@ public class EnforcementTests
     }
 
     [Fact]
+    public void The_journal_found_value_survives_save_and_reload_and_older_entries_have_none()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("enforcement.json");
+        var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(path));
+        journal.Append("firewall.policy", Rev, Fixtures.Start, found: "domain=on");
+        journal.Append("usb.suspendOff", Rev, Fixtures.Start);
+
+        var reloaded = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(path));
+        Assert.Equal(["domain=on", null], reloaded.Since(0).Select(c => c.Found));
+    }
+
+    [Fact]
     public void Something_fighting_the_policy_is_put_back_every_check_but_reported_once_an_hour_per_category()
     {
         var firewall = new FakeFirewall(); // every profile starts enabled; the policy wants them off
@@ -527,6 +545,7 @@ public class EnforcementTests
         foreach (var k in firewall.Profiles.Keys.ToList()) firewall.Profiles[k] = firewall.Profiles[k] with { Enabled = true };
         watcher.Tick();
         Assert.Equal(2, journal.Since(-1).Count);
+        Assert.All(journal.Since(-1), c => Assert.Equal("domain=on,private=on,public=on", c.Found));
     }
 
     [Fact]
@@ -748,7 +767,7 @@ public class EnforcementTests
     {
         using var dir = new TempDir();
         var journal = new EnforcementJournal(new StateFile<EnforcementJournal.Log>(dir.File("enforcement.json")));
-        journal.Append("services.disabled", Rev, Fixtures.Start);
+        journal.Append("services.disabled", Rev, Fixtures.Start, found: "service=BioScanSvc;startType=Automatic");
         journal.Append("firewall.policy", Rev, Fixtures.Start);
 
         var queue = new EventQueue(dir.File("events.jsonl"));
@@ -762,6 +781,7 @@ public class EnforcementTests
         Assert.Equal("services.disabled", first.Detail.Fields!["category"]);
         Assert.Equal(Rev, first.Detail.Fields!["revision"]);
         Assert.Equal("corrected", first.Detail.Fields!["outcome"]);
+        Assert.Equal("service=BioScanSvc;startType=Automatic", first.Detail.Fields!["found"]);
         Assert.Equal(SeverityHint.Minor, first.SeverityHint);
 
         // Looking again with nothing new reports nothing (the sequence high-water mark was saved).
