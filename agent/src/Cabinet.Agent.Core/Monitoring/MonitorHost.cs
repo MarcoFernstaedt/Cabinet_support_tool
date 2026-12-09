@@ -154,18 +154,13 @@ public sealed class MonitorHost(MonitorSources sources, MonitorSettings settings
         return Task.WhenAll(loops);
     }
 
-    private IReadOnlyList<string>? _watchSent;
-
     /// <summary>
     /// Hands the broker the watch list when it changed (and every look while the broker has not confirmed it), then turns
     /// what the broker reports into service events.
     /// </summary>
     public async Task WatchedServicesOnceAsync(Services.ServiceWatchReporter reporter, CancellationToken token)
     {
-        IReadOnlyList<string> wanted = settings.WatchedServices;
-        bool send = _watchSent is null || !_watchSent.SequenceEqual(wanted, StringComparer.OrdinalIgnoreCase);
-        var statuses = await sources.Watch!(send ? wanted : null, token).ConfigureAwait(false);
-        if (send) _watchSent = wanted;
+        var statuses = await sources.Watch!(null, token).ConfigureAwait(false);
         foreach (var e in reporter.Observe(statuses))
         {
             log($"Watched service {e.Detail!.Fields!["service"]}: {e.Detail.Fields["change"]}.");

@@ -206,6 +206,72 @@ public class EnforcementTests
         Assert.Equal(Rev, new EnforcementPolicyFile(answer, store, Fixtures.Cabinet, _ => { }, signer.Trust).Current.Revision);
     }
 
+    [Fact]
+    public void The_held_watched_list_survives_save_and_reload()
+    {
+        using var dir = new TempDir();
+        using var signer = new EnforcementSigner();
+        string answer = Path.Combine(dir.Path, "monitor-settings.json");
+        string store = dir.File("held.json");
+        byte[] doc = Document(Fixtures.Cabinet, "satellite", false, Rev, [Watched("BioScanSvc")]);
+        new MonitorSettings(answer).Apply(new HeartbeatResponse { ServerTime = Fixtures.Start, Scanner = new HeartbeatScanner { HardwareIds = null }, Enforcement = signer.Signed(doc) });
+        Assert.Equal(["BioScanSvc"], new EnforcementPolicyFile(answer, store, Fixtures.Cabinet, _ => { }, signer.Trust).Current.KeepRunning);
+
+        File.Delete(answer);
+        Assert.Equal(["BioScanSvc"], new EnforcementPolicyFile(answer, store, Fixtures.Cabinet, _ => { }, signer.Trust).Current.KeepRunning);
+    }
+
+    [Fact]
+    public void The_service_watcher_uses_the_signed_list_and_ignores_the_unsigned_list()
+    {
+        using var signer = new EnforcementSigner();
+        using (var dir = new TempDir())
+        {
+            string answer = Path.Combine(dir.Path, "monitor-settings.json");
+            byte[] doc = Document(Fixtures.Cabinet, "satellite", false, Rev, [Watched("BioScanSvc")]);
+            new MonitorSettings(answer).Apply(new HeartbeatResponse
+            {
+                ServerTime = Fixtures.Start,
+                Scanner = new HeartbeatScanner { HardwareIds = null },
+                WatchedServices = new HeartbeatWatchedServices { Names = ["NoSuchSvc"] },
+                Enforcement = signer.Signed(doc),
+            });
+            var policy = new EnforcementPolicyFile(answer, dir.File("held.json"), Fixtures.Cabinet, _ => { }, signer.Trust);
+            var services = new FakeServices();
+            services.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
+            var watcher = new ServiceWatcher(services, new StateFile<ServiceWatcher.Saved>(null), new ManualClock(Fixtures.Start), _ => { })
+            {
+                Approved = () => ApprovedLists.Scanner(),
+                Policy = () => policy.Current,
+            };
+            watcher.Tick();
+            Assert.Equal(["start BioScanSvc"], services.Calls);
+            Assert.Equal(["BioScanSvc"], watcher.Status().Select(s => s.Name));
+        }
+
+        using (var dir = new TempDir())
+        {
+            string answer = Path.Combine(dir.Path, "monitor-settings.json");
+            new MonitorSettings(answer).Apply(new HeartbeatResponse
+            {
+                ServerTime = Fixtures.Start,
+                Scanner = new HeartbeatScanner { HardwareIds = null },
+                WatchedServices = new HeartbeatWatchedServices { Names = ["BioScanSvc"] },
+            });
+            var policy = new EnforcementPolicyFile(answer, dir.File("held.json"), Fixtures.Cabinet, _ => { }, signer.Trust);
+            var services = new FakeServices();
+            services.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
+            var watcher = new ServiceWatcher(services, new StateFile<ServiceWatcher.Saved>(null), new ManualClock(Fixtures.Start), _ => { })
+            {
+                Approved = () => ApprovedLists.Scanner(),
+                Policy = () => policy.Current,
+            };
+            watcher.Tick();
+            Assert.Empty(services.Calls);
+            Assert.Empty(watcher.Status());
+        }
+    }
+
     // ---- Resolving a verified document to what the broker holds ------------------------------------------------------
 
     private static EnforcementItem Item(string category, EnforcementMode mode, object desired) =>
@@ -231,12 +297,13 @@ public class EnforcementTests
     }
 
     [Fact]
-    public void Services_watched_is_never_held_here_it_is_the_service_watchers_job()
+    public void Services_watched_is_held_for_the_service_watcher()
     {
         // services.watched is always kept running by the service watcher, not this engine, so a Hold item for it holds nothing here.
         HeldPolicy held = EnforcementPolicyFile.Resolve(Policy(false, [Item("services.watched", EnforcementMode.Hold, new[] { "RunMe" })]));
         Assert.Equal(Rev, held.Revision);        // the policy is held
         Assert.Empty(held.KeepDisabled);         // but services.watched puts nothing in the broker's hold
+        Assert.Equal(["RunMe"], held.KeepRunning);
         Assert.Null(held.Firewall);
         Assert.Null(held.UsbSuspendOff);
     }
@@ -253,6 +320,30 @@ public class EnforcementTests
             Item("services.disabled", EnforcementMode.Hold, new[] { "SharedSvc", "DisableMe" }),
         ], conflicts: ["SharedSvc"]));
         Assert.Equal(["DisableMe"], conflicted.KeepDisabled);
+    }
+
+    [Fact]
+    public void A_name_in_both_service_lists_is_held_neither_way()
+    {
+        HeldPolicy held = EnforcementPolicyFile.Resolve(Policy(false,
+        [
+            Item("services.disabled", EnforcementMode.Hold, new[] { "SharedSvc", "DisableMe" }),
+            Item("services.watched", EnforcementMode.Hold, new[] { "SharedSvc", "DeclaredConflictSvc", "RunMe" }),
+        ], conflicts: ["DeclaredConflictSvc"]));
+        Assert.Equal(["DisableMe"], held.KeepDisabled);
+        Assert.Equal(["RunMe"], held.KeepRunning);
+    }
+
+    [Fact]
+    public void A_sync_cabinet_holds_watched_services_but_not_disabled_services()
+    {
+        HeldPolicy held = EnforcementPolicyFile.Resolve(Policy(true,
+        [
+            Item("services.disabled", EnforcementMode.Hold, new[] { "SqlSvc" }),
+            Item("services.watched", EnforcementMode.Hold, new[] { "BioScanSvc" }),
+        ]));
+        Assert.Empty(held.KeepDisabled);
+        Assert.Equal(["BioScanSvc"], held.KeepRunning);
     }
 
     [Fact]

@@ -47,19 +47,17 @@ public sealed class ServiceWatcher(IServicePlatform platform, StateFile<ServiceW
     /// <summary>The approved list in force, read again at every check; left unset, nothing is approved and nothing is started.</summary>
     public Func<ApprovedApps> Approved { get; set; } = static () => ApprovedApps.None;
 
+    public Func<HeldPolicy> Policy { get; set; } = static () => HeldPolicy.None;
+
     /// <summary>Replaces the list (from the console, through the network service). Names are checked again here.</summary>
-    public void SetList(IReadOnlyList<string> names)
+    private void SetList(Saved s)
     {
-        lock (_gate)
-        {
-            var s = store.Load();
-            var clean = names.Where(ServiceRules.IsValidName).Distinct(StringComparer.OrdinalIgnoreCase).Take(16).ToList();
-            if (clean.SequenceEqual(s.Names, StringComparer.OrdinalIgnoreCase)) return;
-            s.Names = clean;
-            foreach (string gone in s.Records.Keys.Where(k => !clean.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList()) s.Records.Remove(gone);
-            store.Save(s);
-            log($"Watching {clean.Count} services: {string.Join(", ", clean)}.");
-        }
+        var clean = Policy().KeepRunning.Where(ServiceRules.IsValidName).Distinct(StringComparer.OrdinalIgnoreCase).Take(16).ToList();
+        if (clean.SequenceEqual(s.Names, StringComparer.OrdinalIgnoreCase)) return;
+        s.Names = clean;
+        foreach (string gone in s.Records.Keys.Where(k => !clean.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList()) s.Records.Remove(gone);
+        store.Save(s);
+        log($"Watching {clean.Count} services: {string.Join(", ", clean)}.");
     }
 
     public IReadOnlyList<WatchedServiceStatus> Status()
@@ -67,6 +65,7 @@ public sealed class ServiceWatcher(IServicePlatform platform, StateFile<ServiceW
         lock (_gate)
         {
             var s = store.Load();
+            SetList(s);
             return s.Names.Select(n => s.Records.TryGetValue(n, out var r) ? View(n, r) : View(n, new Record())).ToList();
         }
     }
@@ -77,6 +76,7 @@ public sealed class ServiceWatcher(IServicePlatform platform, StateFile<ServiceW
         lock (_gate)
         {
             var s = store.Load();
+            SetList(s);
             DateTimeOffset now = clock.GetUtcNow();
             foreach (string name in s.Names)
             {

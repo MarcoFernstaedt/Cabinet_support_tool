@@ -64,10 +64,26 @@ var serviceWatcher = new Cabinet.Agent.Core.Services.ServiceWatcher(services, ne
 // every request, exactly as the broker does: the list decides which services may be started, stopped or restarted.
 // TEST_APPROVED_LIST_KEYS names a list-signing trust file (approved-list-keys.json) made for the run. Without it this double
 // checks no signatures, whatever key the repository holds, so the tests that drive it with plain lists keep working.
+string listTrust = Environment.GetEnvironmentVariable("TEST_APPROVED_LIST_KEYS") is { Length: > 0 } listKeys
+    ? File.ReadAllText(listKeys) : """{"version":1,"keys":[]}""";
 var approved = new Cabinet.Agent.Core.Services.ApprovedAppsFile(Path.Combine(state, "monitor-settings.json"), Log,
-    Cabinet.Agent.Core.Services.ApprovedListTrust.Parse(Environment.GetEnvironmentVariable("TEST_APPROVED_LIST_KEYS") is { Length: > 0 } listKeys
-        ? File.ReadAllText(listKeys) : """{"version":1,"keys":[]}"""));
+    Cabinet.Agent.Core.Services.ApprovedListTrust.Parse(listTrust));
 serviceWatcher.Approved = () => approved.Current;
+using var enforcementTrust = Cabinet.Agent.Core.Services.EnforcementPolicyTrust.Parse(listTrust);
+Guid? enforcementCabinet = null;
+Cabinet.Agent.Core.Services.EnforcementPolicyFile? enforcementPolicy = null;
+serviceWatcher.Policy = () =>
+{
+    Guid cabinetId = new IdentityStore(state).LoadIdentity()?.CabinetId ?? config.CabinetId ?? Guid.Empty;
+    if (cabinetId == Guid.Empty) return Cabinet.Agent.Core.Services.HeldPolicy.None;
+    if (enforcementPolicy is null || enforcementCabinet != cabinetId)
+    {
+        enforcementCabinet = cabinetId;
+        enforcementPolicy = new Cabinet.Agent.Core.Services.EnforcementPolicyFile(Path.Combine(state, "monitor-settings.json"),
+            Path.Combine(state, "broker", "enforcement-held.json"), cabinetId, Log, enforcementTrust);
+    }
+    return enforcementPolicy.Current;
+};
 var serviceControl = new Cabinet.Agent.Core.Services.ServiceControl(services, Log) { Watcher = serviceWatcher, Approved = () => approved.Current };
 // Time zone and clock: the broker's real time logic over a simulated tzutil and w32tm.
 var simulatedTime = new SimulatedTime(Log);
@@ -136,7 +152,7 @@ var monitors = new MonitorHost(new MonitorSources
     Config = _ => Task.FromResult(Read<ConfigSnapshotOutput>("config.json") is { } snap
         ? snap with { TakenAt = DateTimeOffset.UtcNow, Categories = snap.Categories.Select(c => Cabinet.Agent.Core.Configuration.ConfigBuilders.Make(c.Category, c.Items)).ToList() }
         : new ConfigSnapshotOutput { TakenAt = DateTimeOffset.UtcNow, Categories = [] }),
-    Watch = (names, _) => { if (names is not null) serviceWatcher.SetList(names); return Task.FromResult(serviceWatcher.Status()); },
+    Watch = (_, _) => Task.FromResult(serviceWatcher.Status()),
     Logs = _ => Task.FromResult<IReadOnlyList<string>>(["System", "Application"]),
     Query = (p, _) => Task.FromResult(new EventlogQueryOutput
     {
