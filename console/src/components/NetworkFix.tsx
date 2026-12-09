@@ -1,7 +1,3 @@
-// Network fixes the diagnosis offers (docs/spec/16-network-troubleshooting.md): renew DHCP, set the DNS servers, set a fixed
-// address and gateway, apply the firewall policy. A fix for one cabinet is confirmed the way the operation says (a click for the
-// firewall; an authenticator code bound to the exact change for the network), and says what happened. Many cabinets at once go
-// through a fleet operation with the password. The server and the agent check the role and the confirmation again.
 import { useState, type ReactNode } from "react";
 import { useWrite } from "../lib/commands";
 import { api, describeError } from "../lib/api";
@@ -15,7 +11,6 @@ export const LAYERS: [Layer, string][] = [["link", "Link"], ["address", "Address
 export type LayerState = "ok" | "warning" | "problem" | "unknown";
 
 export type FixAction =
-  | { kind: "apply_policy"; cabinetId: string; cabinetName: string }
   | { kind: "open"; section: string; cabinetId: string; label: string }
   | { kind: "set_dns"; cabinetId: string; cabinetName: string; interfaceIndex: number; servers: string[]; label: string }
   | { kind: "renew_lease"; cabinetId: string; cabinetName: string; interfaceIndex: number; label: string }
@@ -26,7 +21,6 @@ type Doable = Exclude<FixAction, { kind: "open" }>;
 /** The operation and parameters a fix sends: the operation's own, as the server's job takes them from the diagnosis. */
 export function fixCommand(a: Doable): { operation: string; params: Record<string, unknown>; label: string } {
   switch (a.kind) {
-    case "apply_policy": return { operation: "firewall.applyPolicy", params: {}, label: `Apply the policy on ${a.cabinetName}` };
     case "set_dns": return { operation: "network.setDns", params: { interfaceIndex: a.interfaceIndex, mode: "static", servers: a.servers }, label: a.label };
     case "renew_lease": return { operation: "network.renewLease", params: { interfaceIndex: a.interfaceIndex }, label: a.label };
     case "use_dhcp": return { operation: "network.setIp", params: { interfaceIndex: a.interfaceIndex, mode: "dhcp" }, label: a.label };
@@ -34,7 +28,7 @@ export function fixCommand(a: Doable): { operation: string; params: Record<strin
   }
 }
 export const JOB_LABEL: Record<string, string> = {
-  "firewall.applyPolicy": "Apply the firewall policy", "network.setDns": "Set the DNS servers", "network.setIp": "Fix the address settings", "network.renewLease": "Renew the DHCP lease",
+  "network.setDns": "Set the DNS servers", "network.setIp": "Fix the address settings", "network.renewLease": "Renew the DHCP lease",
   "time.setZone": "Set each cabinet to its site's time zone", "time.sync": "Sync clocks",
 };
 

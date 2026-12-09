@@ -3,7 +3,7 @@
 // which cabinet: a click for quick, self-healing changes, or an authenticator code bound to the exact parameters.
 // The server and the agent check all of it again; nothing here is the protection.
 import { useEffect, useState, type ReactNode } from "react";
-import type { NetworkFlushDnsOutput, UpdatesUninstallOutput, DriverUninstallOutput, FirewallApplyPolicyOutput, FirewallProfileState, FirewallRestoreOutput, FirewallRule, FirewallSetProfileOutput, FirewallSetRuleOutput,
+import type { NetworkFlushDnsOutput, UpdatesUninstallOutput, DriverUninstallOutput, FirewallProfileState, FirewallRestoreOutput, FirewallRule, FirewallSetProfileOutput, FirewallSetRuleOutput,
   FirewallStateOutput, NetworkConfigOutput, NetworkRenewLeaseOutput, NetworkSetDnsOutput, NetworkSetIpOutput, ReportedFirewallRule } from "@mashura/cabinet-contracts/types";
 import { useWrite, type CommandResult } from "../../lib/commands";
 import { useSession } from "../../lib/session";
@@ -218,16 +218,11 @@ export function ProfileControl({ cabinet, profile, write: w }: { cabinet: Cabine
 
 // ---- Firewall policy (the site's, else the client's, else the fleet default) ----------------------------------------------------------------
 
-interface CabinetPolicy { policy: Record<Profile, "on" | "off">; source: "site" | "client" | "fleet"; reported: Record<Profile, boolean> | null; differs: boolean | null; readOnly: boolean | null }
+interface CabinetPolicy { policy: Record<Profile, "on" | "off">; source: "site" | "client" | "role" | "fleet"; reported: Record<Profile, boolean> | null; differs: boolean | null; readOnly: boolean | null }
 
-/**
- * The firewall policy that applies to this cabinet (its site's, else its client's, else the fleet default), what the cabinet last reported, and Apply policy (a click, Tier 1 and
- * up). The server fills the profiles in from the policy; the console sends none.
- */
-export function FirewallPolicyPanel({ cabinet, version, onChanged }: { cabinet: CabinetDetail; version: number; onChanged: () => void }) {
+export function FirewallPolicyPanel({ cabinet, version }: { cabinet: CabinetDetail; version: number }) {
   const { data, reload } = useLoad<CabinetPolicy>(`/api/cabinets/${cabinet.id}/firewall-policy`);
   useEffect(() => { if (version > 0) reload(); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allowed = useCanWrite(cabinet, "firewall.applyPolicy");
   // The cabinet reports its profiles with each heartbeat: look again every 15 seconds until it has, and after a change.
   const waiting = data?.differs === null;
   useEffect(() => {
@@ -235,21 +230,14 @@ export function FirewallPolicyPanel({ cabinet, version, onChanged }: { cabinet: 
     const t = setInterval(reload, 15_000);
     return () => clearInterval(t);
   }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
-  const w = useConfirmedWrite<FirewallApplyPolicyOutput>(cabinet, "firewall.applyPolicy", r => { if (r.status === "succeeded") { onChanged(); reload(); } });
   if (!data) return null;
   const profiles: Profile[] = ["domain", "private", "public"];
   const wanted = profiles.map(p => `${PROFILE_NAME[p]} ${data.policy[p]}`).join(", ");
   return (
     <section className="panel" aria-labelledby="fw-policy">
       <h3 id="fw-policy">Firewall policy {data.differs === true ? <Badge tone="warn">Differs</Badge> : data.differs === false ? <Badge tone="ok">Matches</Badge> : <Badge tone="off">Not reported yet</Badge>}</h3>
-      <p>{data.source === "site" ? `${cabinet.site.name}'s policy` : data.source === "client" ? `${cabinet.client.name}'s policy` : "The fleet default policy"}: <strong>{wanted}</strong>.</p>
+      <p>{data.source === "site" ? `${cabinet.site.name}'s policy` : data.source === "client" ? `${cabinet.client.name}'s policy` : data.source === "role" ? `The policy for a ${cabinet.role} cabinet` : "The fleet default policy"}: <strong>{wanted}</strong>.</p>
       {data.reported && <p className="muted small">The cabinet last reported: {profiles.map(p => `${PROFILE_NAME[p]} ${data.reported![p] ? "on" : "off"}`).join(", ")}.</p>}
-      {allowed && data.differs !== false && <button className="btn primary" disabled={w.run.state === "running"} onClick={() => w.ask({}, <>
-        <p>Set the firewall profiles as the policy says: <strong>{wanted}</strong>.</p>
-        <p className="muted small">Profiles turned off by the policy stay off with no timer. A snapshot is taken first. {SAFETY_NET_NOTE}</p>
-      </>)}>Apply policy</button>}
-      <WriteOutcome run={w.run} done={o => <>{o.changed.length === 0 ? "The cabinet already matched the policy." : `Changed: ${o.changed.map(p => PROFILE_NAME[p]).join(", ")}.`}{deadlineNote(o.safetyNetDeadline)}</>} />
-      {w.dialog}
     </section>
   );
 }

@@ -126,6 +126,7 @@ function GroupCard({ g, onFixed: fixedWhat, sameFixAbove }: { g: Group; onFixed:
   const onFixed = (what: string) => fixedWhat(what, { key: g.key.split("|")[0]!, title: g.title, cabinetId: g.targets[0]?.cabinetId ?? "" });
   const many = g.targets.length > 1;
   const first = g.targets[0]?.cabinetId;
+  const operation = g.operation && JOB_LABEL[g.operation] ? g.operation : null;
   return (
     <article className={`group-card ${g.severity}`} data-tour={`group-${g.key.split("|")[0]}`} aria-label={g.title}>
       <div className="finding-head">
@@ -135,14 +136,14 @@ function GroupCard({ g, onFixed: fixedWhat, sameFixAbove }: { g: Group; onFixed:
       </div>
       <ul className="chips" aria-label="Affected cabinets">{g.affected.map(n => <li key={n} className="chip">{n}</li>)}</ul>
       {g.fix && <p className="fix"><span className="muted">Fix:</span> {g.fix}</p>}
-      {sameFixAbove ? <p className="muted small">The fix above covers this too.</p> : g.operation && g.targets.length > 0 ? (
+      {sameFixAbove ? <p className="muted small">The fix above covers this too.</p> : operation && g.targets.length > 0 ? (
         <div className="row gap wrap">
-          {many && <FixAll operation={g.operation} cabinetIds={g.targets.map(t => t.cabinetId)}>{JOB_LABEL[g.operation] ?? g.operation} on all {g.targets.length}</FixAll>}
+          {many && <FixAll operation={operation} cabinetIds={g.targets.map(t => t.cabinetId)}>{JOB_LABEL[operation]} on all {g.targets.length}</FixAll>}
           {!many && g.targets[0] && <FixButton action={g.targets[0].action} onDone={onFixed}>{g.targets[0].label}</FixButton>}
         </div>
       ) : <p className="muted small">No change can be made from here: someone at the site needs to look.</p>}
       {first && <KnownFixes symptom={{ kind: "finding", key: g.key.split("|")[0]! }} cabinetId={first} />}
-      {many && <details><summary>Fix one at a time</summary>
+      {many && operation && <details><summary>Fix one at a time</summary>
         <ul className="plain">{g.targets.map(t => <li key={t.cabinetId} className="row gap wrap"><strong>{t.cabinetName}</strong> <span className="muted small">{t.label}</span>
           <FixButton action={t.action} onDone={onFixed}>Fix</FixButton></li>)}</ul>
       </details>}

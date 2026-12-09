@@ -22,9 +22,9 @@ const CHECKS: { id: string; label: string; operation: string; params: Record<str
   { id: "net", label: "Network settings", operation: "network.config", params: {} }, { id: "listeners", label: "Ports listening", operation: "network.listeners", params: {} },
   { id: "gateway", label: "Ping the gateway", operation: "network.test", params: { target: "gateway", method: "ping", count: 4 } },
 ];
-type FixKind = "time.sync" | "network.flushDns" | "firewall.applyPolicy" | "service.control" | "service.setStartType" | "power.set";
+type FixKind = "time.sync" | "network.flushDns" | "service.control" | "service.setStartType" | "power.set";
 const FIXES: { id: FixKind; label: string }[] = [
-  { id: "time.sync", label: "Sync the clock" }, { id: "network.flushDns", label: "Flush the DNS cache" }, { id: "firewall.applyPolicy", label: "Apply the client firewall policy" },
+  { id: "time.sync", label: "Sync the clock" }, { id: "network.flushDns", label: "Flush the DNS cache" },
   // service.control and service.setStartType are not offered: the server asks for a code for them (approved programs only), and a
   // runbook fix is one click.
   { id: "power.set", label: "Change a power setting" },

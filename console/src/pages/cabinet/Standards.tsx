@@ -64,7 +64,7 @@ export function Standards({ cabinet, onChanged }: { cabinet: CabinetDetail; onCh
       <p>Windows Firewall profiles on this cabinet are meant to be: <strong>{describePolicy(fw.data.policy)}</strong> ({SOURCE[fw.data.source]!.toLowerCase()}).</p>
       {fw.data.reported && <p>It reports: <strong>{profiles(fw.data.reported)}</strong>.</p>}
       {levelsText(origin("firewallPolicy"))}
-      <p className="muted small">Editing the policy changes no cabinet; apply it from the Firewall tab or from a diagnosis. Requires an authenticator code.</p>
+      <p className="muted small">Saving the policy changes what this cabinet is held to. The cabinet follows it once the new revision is signed. Requires an authenticator code.</p>
       <SiteFirewallPolicy siteId={cabinet.site.id} name={cabinet.site.name} editable={atLeast(me, "admin")} />
       <p><Link to={`/cabinets/${cabinet.id}/firewall`}>Open this cabinet's firewall</Link></p></>,
   });
@@ -194,7 +194,7 @@ export function Standards({ cabinet, onChanged }: { cabinet: CabinetDetail; onCh
         {" "}<button className="btn small" onClick={reloadAll}>Try again</button></p>}
       <StandardDialog line={current} onClose={() => { setOpen(null); reloadAll(); }} />
     </section>
-    <Enforcement cabinetId={cabinet.id} onChanged={onChanged} />
+    <Enforcement cabinetId={cabinet.id} readOnly={cabinet.readOnly} onChanged={onChanged} />
     </>
   );
 }

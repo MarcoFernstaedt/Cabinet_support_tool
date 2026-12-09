@@ -42,12 +42,6 @@ const SOURCE: Record<string, string> = { cabinet: "this cabinet's own list", sit
 interface DisabledLevels { cabinet: string[] | null; site: string[] | null; client: string[] | null; fleet: string[] | null; effective: string[]; source: string; syncCabinet: boolean; conflicts: string[] }
 const DIS_SOURCE: Record<string, string> = { cabinet: "this cabinet's own list", site: "the site's list", client: "the client's list", fleet: "the fleet default", none: "no list anywhere" };
 
-/**
- * The services the cabinet is held to keep disabled, where the list comes from, and whether each one is compliant (its start type is
- * Disabled) or has drifted. It is applied by hand from the service list below: Stop a drifted service and set its start type to Disabled.
- * A kept-disabled list is never applied on a sync cabinet, and a service that is also watched (kept running) is a contradiction, shown and
- * never applied.
- */
 function DisabledPanel({ cabinet, levels, services, onChanged }: { cabinet: CabinetDetail; levels: DisabledLevels | null; services: Service[]; onChanged: () => void }) {
   if (!levels || levels.effective.length === 0) return null;
   const startTypeOf = (name: string) => services.find(s => s.name.toLowerCase() === name.toLowerCase())?.startType;
@@ -56,8 +50,8 @@ function DisabledPanel({ cabinet, levels, services, onChanged }: { cabinet: Cabi
     <section className="panel" aria-labelledby="disabled-heading">
       <h2 id="disabled-heading">Services kept disabled</h2>
       <p className="muted small">These must stay disabled so they never run on this cabinet. This cabinet uses {DIS_SOURCE[levels.source] ?? levels.source}.
-        {" "}Apply from the list below: stop a service that is still running, then set its start type to Disabled.</p>
-      {levels.syncCabinet && <p className="notice warn">This is a sync cabinet: a kept-disabled list is never applied here, so it is shown for reference only.</p>}
+        {" "}After the revision is signed, the agent stops a listed service that is running and keeps its start type Disabled.</p>
+      {levels.syncCabinet && <p className="notice warn">This is a sync cabinet: a kept-disabled list is not enforced here, so it is shown for reference only.</p>}
       <table className="table">
         <caption className="sr-only">Services kept disabled on {cabinet.name}</caption>
         <thead><tr><th scope="col">Service</th><th scope="col">Start type</th><th scope="col">Holds to the policy</th></tr></thead>
@@ -358,12 +352,12 @@ export function DisabledListEditor({ endpoint, own, inherited, what, editable, o
           <div className="row gap wrap"><button className="btn" disabled={!valid}>Save</button>
             {own !== null && <button type="button" className="btn ghost" onClick={() => { setProblem(null); setSaved(false); setPending(null); }}>Use the level above</button>}
             {!valid && <span className="error">Up to 16 different service names, letters, digits and _ . $ - only.</span>}
-            {saved && <span className="ok" role="status">Saved. It is shown against each cabinet's live state; apply it from the cabinet's Services tab.</span>}</div>
+            {saved && <span className="ok" role="status">Saved. Sign the new revision for each cabinet to follow it.</span>}</div>
           {problem && <p className="error" role="alert">{problem}</p>}
         </form>)}
       <ConfirmDialog open={pending !== undefined} onClose={() => setPending(undefined)}
         description={<p>{pending === null ? <>Remove {what}'s own kept-disabled list, so the level above applies.</> : pending && pending.length > 0
-          ? <>Keep <code>{pending.join(", ")}</code> disabled on {what}. This is shown against each cabinet; it is applied by hand and never on a sync cabinet.</> : <>Keep no services disabled on {what}.</>}</p>}
+          ? <>Keep <code>{pending.join(", ")}</code> disabled on {what}. Saving changes what each cabinet is held to once its new revision is signed; sync cabinets do not enforce this list.</> : <>Keep no services disabled on {what}.</>}</p>}
         onConfirm={async () => {
           try { await api("PUT", endpoint, { names: pending ?? null }); setSaved(true); onSaved(); }
           catch (e) { setProblem(describeError(e)); throw e; }
