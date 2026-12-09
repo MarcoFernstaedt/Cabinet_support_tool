@@ -32,7 +32,7 @@ jobs:
       DATABASE_URL: sqlserver://cabinet_app_login:CiOnlyAppPassword0123456789@localhost:1433/cabinet?trustServerCertificate=true
       CONSOLE_ORIGIN: http://localhost:8080
       CONSOLE_PORT: '8080'
-      DEV_PKI_DIR: ${{ runner.temp }}/readme-dev-pki
+      DEV_PKI_DIR: /tmp/readme-dev-pki
       AGENT_API_HOSTNAMES: localhost
       AGENT_API_PORT: '8443'
     steps:
