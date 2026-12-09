@@ -37,7 +37,7 @@ Everything comes from environment variables (`src/config.ts`); secrets come from
 | `DATABASE_OWNER_URL` | | The owner login, used only by `platform-admin migrate`. |
 | `AGENT_API_HOST`, `AGENT_API_PORT` | `0.0.0.0`, `8443` | The agent API listener. |
 | `AGENT_API_HOSTNAMES` | `localhost` | Comma-separated names the agent API's development certificate covers. |
-| `AGENT_LONG_POLL_SECONDS` | `25` | How long a command poll is held (1 to 25). |
+| `AGENT_LONG_POLL_SECONDS` | follows the platform pacing setting (25 seconds by default) | How long a command poll is held (1 to 110). |
 | `AGENT_TLS_CERT_FILE`, `AGENT_TLS_KEY_FILE` | | The agent API's TLS certificate and key in production. |
 | `DEV_PKI_DIR` | | Development only: where a development issuing CA and TLS certificate are created and kept. |
 | `PACKAGE_DIR`, `PACKAGE_MAX_MB` | `../data/packages`, `500` | The software library's store and size limit. |
@@ -161,33 +161,7 @@ Security behaviour:
 
 ## Run it locally
 
-```bash
-# SQL Server 2025 (for example: docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04)
-export DATABASE_OWNER_URL='sqlserver://sa:<password>@localhost:1433/cabinet?trustServerCertificate=true'   # creation and migrations only
-node ../deploy/database-setup.mjs create
-npm ci && npm run build && npm run admin -- migrate
-APP_DB_PASSWORD=<24 to 128 letters and digits> node ../deploy/database-setup.mjs login
-export DATABASE_URL='sqlserver://cabinet_app_login:<that password>@localhost:1433/cabinet?trustServerCertificate=true'   # use encrypt with a real certificate in production
-export DEV_PKI_DIR=$HOME/.cabinet-dev-pki AGENT_API_HOSTNAMES=localhost,<this machine's name or IP>
-export CONSOLE_ORIGIN=http://localhost:8080 CONSOLE_PORT=8080 CONSOLE_SECRET_KEY=$(openssl rand -base64 32)
-(cd ../console && npm ci && npm run build)
-npm start                                                           # agent API on :8443, console on http://localhost:8080
-
-npm run admin -- user add --username you --name "Your Name" --role admin   # prints a temporary password; sign in at the console
-# Every command that changes something needs --as and --code: the 6-digit code from your authenticator (set up at your first console sign-in).
-npm run admin -- token create --as you --code <code>   # give this and $DEV_PKI_DIR/dev-issuing-ca.cert.pem to the cabinet installer
-npm run admin -- pending
-npm run admin -- approve <requestId> --as you --code <code> --client "Client" --site "Site" --cabinet "Cabinet 1" --role standalone
-npm run admin -- cabinets
-npm run admin -- issue <cabinetId> peripheral.status --as you --code <code>
-npm run admin -- command <commandId>
-```
-
-On the cabinet, in an elevated PowerShell:
-
-```powershell
-./agent/install/Install-CabinetAgent.ps1 -PlatformServerHost <server> -PlatformServerPort 8443 -PlatformCaFile dev-issuing-ca.cert.pem -BootstrapTokenFile token.txt   # the token saved in a file (also accepted: -BootstrapToken <token>)
-```
+Run the canonical copy-paste procedure in the root [README.md](../README.md#run-it-locally). Server environment variables are listed in [Configuration](#configuration); the server-only load test and CLI command surface remain documented here.
 
 ## Load test (8,000 agents)
 

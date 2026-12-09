@@ -64,7 +64,7 @@ The upgrade cannot be undone in place: on its first start SQL Server 2025 upgrad
 cannot open them afterwards. Any update that brings the 2025 image does this, including the ordinary update in
 [deploy](../../deploy/README.md) ("Update"), so read this section before updating past the release that moved to 2025.
 
-To move an install of the compose kit (`cabinet-compose-local` in place of `docker compose` where `deploy/.env` is protected):
+To move an install of the Compose kit:
 
 1. Take a backup and check it finished: `sudo deploy/backup.sh` (see [deploy](../../deploy/README.md)). Note the file it wrote in
    `/var/backups/cabinet`.

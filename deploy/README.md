@@ -15,9 +15,7 @@ This is a demo setup. It uses the development certificate authority. Do not conn
 
 The agent API on port 8443 is published directly, not through Caddy. Agents sign in with client certificates, and those must reach the server itself. A caller without a certificate still completes the TLS handshake, but it can reach only the health check and the two enrollment routes (enrolling needs a one-time bootstrap token); every other route refuses it.
 
-On this VPS the local override binds Caddy to 127.0.0.1:80/443 because Tailscale holds public 443. The table describes the generic deployment. AGENT_BIND_IP controls the published agent binding.
-
-For the protected root-owned deploy/.env on this host, run cabinet-compose-local in deploy/ in place of docker compose. It reads the protected env for Compose. Include the override explicitly when passing -f. See [env/README.md](env/README.md) for environment selection and [PORTABILITY.md](PORTABILITY.md) for moving hosts.
+For a new host with a public domain and cabinets on unrelated networks, follow [Deploy on the public internet](../docs/deploy/public-internet.md). See [env/README.md](env/README.md) for environment selection and [PORTABILITY.md](PORTABILITY.md) for moving hosts.
 
 ## Prerequisites
 
@@ -181,14 +179,14 @@ To also change the names or secrets, delete `deploy/.env` before step 2.
 - `deploy/compose.override.yaml`: changes to the services themselves. Docker Compose reads it automatically next to `compose.yaml`, and `setup.sh` passes it too.
 - `deploy/Caddyfile.local`: a different console front, mounted by the override.
 
-`deploy/examples/tailnet/` is a worked example for a console reached through Tailscale Serve or Funnel, with an optional front on another domain. To turn it off again, delete `deploy/compose.override.yaml` and run `docker compose up -d`.
+`deploy/examples/tailnet/` is an optional example for keeping the console off the public internet; the product does not require a tailnet.
 
 ## Security notes
 
 - **Demo CA only.** The server issues agent certificates with a development CA, whose private key lives in the `pki` volume on the VPS. Production uses an issuing CA from our own offline root, its key a file outside the repository (D143), and a TLS certificate from it for the agent API (`AGENT_TLS_CERT_FILE`, `AGENT_TLS_KEY_FILE`). The server refuses the development CA when `NODE_ENV=production`, so this image does not set it.
 - **Ports.** Only 80, 443 and 8443 are published. Never publish Microsoft SQL Server (1433). It sits on an internal Docker network with no route out.
 - **The console** is meant to sit on an internal network or VPN. Set `CONSOLE_ALLOW_FROM` in `.env` to your office and VPN ranges (CIDR, space-separated) and run `docker compose up -d`: everyone else gets 403. The default allows everyone, for a first demo only. HTTPS is enforced with HSTS on a domain.
-- **Sign-in limits** count each browser's address, which Caddy passes to the server. A proxy in front of Caddy must be listed in `CONSOLE_TRUSTED_PROXIES` (see `deploy/examples/tailnet/`), or everyone behind it shares one address. Past the address limit, a browser that has fully signed in to that account before (password and authenticator code) can still sign in.
+- **Sign-in limits** count each browser's address, which Caddy passes to the server. Past the address limit, a browser that has fully signed in to that account before (password and authenticator code) can still sign in.
 - **Secrets** are in the selected ignored real env file under `deploy/` (mode 600). It is ignored by git. Never commit or share it.
 - **Docker and ufw.** Ports Docker publishes bypass `ufw`. Control access with your provider's firewall.
 - **The agent zip** is an unsigned developer build. Never install it on a production cabinet.

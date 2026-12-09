@@ -1,6 +1,6 @@
 # Example: console through Tailscale, optional front on another domain
 
-The generic deployment publishes the console on ports 80 and 443 and the agent API on 8443. This example keeps the agent API public (cabinets on customer networks must reach it) and moves the console behind Tailscale: Caddy answers on loopback only, Tailscale Serve or Funnel forwards to it, and a site on another domain can proxy `/console` to the Funnel address.
+This is an optional example for keeping the console off the public internet; the product does not require a tailnet. The generic deployment publishes the console on ports 80 and 443 and the agent API on 8443. This example keeps the agent API public (cabinets on customer networks must reach it) and moves the console behind Tailscale: Caddy answers on loopback only, Tailscale Serve or Funnel forwards to it, and a site on another domain can proxy `/console` to the Funnel address.
 
 Nothing here is committed with real values. Copy the files and fill in your own:
 
