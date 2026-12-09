@@ -6,8 +6,8 @@ namespace Cabinet.Agent.Core.Services;
 /// <summary>
 /// The enforcement policy the broker is holding (docs/spec/09-open-decisions.md "Enforcement engine (§5.4)"). Only the standards whose
 /// mode is Hold are actionable; the sync-cabinet safeguard drops any kept-disabled list on a sync cabinet, and a service that is both
-/// kept running and kept disabled (a conflict) is enforced neither way. Keeping watched services running is the service watcher's job,
-/// not this engine's, so it is not carried here. An observe-only standard is reportable drift, never put back.
+/// kept running and kept disabled (a conflict) is enforced neither way. The watched list is carried here too, because it is the only
+/// authority the service watcher starts from; this engine never writes it. An observe-only standard is reportable drift, never put back.
 /// </summary>
 public sealed record HeldPolicy
 {
@@ -17,6 +17,7 @@ public sealed record HeldPolicy
     public required string? Revision { get; init; }
     /// <summary>Services kept disabled (Hold), minus any in conflict; always empty on a sync cabinet. Empty when none is held.</summary>
     public IReadOnlyList<string> KeepDisabled { get; init; } = [];
+    public IReadOnlyList<string> KeepRunning { get; init; } = [];
     /// <summary>The firewall profiles to hold on/off (Hold), or null when the firewall policy is not held.</summary>
     public FirewallProfileSwitches? Firewall { get; init; }
     /// <summary>True/false to hold USB selective suspend off/on (Hold), or null when it is not held.</summary>
@@ -175,6 +176,7 @@ public sealed class EnforcementPolicyFile
     {
         var conflicts = new HashSet<string>(policy.Conflicts, StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<string> keepDisabled = [];
+        IReadOnlyList<string> keepRunning = [];
         FirewallProfileSwitches? firewall = null;
         bool? usb = null;
         foreach (EnforcementItem item in policy.Items)
@@ -186,16 +188,25 @@ public sealed class EnforcementPolicyFile
                     // The safeguard: never a kept-disabled list on a sync cabinet.
                     keepDisabled = policy.SyncCabinet ? [] : ServiceNames(item.Desired).Where(n => !conflicts.Contains(n)).ToList();
                     break;
+                case "services.watched":
+                    keepRunning = ServiceNames(item.Desired).Where(n => !conflicts.Contains(n)).ToList();
+                    break;
                 case "firewall.policy":
                     firewall = Firewall(item.Desired);
                     break;
                 case "usb.suspendOff":
                     usb = item.Desired.ValueKind == JsonValueKind.True ? true : item.Desired.ValueKind == JsonValueKind.False ? false : null;
                     break;
-                // services.watched is always enforced by the service watcher, never by this engine, so it is not held here.
             }
         }
-        return new HeldPolicy { Revision = policy.Revision, KeepDisabled = keepDisabled, Firewall = firewall, UsbSuspendOff = usb };
+        var both = new HashSet<string>(keepDisabled, StringComparer.OrdinalIgnoreCase);
+        both.IntersectWith(keepRunning);
+        if (both.Count > 0)
+        {
+            keepDisabled = keepDisabled.Where(n => !both.Contains(n)).ToList();
+            keepRunning = keepRunning.Where(n => !both.Contains(n)).ToList();
+        }
+        return new HeldPolicy { Revision = policy.Revision, KeepDisabled = keepDisabled, KeepRunning = keepRunning, Firewall = firewall, UsbSuspendOff = usb };
     }
 
     private static IReadOnlyList<string> ServiceNames(JsonElement desired)

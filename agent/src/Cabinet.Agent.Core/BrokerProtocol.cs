@@ -133,7 +133,6 @@ public sealed class BrokerRequestHandler
             if (request.Kind is BrokerRequestKind.Watch or BrokerRequestKind.WatchStatus)
             {
                 if (_watcher is null) return Serialize(Failed(requestId, "unavailable", "This broker watches no services."));
-                if (request.Kind == BrokerRequestKind.Watch) _watcher.SetList(request.Services!);
                 return Serialize(new BrokerResponse
                 {
                     RequestId = requestId, Status = BrokerStatus.Succeeded,

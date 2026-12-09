@@ -248,7 +248,7 @@ export function Firewall({ cabinet }: { cabinet: CabinetDetail }) {
   const profileWrite = useProfileWrite(cabinet, changed);
   useEffect(() => { void op.start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (<>
-    <FirewallPolicyPanel cabinet={cabinet} version={changes} onChanged={changed} />
+    <FirewallPolicyPanel cabinet={cabinet} version={changes} />
     <OperationPanel title="Firewall" run={op} onRun={() => void op.start()}>
       {out => {
         const f = filter.text.toLowerCase();

@@ -16,6 +16,7 @@ import { Refused } from "./errors.js";
 import { ISSUE } from "./rules.js";
 import { parseJson, removeSetting, upsertSetting } from "./settings.js";
 import { assertUnderWriteLimit, fleetPause, pauseOnWriteLimit } from "./writes.js";
+import { CABINET_ROLES, type CabinetRole } from "./disabled-services.js";
 
 export type Switch = "on" | "off";
 export interface FirewallPolicy { domain: Switch; private: Switch; public: Switch }
@@ -36,6 +37,13 @@ export async function fleetPolicy(db: Queryable): Promise<FirewallPolicy> {
 }
 
 const asPolicy = (raw: string | null): FirewallPolicy | null => { const v = parseJson<unknown>(raw); return isPolicy(v) ? v : null; };
+const rolePolicyKey = (role: string): string => `firewall.policy.role.${role}`;
+
+export async function rolePolicy(db: Queryable, role: string): Promise<FirewallPolicy | null> {
+  if (!(CABINET_ROLES as readonly string[]).includes(role)) throw new Refused("not_found", 404, "no such role");
+  const value = (await db.query<{ value: unknown }>("SELECT [value] FROM settings WHERE [key] = $1", [rolePolicyKey(role)])).rows[0]?.value;
+  return isPolicy(value) ? value : null;
+}
 
 /** The policy a site's cabinets follow and where it comes from: the site's own, else the client's, else the fleet's. */
 export async function sitePolicy(db: Queryable, siteId: string) {
@@ -49,13 +57,15 @@ export async function sitePolicy(db: Queryable, siteId: string) {
 
 /** The policy that applies to one cabinet, where it comes from, and the profiles the cabinet last reported. */
 export async function cabinetPolicy(db: Queryable, cabinetId: string) {
-  const r = (await db.query<{ client_id: string; site_policy: string | null; client_policy: string | null; firewall_profiles: ProfileSwitches | null; read_only: boolean | null }>(
-    `SELECT s.client_id, s.firewall_policy AS site_policy, cl.firewall_policy AS client_policy, k.firewall_profiles, k.read_only
+  const r = (await db.query<{ client_id: string; role: CabinetRole; site_policy: string | null; client_policy: string | null; role_policy: string | null; firewall_profiles: ProfileSwitches | null; read_only: boolean | null }>(
+    `SELECT s.client_id, k.role, s.firewall_policy AS site_policy, cl.firewall_policy AS client_policy,
+            (SELECT [value] FROM settings WHERE [key] = CONCAT('firewall.policy.role.', k.role)) AS role_policy, k.firewall_profiles, k.read_only
        FROM cabinets k JOIN sites s ON s.id = k.site_id JOIN clients cl ON cl.id = s.client_id WHERE k.id = $1`, [cabinetId])).rows[0];
   if (!r) throw new Refused("not_found", 404, "no such cabinet");
-  const [site, client] = [asPolicy(r.site_policy), asPolicy(r.client_policy)];
-  const policy = site ?? client ?? await fleetPolicy(db);
-  return { clientId: r.client_id, policy, source: site ? "site" as const : client ? "client" as const : "fleet" as const, reported: r.firewall_profiles,
+  const [site, client, role, fleet] = [asPolicy(r.site_policy), asPolicy(r.client_policy), asPolicy(r.role_policy), await fleetPolicy(db)];
+  const policy = site ?? client ?? role ?? fleet;
+  return { clientId: r.client_id, site, client, role, fleet, policy,
+    source: site ? "site" as const : client ? "client" as const : role ? "role" as const : "fleet" as const, reported: r.firewall_profiles,
     differs: r.firewall_profiles ? differs(policy, r.firewall_profiles) : null, readOnly: r.read_only };
 }
 
@@ -121,6 +131,17 @@ export async function setFleetPolicy(pool: Pool, adminId: string, policy: Firewa
     if (policy === null) await removeSetting(c, "firewall.policy");
     else await upsertSetting(c, "firewall.policy", policy, adminId);
     await audit(c, { actorKind: "user", actorId: adminId, action: "fleet.firewall_policy", outcome: "succeeded", details: { policy } });
+    await evaluateDrift(c, "all");
+  });
+}
+
+export async function setRolePolicy(pool: Pool, adminId: string, role: string, policy: FirewallPolicy | null, stepUpToken: string): Promise<void> {
+  if (!(CABINET_ROLES as readonly string[]).includes(role)) throw new Refused("invalid_request", 400, "a role is sync, satellite or standalone");
+  await transaction(pool, async c => {
+    await consumeStepUpToken(c, stepUpToken, adminId, "role.firewall_policy", "fleet");
+    if (policy === null) await removeSetting(c, rolePolicyKey(role));
+    else await upsertSetting(c, rolePolicyKey(role), policy, adminId);
+    await audit(c, { actorKind: "user", actorId: adminId, action: "role.firewall_policy", outcome: "succeeded", details: { role, policy } });
     await evaluateDrift(c, "all");
   });
 }

@@ -16,7 +16,7 @@ import { Badge, ConfirmDialog, OnlineBadge, StepUpDialog } from "../components/u
 import { AlertCount } from "./FleetHome";
 import { useAlertNews } from "../lib/commands";
 import { DemoTag } from "../components/DemoBanner";
-import { BulkPolicyApply, describePolicy, PolicyEditor, type Policy } from "../components/FirewallPolicy";
+import { describePolicy, PolicyEditor, type Policy } from "../components/FirewallPolicy";
 import { WatchListEditor, DisabledListEditor } from "./cabinet/Services";
 import { useStartDiagnosis } from "./NetworkDiagnosis";
 
@@ -79,7 +79,6 @@ export function ClientPage({ id }: { id: string }) {
           editable={atLeast(me, "tier2")} onSaved={reload} />
         <ClientFirewallPolicy key={data.id} clientId={data.id} name={data.name} editable={atLeast(me, "admin")} />
         <UsbPowerEditor key={`usb-${data.id}`} heading={`USB power for ${data.name}'s cabinets`} endpoint={`/api/clients/${data.id}/usb-power`} scope="client" editable={atLeast(me, "admin")} />
-        <BulkPolicyApply key={`bulk-${data.id}`} scope="client" id={data.id} name={data.name} allowed={atLeast(me, "tier1")} />
       </>)}
     </div>
   );
@@ -153,7 +152,6 @@ export function SitePage({ id }: { id: string }) {
         </section>
         <WatchedServices key={`watch-${data.id}`} level="sites" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
         <DisabledServices key={`disabled-${data.id}`} level="sites" id={data.id} name={data.name} editable={atLeast(me, "tier2")} />
-        <BulkPolicyApply key={`bulk-${data.id}`} scope="site" id={data.id} name={data.name} allowed={atLeast(me, "tier1")} />
       </>)}
     </div>
   );
@@ -166,11 +164,6 @@ interface Standards {
     timeZone: { timeZone: string; fromCabinet: { id: string; name: string } } | null; firewall: { policy: Policy; fromCabinet: { id: string; name: string } } | null };
 }
 
-/**
- * Onboarding for a site: the three standards cabinets are compared with (network baseline, time zone, firewall policy), each with a
- * button to adopt what a cabinet here already reports. Those settings only say what "right" looks like; nothing changes on a cabinet.
- * The server checks the role and the authenticator code for each save.
- */
 function SiteStandards({ siteId, name, role, onSaved }: { siteId: string; name: string; role: string; onSaved: () => void }) {
   const { data, reload } = useLoad<Standards>(`/api/sites/${siteId}/standards`);
   const [ask, setAsk] = useState<null | "baseline" | "firewall">(null);
@@ -212,7 +205,7 @@ function SiteStandards({ siteId, name, role, onSaved }: { siteId: string; name: 
       {canAdmin && (
         <div className="row gap wrap">
           {suggestedParts.length > 1 && <button className="btn" onClick={() => setApplying({ from: "suggested", parts: suggestedParts, what: `what this site's cabinets report for its ${suggestedParts.map(p => PART_NAME[p]).join(", ")}` })}>
-            Apply all {suggestedParts.length} suggestions</button>}
+            Save all {suggestedParts.length} suggestions</button>}
           <label className="field inline"><span>Copy the standards of</span><select value={copyFrom} onChange={e => setCopyFrom(e.target.value)}>
             <option value="">another site…</option>
             {(sites.data ?? []).flatMap(c => c.sites.filter(s => s.id !== siteId).map(s => <option key={s.id} value={s.id}>{c.name} / {s.name}</option>))}</select></label>
@@ -221,7 +214,7 @@ function SiteStandards({ siteId, name, role, onSaved }: { siteId: string; name: 
         </div>)}
       {applied && <p className="ok" role="status">{applied}</p>}
       {applying && <StepUpDialog open action="site.apply_standards" target={siteId} params={{ from: applying.from, parts: applying.parts }} onClose={() => setApplying(null)}
-        description={<p>Set <strong>{name}</strong>'s standards to {applying.what}. Each one is set as if it were set on its own; nothing changes on a cabinet.</p>}
+        description={<p>Set <strong>{name}</strong>'s standards to {applying.what}. Each one is saved as if it were saved on its own; enforceable standards change what cabinets are held to once their new revisions are signed.</p>}
         onToken={async token => {
           try {
             const r = await api<{ applied: string[]; skipped: { part: string; why: string }[] }>("POST", `/api/sites/${siteId}/standards/apply`, { from: applying.from, parts: applying.parts, stepUpToken: token });
@@ -235,7 +228,7 @@ function SiteStandards({ siteId, name, role, onSaved }: { siteId: string; name: 
         description={<p>Set the network baseline for <strong>{name}</strong> from <strong>{sug.networkBaseline.fromCabinet.name}</strong>: {sug.networkBaseline.baseline.addressing === "dhcp" ? "DHCP" : "fixed addresses"}, gateway {sug.networkBaseline.baseline.gateway}/{sug.networkBaseline.baseline.prefixLength}, DNS {sug.networkBaseline.baseline.dnsServers.join(", ")}. Check that this cabinet's network is the right one first. Nothing changes on a cabinet.</p>}
         onConfirm={async () => { try { await api("PUT", `/api/sites/${siteId}/network-baseline`, { baseline: sug.networkBaseline!.baseline }); done(); } catch (e) { setProblem(describeError(e)); throw e; } }} />}
       {sug.firewall && !cur.siteFirewall && <StepUpDialog open={ask === "firewall"} action="site.firewall_policy" target={siteId} params={{ policy: sug.firewall.policy }} onClose={() => setAsk(null)}
-        description={<p>Set the firewall policy for <strong>{name}</strong> to <strong>{describePolicy(sug.firewall.policy)}</strong>, as {sug.firewall.fromCabinet.name} has it now. It applies to this site only. Nothing changes on a cabinet until someone applies it.</p>}
+        description={<p>Set the firewall policy for <strong>{name}</strong> to <strong>{describePolicy(sug.firewall.policy)}</strong>, as {sug.firewall.fromCabinet.name} has it now. It applies to this site only; cabinets follow the new policy once their new revisions are signed.</p>}
         onToken={async token => { try { await api("PUT", `/api/sites/${siteId}/firewall-policy`, { policy: sug.firewall!.policy, stepUpToken: token }); done(); } catch (e) { setProblem(describeError(e)); throw e; } }} />}
     </section>
   );

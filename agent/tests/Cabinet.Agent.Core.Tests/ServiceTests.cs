@@ -152,8 +152,14 @@ public class ServiceWatcherTests
     private readonly ManualClock _clock = new(Fixtures.Start);
     private readonly FakeServices _fake = new();
     private readonly List<string> _log = [];
+    private HeldPolicy _policy = HeldPolicy.None;
     private ServiceWatcher Watcher(StateFile<ServiceWatcher.Saved>? store = null, Func<ApprovedApps>? approved = null) =>
-        new(_fake, store ?? new StateFile<ServiceWatcher.Saved>(null), _clock, _log.Add) { Approved = approved ?? (() => ApprovedLists.Scanner()) };
+        new(_fake, store ?? new StateFile<ServiceWatcher.Saved>(null), _clock, _log.Add)
+        {
+            Approved = approved ?? (() => ApprovedLists.Scanner()),
+            Policy = () => _policy,
+        };
+    private void SetList(IReadOnlyList<string> names) => _policy = new HeldPolicy { Revision = "test", KeepRunning = names };
     private static WatchedServiceStatus Of(ServiceWatcher w, string name) => w.Status().Single(s => s.Name == name);
 
     [Fact]
@@ -163,7 +169,7 @@ public class ServiceWatcherTests
         var w = Watcher();
         w.Corrections = corrections;
         w.EnforcementRevision = () => "rev";
-        w.SetList(["BioScanSvc"]);
+        SetList(["BioScanSvc"]);
         w.Tick();
         Assert.Equal(WatchState.Running, Of(w, "BioScanSvc").State);
         _fake.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
@@ -182,7 +188,7 @@ public class ServiceWatcherTests
     public void Three_failed_restarts_in_a_row_mean_failing_then_a_wait_of_15_minutes_before_trying_again()
     {
         var w = Watcher();
-        w.SetList(["BioScanSvc"]);
+        SetList(["BioScanSvc"]);
         _fake.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
         _fake.WillNotStart.Add("BioScanSvc");
         for (int i = 0; i < 3; i++) { w.Tick(); _clock.Advance(TimeSpan.FromSeconds(30)); }
@@ -206,7 +212,7 @@ public class ServiceWatcherTests
     public void A_service_that_stops_again_within_two_minutes_of_its_restart_counts_as_a_failed_restart()
     {
         var w = Watcher();
-        w.SetList(["BioScanSvc"]);
+        SetList(["BioScanSvc"]);
         for (int i = 0; i < 3; i++)
         {
             _fake.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
@@ -222,7 +228,7 @@ public class ServiceWatcherTests
     public void Missing_disabled_and_refused_services_are_reported_and_never_started()
     {
         var w = Watcher();
-        w.SetList(["NoSuchSvc", "DisabledSvc", "TermService", "CabinetAgentNetwork"]);
+        SetList(["NoSuchSvc", "DisabledSvc", "TermService", "CabinetAgentNetwork"]);
         w.Tick();
         Assert.Equal([WatchState.Missing, WatchState.Disabled, WatchState.Refused, WatchState.Refused], w.Status().Select(s => s.State));
         Assert.Empty(_fake.Calls);
@@ -232,7 +238,7 @@ public class ServiceWatcherTests
     public void A_watched_service_that_is_not_approved_is_reported_refused_and_never_started()
     {
         var w = Watcher(approved: () => ApprovedApps.None);
-        w.SetList(["BioScanSvc"]);
+        SetList(["BioScanSvc"]);
         _fake.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
         for (int i = 0; i < 3; i++) { w.Tick(); _clock.Advance(TimeSpan.FromSeconds(30)); }
         Assert.Equal(WatchState.Refused, Of(w, "BioScanSvc").State);
@@ -245,7 +251,7 @@ public class ServiceWatcherTests
     public void A_watched_service_whose_program_was_pointed_elsewhere_is_not_started()
     {
         var w = Watcher();
-        w.SetList(["BioScanSvc"]);
+        SetList(["BioScanSvc"]);
         _fake.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
         _fake.Programs["BioScanSvc"] = @"C:\Users\Public\dispenser.exe";
         w.Tick();
@@ -261,8 +267,8 @@ public class ServiceWatcherTests
     [Fact]
     public void A_watcher_given_no_list_starts_nothing()
     {
-        var w = new ServiceWatcher(_fake, new StateFile<ServiceWatcher.Saved>(null), _clock, _log.Add);
-        w.SetList(["BioScanSvc"]);
+        var w = Watcher(approved: () => ApprovedApps.None);
+        SetList(["BioScanSvc"]);
         _fake.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
         w.Tick();
         Assert.Equal(WatchState.Refused, Of(w, "BioScanSvc").State);
@@ -275,10 +281,10 @@ public class ServiceWatcherTests
         using var dir = new TempDir();
         var store = new StateFile<ServiceWatcher.Saved>(dir.File("watch.json"));
         var w = Watcher(store);
-        w.SetList([.. Enumerable.Range(0, 20).Select(i => $"Svc{i}"), "bad;name", "BioScanSvc"]);
+        SetList([.. Enumerable.Range(0, 20).Select(i => $"Svc{i}"), "bad;name", "BioScanSvc"]);
         Assert.Equal(16, w.Status().Count);
         Assert.DoesNotContain(w.Status(), s => s.Name == "bad;name");
-        w.SetList(["BioScanSvc"]);
+        SetList(["BioScanSvc"]);
         _fake.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
         w.Tick();
         var restarted = Watcher(store);
@@ -289,7 +295,7 @@ public class ServiceWatcherTests
     public void Restarts_today_start_again_at_midnight_UTC()
     {
         var w = Watcher();
-        w.SetList(["BioScanSvc"]);
+        SetList(["BioScanSvc"]);
         _fake.Services["BioScanSvc"] = (ServiceState.Stopped, ServiceStartType.Automatic);
         w.Tick();
         Assert.Equal(1, Of(w, "BioScanSvc").RestartsToday);

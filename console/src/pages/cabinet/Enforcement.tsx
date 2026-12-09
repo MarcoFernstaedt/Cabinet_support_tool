@@ -28,6 +28,12 @@ interface Policy {
   syncCabinet: boolean;
   conflicts: string[];
   revision: string;
+  signedRevision: string | null;
+  pendingRevision: string | null;
+  ackedRevision: string | null;
+  currentRevision: string;
+  signing?: { enabled: boolean };
+  corrections: { category: string; count: number; failed: number; lastAt: string }[];
 }
 
 const LABEL: Record<Category, string> = {
@@ -36,8 +42,34 @@ const LABEL: Record<Category, string> = {
   "firewall.policy": "Firewall policy",
   "usb.suspendOff": "USB selective suspend",
 };
-const SOURCE: Record<string, string> = { cabinet: "This cabinet", site: "The site", client: "The client", fleet: "Fleet default",
+const SOURCE: Record<string, string> = { cabinet: "This cabinet", site: "The site", client: "The client", fleet: "Fleet default", role: "The role",
   default: "Built-in default", none: "Not set" };
+
+type LifecycleState = "current" | "awaiting assembly" | "awaiting signature" | "signed — not delivered" | "holding" | "cannot hold" | "read-only — not enforced";
+
+const STATE_TONE: Record<LifecycleState, "ok" | "warn" | "crit" | "info" | "off"> = {
+  current: "ok", "awaiting assembly": "warn", "awaiting signature": "warn", "signed — not delivered": "info",
+  holding: "ok", "cannot hold": "crit", "read-only — not enforced": "off",
+};
+
+function lifecycleState(data: Policy, readOnly: boolean | null): LifecycleState {
+  if (readOnly) return "read-only — not enforced";
+  if (data.signing && !data.signing.enabled) return "cannot hold";
+  if (data.currentRevision !== data.signedRevision) return data.pendingRevision === data.currentRevision ? "awaiting signature" : "awaiting assembly";
+  if (data.ackedRevision !== data.signedRevision) return "signed — not delivered";
+  const holding = data.items.some(item => item.category === "services.watched" ? (item.desired as string[]).length > 0 : item.mode === "hold");
+  return holding ? "holding" : "current";
+}
+
+function correctionLine(corrections: Policy["corrections"]): string | null {
+  const shown = corrections.filter(c => c.count > 0);
+  if (shown.length === 0) return null;
+  return shown.map(c => `${LABEL[c.category as Category] ?? c.category} corrected ${c.count} ${c.count === 1 ? "time" : "times"}, last ${new Date(c.lastAt).toLocaleString()}`).join("; ");
+}
+
+function Revision({ value }: { value: string | null }) {
+  return value ? <code title={value}>{value.slice(0, 8)}</code> : <span className="muted">None</span>;
+}
 
 function describeDesired(item: Item): string {
   if (item.category === "firewall.policy") {
@@ -49,7 +81,7 @@ function describeDesired(item: Item): string {
   return names.length ? names.join(", ") : "None";
 }
 
-export function Enforcement({ cabinetId, onChanged }: { cabinetId: string; onChanged?: () => void }) {
+export function Enforcement({ cabinetId, readOnly, onChanged }: { cabinetId: string; readOnly: boolean | null; onChanged?: () => void }) {
   const { me } = useSession();
   const { data, problem, reload } = useLoad<Policy>(`/api/cabinets/${cabinetId}/enforcement`);
   const canWrite = atLeast(me, "admin");
@@ -80,9 +112,23 @@ export function Enforcement({ cabinetId, onChanged }: { cabinetId: string; onCha
       {problem && <p className="error" role="alert">{problem} <button className="btn small" onClick={reload}>Try again</button></p>}
       {error && <p className="error" role="alert">{error}</p>}
       {data && (
-        <table className="table">
-          <caption className="sr-only">Each enforceable standard with its desired value, where it comes from, and its mode.</caption>
-          <thead><tr><th scope="col">Standard</th><th scope="col">Desired</th><th scope="col">Comes from</th><th scope="col">Mode</th>
+        <div className="table-wrap"><table className="table compact">
+          <caption className="sr-only">Enforcement policy and revision lifecycle.</caption>
+          <thead><tr><th scope="col">Desired value</th><th scope="col">Resolved source</th><th scope="col">Current revision</th>
+            <th scope="col">Signed revision</th><th scope="col">Agent-acknowledged revision</th><th scope="col">State</th></tr></thead>
+          <tbody><tr>
+            <td className="small wrap">{data.items.map(item => `${LABEL[item.category]}: ${describeDesired(item)}`).join("; ")}</td>
+            <td className="small wrap">{data.items.map(item => `${LABEL[item.category]}: ${SOURCE[item.source] ?? item.source}`).join("; ")}</td>
+            <td><Revision value={data.currentRevision} /></td><td><Revision value={data.signedRevision} /></td><td><Revision value={data.ackedRevision} /></td>
+            <td><Badge tone={STATE_TONE[lifecycleState(data, readOnly)]}>{lifecycleState(data, readOnly)}</Badge></td>
+          </tr></tbody>
+        </table></div>
+      )}
+      {data && correctionLine(data.corrections) && <p className="muted small">{correctionLine(data.corrections)}</p>}
+      {data && (
+        <table className="table compact">
+          <caption className="sr-only">The mode for each enforceable standard.</caption>
+          <thead><tr><th scope="col">Standard</th><th scope="col">Mode</th>
             {canWrite && <th scope="col">Change</th>}</tr></thead>
           <tbody>{data.items.map(item => {
             // Kept-running services are held by the service watcher, not the broker, so they carry no hold/observe choice here.
@@ -91,8 +137,6 @@ export function Enforcement({ cabinetId, onChanged }: { cabinetId: string; onCha
             return (
               <tr key={item.category}>
                 <th scope="row">{LABEL[item.category]}</th>
-                <td className="small wrap">{describeDesired(item)}</td>
-                <td className="small">{SOURCE[item.source] ?? item.source}</td>
                 <td>
                   {watched
                     ? <span className="muted small">Service watcher</span>
