@@ -1,0 +1,96 @@
+name: README local run
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  readme-local-run:
+    runs-on: ubuntu-latest
+    # MSSQL_SA_PASSWORD below is a throwaway value used only by this isolated CI service container.
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04@sha256:ee45df93117986941f5e47e1b074897b115c62d6733f2f0b24b1d51259a77723
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Ci-only-not-a-secret-1
+        ports: ['1433:1433']
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Ci-only-not-a-secret-1 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 5s --health-timeout 5s --health-retries 30 --health-start-period 20s
+    env:
+      DATABASE_OWNER_URL: sqlserver://sa:Ci-only-not-a-secret-1@localhost:1433/cabinet?trustServerCertificate=true
+      APP_DB_PASSWORD: CiOnlyAppPassword0123456789
+      DATABASE_URL: sqlserver://cabinet_app_login:CiOnlyAppPassword0123456789@localhost:1433/cabinet?trustServerCertificate=true
+      CONSOLE_ORIGIN: http://localhost:8080
+      CONSOLE_PORT: '8080'
+      DEV_PKI_DIR: /tmp/readme-dev-pki
+      AGENT_API_HOSTNAMES: localhost
+      AGENT_API_PORT: '8443'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Generate the run-only console key
+        run: echo "CONSOLE_SECRET_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - name: Install contracts and server dependencies
+        run: |
+          (cd contracts && npm ci)
+          cd server
+          npm ci
+      - name: Create, build, migrate, and create the application login
+        working-directory: server
+        run: |
+          node ../deploy/database-setup.mjs create
+          npm run build
+          npm run admin -- migrate
+          node ../deploy/database-setup.mjs login
+      - name: Build the console
+        working-directory: console
+        run: npm ci && npm run build
+      - name: Start the platform and assert the README checks
+        working-directory: server
+        run: |
+          npm start > "$RUNNER_TEMP/readme-server.log" 2>&1 &
+          server_pid=$!
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then cat "$RUNNER_TEMP/readme-server.log"; fi
+            kill "$server_pid" 2>/dev/null || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+
+          for _ in $(seq 1 60); do
+            if curl --silent --show-error --fail http://localhost:8080/api/health > "$RUNNER_TEMP/health.json"; then break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then cat "$RUNNER_TEMP/readme-server.log"; exit 1; fi
+            sleep 1
+          done
+          test "$(cat "$RUNNER_TEMP/health.json")" = '{"status":"ok"}'
+
+          test "$(curl --silent --show-error --output "$RUNNER_TEMP/console.html" --write-out '%{http_code}' http://localhost:8080/)" = 200
+          asset_path=$(grep -oE '/assets/[^" ]+' "$RUNNER_TEMP/console.html" | head -n 1)
+          test -n "$asset_path"
+          test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "http://localhost:8080${asset_path}")" = 200
+          test "$(curl --silent --show-error --output "$RUNNER_TEMP/health-again.json" --write-out '%{http_code}' http://localhost:8080/api/health)" = 200
+          test "$(cat "$RUNNER_TEMP/health-again.json")" = '{"status":"ok"}'
+          test "$(curl --silent --show-error --output "$RUNNER_TEMP/wrong-login.json" --write-out '%{http_code}' -H 'Origin: http://localhost:8080' -H 'Content-Type: application/json' --data '{"username":"nobody","password":"wrong password"}' http://localhost:8080/api/auth/login)" = 401
+          test "$(cat "$RUNNER_TEMP/wrong-login.json")" = '{"error":"invalid_credentials"}'
+
+          admin_output=$(npm run --silent admin -- user add --username readme.admin --name "README CI Admin" --role admin)
+          printf '%s\n' "$admin_output"
+          temporary_password=$(printf '%s\n' "$admin_output" | sed -n 's/^Temporary password (shown once; must be changed at first sign-in): //p')
+          test -n "$temporary_password"
+          test "$(curl --silent --show-error --output "$RUNNER_TEMP/admin-login.json" --write-out '%{http_code}' -H 'Origin: http://localhost:8080' -H 'Content-Type: application/json' --data "{\"username\":\"readme.admin\",\"password\":\"${temporary_password}\"}" http://localhost:8080/api/auth/login)" = 200
+          test "$(cat "$RUNNER_TEMP/admin-login.json")" = '{"stage":"totp_setup"}'

@@ -76,41 +76,130 @@ To run the platform on a VPS and deploy it with a real fleet, see [deploy/README
 
 ## Run it locally
 
-Run this single local procedure from the repository root. It needs Node 22, Docker and OpenSSL. Replace every angle-bracketed value with a local value; do not reuse these development credentials in a deployment.
+Allow **15–30 minutes** on a clean machine with Docker already installed: the first run pulls about 1.5 GB and performs three clean `npm ci` installs. Everything runs on the laptop; no cloud account is needed. The [README local-run workflow](.github/workflows/readme-local-run.yml) machine-checks the same path.
 
-```bash
-# SQL Server 2025 on localhost:1433. This is the same pinned image as deploy/compose.yaml.
-docker run -d --name cabinet-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<strong password>' -p 1433:1433 \
-  mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04@sha256:ee45df93117986941f5e47e1b074897b115c62d6733f2f0b24b1d51259a77723
+Run the commands from the repository root. Replace the example development passwords and paths with local values, and never reuse them in a deployment.
 
-cd server
-(cd ../contracts && npm ci)
-npm ci
-export DATABASE_OWNER_URL='sqlserver://sa:<password>@localhost:1433/cabinet?trustServerCertificate=true'   # creation and migrations only
-node ../deploy/database-setup.mjs create
-npm run build
-npm run admin -- migrate
-export APP_DB_PASSWORD='<24-to-128-letters-and-digits>'
-node ../deploy/database-setup.mjs login
-export DATABASE_URL='sqlserver://cabinet_app_login:<that password>@localhost:1433/cabinet?trustServerCertificate=true'   # use encrypt with a real certificate in production
-export DEV_PKI_DIR='<absolute-local-PKI-directory>' AGENT_API_HOSTNAMES='localhost,<this-machine-name-or-IP>'
-export CONSOLE_ORIGIN=http://localhost:8080 CONSOLE_PORT=8080 CONSOLE_SECRET_KEY=$(openssl rand -base64 32)
-(cd ../console && npm ci && npm run build)
-npm start                                                           # agent API on :8443, console on http://localhost:8080
-```
+1. **What you need.** Have approximately 6 GB of free RAM and 5 GB of free disk before starting.
 
-Open `http://localhost:8080`. In another terminal, return to the `server` directory and create the first Admin. Sign in with the temporary password, change it and set up an authenticator before running the remaining commands.
+   | Requirement | Bash check (macOS/Linux/Windows Git Bash) | PowerShell check (Windows) |
+   | --- | --- | --- |
+   | Node.js 22 (the CI version) | `node --version` | `node --version` |
+   | Docker Desktop or Docker Engine | `docker version` | `docker version` |
+   | OpenSSL 3 | `openssl version` | `openssl version` |
+   | About 6 GB free RAM | `node -e "console.log((require('node:os').freemem()/2**30).toFixed(1)+' GB free RAM')"` | `node -e "console.log((require('node:os').freemem()/2**30).toFixed(1)+' GB free RAM')"` |
+   | About 5 GB free disk | `df -h .` | `(Get-PSDrive -Name (Get-Location).Drive.Name).Free / 1GB` |
+   | Git | `git --version` | `git --version` |
 
-```bash
-npm run admin -- user add --username you --name "Your Name" --role admin   # prints a temporary password; sign in at the console
-# Every command that changes something needs --as and --code: the 6-digit code from your authenticator (set up at your first console sign-in).
-npm run admin -- token create --as you --code <code>
-npm run admin -- pending
-npm run admin -- approve <requestId> --as you --code <code> --client "Client" --site "Site" --cabinet "Cabinet 1" --role standalone --baseline capture
-npm run admin -- cabinets
-npm run admin -- issue <cabinetId> peripheral.status --as you --code <code>
-npm run admin -- command <commandId>
-```
+   Expect Node to print `v22...`, OpenSSL to print `OpenSSL 3...`, and the resource checks to show at least the amounts above. `docker version` must show both a client and a server.
+
+   If you are using Windows PowerShell, set all environment variables now with this single block, then skip the Bash-only `export` lines in the later steps. The PowerShell values and the later Bash values are alternatives, not a sequence; replace the PKI path with an absolute path you choose.
+
+   ```powershell
+   $env:MSSQL_SA_PASSWORD = "LocalOnly-Sql-Password-1"
+   $env:DATABASE_OWNER_URL = "sqlserver://sa:$env:MSSQL_SA_PASSWORD@localhost:1433/cabinet?trustServerCertificate=true"
+   $env:APP_DB_PASSWORD = "LocalAppPassword0123456789"
+   $env:DATABASE_URL = "sqlserver://cabinet_app_login:$env:APP_DB_PASSWORD@localhost:1433/cabinet?trustServerCertificate=true"
+   $env:CONSOLE_SECRET_KEY = openssl rand -base64 32
+   $env:CONSOLE_ORIGIN = "http://localhost:8080"
+   $env:CONSOLE_PORT = "8080"
+   $env:DEV_PKI_DIR = "C:\absolute\path\to\cabinet-dev-pki"
+   $env:AGENT_API_HOSTNAMES = "localhost"
+   $env:AGENT_API_PORT = "8443"
+   ```
+
+2. **Start SQL Server.** Choose a throwaway local `sa` password, then start the same digest-pinned SQL Server 2025 image as [`deploy/compose.yaml`](deploy/compose.yaml). The first pull is about 1.5 GB.
+
+   ```bash
+   export MSSQL_SA_PASSWORD='LocalOnly-Sql-Password-1'
+   docker run -d --name cabinet-sql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD=LocalOnly-Sql-Password-1 -p 1433:1433 --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'LocalOnly-Sql-Password-1' -Q 'SELECT 1' -b -o /dev/null" --health-interval 5s --health-timeout 5s --health-retries 30 --health-start-period 20s mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-22.04@sha256:ee45df93117986941f5e47e1b074897b115c62d6733f2f0b24b1d51259a77723
+   docker exec cabinet-sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'LocalOnly-Sql-Password-1' -Q "SELECT 1" -b
+   docker inspect --format '{{.State.Health.Status}}' cabinet-sql
+   ```
+
+   Do not continue until `sqlcmd` prints a row containing `1` and exits successfully and `docker inspect` prints `healthy`; this is the same readiness test used by CI. The container must be healthy before database setup.
+
+3. **Build and migrate.** Enter `server/`, install the contracts first because the server build consumes that local package, then install the server dependencies. The create and login scripts also load `mssql` from the server's own dependencies, so `server/npm ci` must precede them. Keep this order:
+
+   ```bash
+   cd server
+   (cd ../contracts && npm ci)
+   npm ci
+   export DATABASE_OWNER_URL="sqlserver://sa:${MSSQL_SA_PASSWORD}@localhost:1433/cabinet?trustServerCertificate=true"
+   node ../deploy/database-setup.mjs create
+   npm run build
+   npm run admin -- migrate
+   export APP_DB_PASSWORD='LocalAppPassword0123456789'
+   node ../deploy/database-setup.mjs login
+   export DATABASE_URL="sqlserver://cabinet_app_login:${APP_DB_PASSWORD}@localhost:1433/cabinet?trustServerCertificate=true"
+   ```
+
+   `APP_DB_PASSWORD` must be 24–128 letters and digits, with no symbols. Expect `Database cabinet is ready.`, an `Applied ...` or `Up to date.` migration message, and `cabinet_app_login created` (or `updated`). `DATABASE_OWNER_URL` is retained for migrations; the running application uses the least-privilege `DATABASE_URL`.
+
+4. **Set the server settings.** `DEV_PKI_DIR` must be an absolute, writable local path. The server generates the development CA and agent TLS certificate there on first start. `AGENT_API_HOSTNAMES` lists the names covered by that certificate, and `AGENT_API_PORT` selects its listener. The console origin must match the browser origin exactly.
+
+   In macOS, Linux or Git Bash, set these variables now. PowerShell users already set the same values in step 1, so the two blocks are alternatives, not a sequence.
+
+   ```bash
+   export DATABASE_URL="sqlserver://cabinet_app_login:${APP_DB_PASSWORD}@localhost:1433/cabinet?trustServerCertificate=true"
+   export CONSOLE_SECRET_KEY="$(openssl rand -base64 32)"
+   export CONSOLE_ORIGIN='http://localhost:8080'
+   export CONSOLE_PORT='8080'
+   export DEV_PKI_DIR='/absolute/path/to/cabinet-dev-pki'
+   export AGENT_API_HOSTNAMES='localhost'
+   export AGENT_API_PORT='8443'
+   ```
+
+   `CONSOLE_SECRET_KEY` must be 32 random bytes encoded as base64. If it is left as an angle-bracketed placeholder or another invalid value, the server refuses to start; generate it with `openssl rand -base64 32`.
+
+5. **Build the console and start the server.** Still in `server/`, build the third clean dependency tree, then start both the console listener and agent API:
+
+   ```bash
+   (cd ../console && npm ci && npm run build)
+   npm start
+   ```
+
+   Leave this terminal running. Expect the console on `http://localhost:8080` and the agent API on port `8443`.
+
+6. **Check it works.** Open `http://localhost:8080`. In another terminal, enter `server/`, then run these checks. The asset command reads the hashed JavaScript filename generated by Vite from the console document.
+
+   ```bash
+   cd server
+   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' http://localhost:8080/
+   ASSET_PATH=$(curl --silent --show-error http://localhost:8080/ | grep -oE '/assets/[^" ]+' | head -n 1)
+   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' "http://localhost:8080${ASSET_PATH}"
+   curl --silent --show-error --write-out '\n%{http_code}\n' http://localhost:8080/api/health
+   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' -H 'Origin: http://localhost:8080' -H 'Content-Type: application/json' --data '{"username":"nobody","password":"wrong password"}' http://localhost:8080/api/auth/login
+   ```
+
+   The four results must be: console document `200`; hashed asset `200`; health body `{"status":"ok"}` followed by `200`; wrong-password login `401`. That `401` proves the API is reachable and refusing invalid credentials as designed, not that the setup is broken.
+
+7. **Create the first Admin.** From `server/`, create the bootstrap Admin:
+
+   ```bash
+   npm run admin -- user add --username you --name "Your Name" --role admin
+   ```
+
+   The command prints a one-time temporary password. Sign in at `http://localhost:8080`. The first sign-in reports stage `totp_setup`: enroll an authenticator, then change the temporary password before a complete session is issued.
+
+8. **Reset or start over.** Stop `npm start`, then remove the named SQL container. Because this local procedure uses no database volume, removing it throws the database away. Return to the repository root and repeat steps 2–7 to rebuild from scratch.
+
+   ```bash
+   docker rm -f cabinet-sql
+   ```
+
+### Troubleshooting
+
+| Failure | Fix |
+| --- | --- |
+| `port 1433 is already allocated` | Another SQL Server or container holds it. Remove the old local container with `docker rm -f cabinet-sql`, or map a different host port and change every database URL to match. |
+| SQL Server is running but `sqlcmd` refuses the connection | It is still initialising. Re-run the step 2 health check; first boot can take up to a minute. |
+| `APP_DB_PASSWORD` is rejected | Use 24–128 letters and digits only, with no symbols. |
+| `AGENT_API_PORT` is in use | Set `AGENT_API_PORT` to a free port. The console keeps talking to the agent API through the server. |
+| `CONSOLE_SECRET_KEY` is a placeholder | The process exits. Generate a real key with `openssl rand -base64 32`. |
+| The console loads but every call fails | Set `CONSOLE_ORIGIN` to the browser origin exactly, including scheme, host and port. |
+| Login returns `401 invalid_credentials` for every account | The database was never migrated, or `DATABASE_URL` points to a different database. Recheck step 3 and the URL. |
+| First login asks for an authenticator | This is expected. The account remains in `totp_setup` until an authenticator is enrolled. |
 
 For a Windows test cabinet, follow the build and install procedure in [agent/README.md](agent/README.md#try-it-on-a-windows-machine). The installer requires the platform CA's SHA-256 as well as the CA file and token.
 
